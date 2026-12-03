@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (coloc.py). Transform: author. Offline: made-up tokens, a
 #   made-up molecule table and a stand-in for punkst (tests/regions_toy.py). The long tests of the counting, the
-#   nulls and the calls are in seqscope/cartoagent (tests/test_coloc.py, tests/test_coloc_self.py), which runs them
+#   nulls and the calls are in cartoagent (tests/test_coloc.py, tests/test_coloc_self.py), which runs them
 #   on this file.
 """cartoagent_lite.coloc: the counting against every pair of pixels, the null, the area of a region in a window,
 the panel of several regions, the calls, and the script.

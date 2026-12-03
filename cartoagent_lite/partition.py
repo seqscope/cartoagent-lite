@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: the functions min_hex_from_area .. subfloor_table and the steps of partition() are moved 2026-12-02
-#   from seqscope/cartoagent cartoagent/domains.py and cartoagent/commands/domains.py (MIT) at 4659b1c, which
-#   adapted cartoagent_lite/domains.py (ChangHee Lee) and carto-ops-custom scripts/a2_subfloor_sweep.py.
+#   from cartoagent cartoagent/domains.py and cartoagent/commands/domains.py (MIT) at 4659b1c, which
+#   adapted cartoagent_lite/domains.py (ChangHee Lee) and an earlier private project, scripts/a2_subfloor_sweep.py.
 #   Transform: adapt (errors are PartitionError; the core steps are called from domains.py, not copied).
 #   cartoagent now takes this code from here through cartoagent/lite.py. The reading of a deployed Dataset, the
 #   plain map, the caption, the settings file and the script are new. See PROVENANCE.tsv.

@@ -1,6 +1,6 @@
 # Provenance: moved 2026-11-30 from cartoagent/cartostore.py (search, lookup, parent_multisample, catalog_url,
 #   find_collection, collection_id, collection_members, lookup_uri, close_matches and their helpers) and
-#   cartoagent/dataset.py (to_s3, cartoscope_uri_to_url, parse_cartoscope_link) (seqscope/cartoagent, Apache-2.0) at
+#   cartoagent/dataset.py (to_s3, cartoscope_uri_to_url, parse_cartoscope_link) (cartoagent, Apache-2.0) at
 #   90c0a46. Rewritten over lists of dicts (no pandas); Index, load_index, resolve_dataset and the registry names
 #   are new. See PROVENANCE.tsv.
 """cartostore — the CartoStore index of Datasets: search it, look an id up, and turn what a user gave (an id, an

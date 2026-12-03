@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (axis_profile.py). Transform: author. Offline: a made-up
 #   molecule table and a stand-in for punkst (tests/regions_toy.py). The long tests of the profile tables are in
-#   seqscope/cartoagent (tests/test_profile.py), which runs them on this file.
+#   cartoagent (tests/test_profile.py), which runs them on this file.
 """cartoagent_lite.axis_profile: the projection, the outlines, the sums, the zones, the table helpers and the script.
 
   - project: s and d on a known axis, the sign (d > 0 left of the travel direction), the flat ends

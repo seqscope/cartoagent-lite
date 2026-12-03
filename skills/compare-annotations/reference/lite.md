@@ -91,7 +91,7 @@ Result files in `--out-dir`:
 
 | File | What |
 |---|---|
-| `<name>.crosstab.tsv` | one row per region and pair of labels: `roi layer_a K_a name_a layer_b K_b name_b joint expected log2oe frac_of_a frac_of_b log10p log2or total both_coverage color_a color_b` |
+| `<name>.crosstab.tsv` | one row per region and pair of labels: `roi layer_a K_a name_a layer_b K_b name_b joint expected log2oe frac_of_a frac_of_b log10p log2fc total both_coverage color_a color_b` |
 | `<name>.crosstab.summary.tsv` | one row per region: `molecules`, `labelled_in_both`, `no_cell`, `cell_without_cluster` (shares of the region's molecules), `nmi`, `ari` |
 | `<name>.<region>.crosstab.png`, `.pdf` | the heatmap of one region, with no caption text in the figure |
 | `<name>.<region>.crosstab.caption.md` | the caption: what a cell is, the order, what was left out, the molecules in no cell, the agreement, and whether the names are drafts |
@@ -100,14 +100,18 @@ Result files in `--out-dir`:
 `joint` is the summed weight of the molecules labelled in both layers. `expected` = row sum × column sum / `total`;
 `log2oe` = log2((`joint` + 0.5) / (`expected` + 0.5)); `frac_of_a` = `joint` / row sum; `frac_of_b` = `joint` /
 column sum. For the same regions and layers the installed command writes the same numbers in these columns.
-`log10p` and `log2or` are punkst's test of each pair of labels. They are filled for two pixel models (no `-cell`
+`log10p` and `log2fc` are punkst's test of each pair of labels. They are filled for two pixel models (no `-cell`
 layer, no `--groups`, not `--hard`) with punkst v0.1.6 or newer: punkst then joins the two models itself (its sub-command
 `tile-op`, one call per region, no molecule table), `joint` is punkst's sum, `log10p` is
 -log10 of the p-value of its two-sided chi-square test with one degree of freedom (the pair against all other
-pairs) and `log2or` the log2 odds ratio of the same 2 × 2 table. Which molecules are inside a region is then
-punkst's decision (a 0.01 µm grid, the outline included, holes left out). In every other case the two columns are
-empty. The p-values rank the pairs: molecules are not independent observations, so they are far too small to be
-read as probabilities. Report `log2oe` or `log2or` with the counts, and never a p-value alone.
+pairs) and `log2fc` the log2 fold change of the pair: log2 of observed over expected (punkst adds a small
+pseudocount to both, so it is close to `log2oe`). Which molecules are inside a region is then punkst's decision (a
+0.01 µm grid, the outline included, holes left out). In every other case the two columns are empty, and the
+molecules come from the molecule table, which is cut by the outer outline only: a region with a hole then also
+counts the molecules inside the hole, and the script names such regions in one warning line. The p-values rank the
+pairs: molecules are not independent observations, so they are far too small to be read as probabilities. Report
+`log2oe` or `log2fc` with the counts, and never a p-value alone. A table written before 2026-12-03 calls `log2fc`
+`log2or`; it is the same number.
 
 **Rows for molecules with no cell cluster.** With a `-cell` layer the table also holds, after each region's rows,
 the molecules that have a label of the other layer and none of the cell layer: `K` = -1, `no cell` (outside every

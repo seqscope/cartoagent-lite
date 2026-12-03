@@ -256,7 +256,7 @@ takes a few seconds. The region is the union of every ROI of the ROI files, or o
 | `--radii R R ..` | `5 10 20` | the radii in µm, increasing. A radius holds every pair up to it, the radius itself included |
 | `--window-size UM` | 500 | the width of punkst's square windows. Only pairs inside one window are counted; the grid starts at the lower left corner of the region's box. It must be at least 5 times the largest radius |
 | `--min-pairs N` | 20 | a partner with fewer observed pairs is not ranked or drawn |
-| `--min-molecules N` | 50 | a partner with fewer molecules in the region is not ranked or drawn |
+| `--min-molecules N` | 50 | a partner, or a focal gene, with fewer molecules in the region is not ranked or drawn |
 | `--top N` | 15 | partners drawn per radius |
 | `--threads N` | 4 | threads punkst uses |
 | `--no-plot`, `--font-size`, `--dpi` | | no figure; font size in pt (6.5); PNG resolution (300) |
@@ -264,8 +264,8 @@ takes a few seconds. The region is the union of every ROI of the ROI files, or o
 
 | File | What |
 |---|---|
-| `<name>.gene_neighbours.tsv` | per focal gene, partner gene and radius: `focal partner radius_um observed expected fold log2_fold per_focal_molecule focal_molecules partner_molecules focal_pairs region_molecules ranked` |
-| `<name>.<GENE>.gene_neighbours.png`, `.pdf`, `.caption.md` | per focal gene: one panel per radius with the ranked partners of highest fold, the observed and expected pairs beside each bar (no caption text in the figure), and the caption |
+| `<name>.gene_neighbours.tsv` | per focal gene, partner gene and radius: `focal partner radius_um observed expected fold log2_fold per_focal_molecule focal_molecules partner_molecules focal_pairs region_molecules ranked note` |
+| `<name>.<GENE>.gene_neighbours.png`, `.pdf`, `.caption.md` | per focal gene with at least `--min-molecules`: one panel per radius with the ranked partners of highest fold, the observed and expected pairs beside each bar (no caption text in the figure), and the caption |
 | `<name>.gene_neighbours.settings.txt` | every value used, the molecules of each focal gene, the windows, the punkst command |
 
 - `observed` = the pairs from a molecule of the focal gene to a molecule of the partner within the radius. punkst
@@ -278,6 +278,9 @@ takes a few seconds. The region is the union of every ROI of the ROI files, or o
   a focal molecule.
 - `ranked` is true when `observed` reaches `--min-pairs` and the partner has `--min-molecules`. The table holds
   every gene of the region.
+- A focal gene with fewer than `--min-molecules` in the region is not ranked and has no figure: the script says so
+  in one line, and the table has one row for it, with no partner, `ranked` false and `note` `too few molecules`.
+  `note` is empty in every other row.
 - Which molecules are inside the region is punkst's decision: corners and molecules on a 0.01 µm grid, a molecule
   on the outline is inside, a hole is left out.
 - No test is run. For labels instead of genes use `coloc.py` (section 4) or `shell_surface.py` (section 5).

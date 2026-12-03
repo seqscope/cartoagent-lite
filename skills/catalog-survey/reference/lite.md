@@ -72,5 +72,6 @@ Other options:
 
 ## Not here
 
-The script writes no HTML page, uploads nothing and makes no git commit. It does not draw anything: to look at a
+The script writes no page of its own (at the end of the session, `report.py` builds the summary page and the
+ZIP: skill `present-results`), uploads nothing and makes no git commit. It does not draw anything: to look at a
 section, use skill `spatial-maps` or the overview of skill `cross-platform-benchmark`.

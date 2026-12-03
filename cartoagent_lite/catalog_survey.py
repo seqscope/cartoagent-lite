@@ -1,4 +1,4 @@
-# Provenance: adapted 2026-12-02 from carto-ops-custom scripts/gene_survey.py (the all-catalog survey of the
+# Provenance: adapted 2026-12-02 from an earlier private project, scripts/gene_survey.py (the all-catalog survey of the
 #   cross-platform gene benchmark, 2026-10-06). Transform: adapt: every rule moved from the code into one settings
 #   file (data/catalog_survey.yaml), the index is read with cartostore / parquet_read (no pyarrow, no requests),
 #   the reason of every decision is written per Dataset. See PROVENANCE.tsv.

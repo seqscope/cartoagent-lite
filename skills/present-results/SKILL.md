@@ -1,9 +1,10 @@
 ---
 name: present-results
 description: >
-  Keep the results of an analysis of more than one step in order and hand them over on one local page. Load it
-  before the first step of any analysis that runs two or more scripts. Use for "analyse this region", "run the
-  analysis", "show me the results", "summarize what you found", "make a report of this session".
+  Keep the results of an analysis of more than one step in order and hand them over as two files: one summary
+  page to view and one ZIP with everything. Load it before the first step of any analysis that runs two or more
+  scripts. Use for "analyse this region", "run the analysis", "show me the results", "summarize what you found",
+  "make a report of this session", "give me the files", "how do I download the results".
 ---
 
 <!-- This file is kept in cartoagent-lite (skills/present-results/). It is a lite-only skill: the installed
@@ -31,7 +32,9 @@ python3 cartoagent_lite/<script>.py ... --out-dir results --work work --step NAM
 - A few scripts already had `--step` or `--title` for something else (`dotplot.py`, `sample_views.py windows`,
   `sections.py detect` and `points`, `bookmark_file.py script download`). There, write `--session-step` and
   `--session-title`, which work on every script.
-- A run that fails writes no line. Run the step again.
+- A run that fails is not a step: run the step again, it gets the same number. If the failed run had written
+  files, they are kept apart in `results/failed-<NN>-<NAME>/` (with `--step`), or marked as written by a run that
+  failed (without `--step`). Do not use them as results.
 
 ## 2 · One figure at a time
 
@@ -43,16 +46,22 @@ python3 cartoagent_lite/<script>.py ... --out-dir results --work work --step NAM
 ## 3 · Keep the chat short
 
 - Do not paste long tables or long lists of caveats. Give the path of the table and the few rows that matter.
-- Give every path in full, from the root. In Claude Code on the web the user downloads files from the session.
+- Give every path in full, from the root, and only of files that exist: list the folder before you name a file.
+- Do not list the files of a step. Many carry the same name in different step folders. Name the one file you are
+  talking about; everything else is handed over in the two files of section 5.
+- Do not write a path as a link unless your tool gave you that link.
 
 ## 4 · Stop when a step needs the user's eye
 
 A region to pick, a name to approve, a figure that may be wrong: show it, ask, and wait. Names of factors, clusters
 and regions are drafts until the user approves them.
 
-## 5 · At the end: one page
+## 5 · At the end: two files
 
-Write your judgement into `results/notes.md`:
+Every session ends with exactly two files: one page to view and one ZIP with everything.
+
+Write your judgement into `results/notes.md`, with a `## Step N` part for every step (it is the short finding a
+reader sees first):
 
 ```markdown
 # A title for the page
@@ -66,18 +75,48 @@ What this step shows.
 - What was not checked, what is a draft, what not to trust.
 ```
 
-Then build the page and look at its text:
+Then build the two files and read what the script prints:
 
 ```bash
 python3 cartoagent_lite/report.py results
 ```
 
-It writes `results/index.html` (one local file with every figure, its caption, the first rows of the small tables
-and the command of each step) and `results/index.md`. Nothing is uploaded. Run it again after a new step or a change
-of the notes.
+- `results/<name>-summary.html`: the page to view. One file with the steps in order, every figure inside it, its
+  caption, the first rows of the small tables and the command of each step. It opens without a network.
+- `results/<name>-results.zip`: all the results under one top folder, with the page, `index.md` and
+  `MANIFEST.tsv`, the list of every file with its size.
+- `<name>` is the folder's name and the date and minute of the first step; `--name NAME` sets another.
+- Large pictures go into the page reduced, and the page says so; a picture above 100 million pixels is only
+  named there, with where the file is. Files above 50 MB and working folders (`work`,
+  `tiles`, `tmp`, `cache`, `punkst`) are left out of the ZIP and named in it; `--include-large` puts them in.
+  Tell the user when files were left out.
+- Inside the ZIP a file whose name is used in two step folders gets its folder's name in front, so no two
+  files download under one name. Nothing on disk is renamed.
+- `index.html` (the same page under its old name) and `index.md` are written too. Do not hand them over.
+- Run it again after a new step or a change of the notes. Nothing is uploaded.
+
+## 6 · Hand the two files over
+
+Never upload or publish to an outside or hosted service, and never commit, push or open a pull request, unless
+the user said yes to that one thing. A private download inside the product the user is talking to you in is not
+an upload: do it. You often cannot tell which product you run in, so do this everywhere:
+
+1. Check that both files exist and are not empty.
+2. If your tool has its own way to give a file to the user (attach it to the chat, a download link the tool
+   makes, the user's own private file library in this product), use it for these two files in the same turn.
+   Give only a link the tool returned. Where you can, check that it opens; say "checked" only when you did.
+3. If there is no such way, or it failed, say so in one sentence and give the two full paths. Never write a link
+   you made up, and never present a path inside your sandbox as something the user can click.
+4. Then offer what needs the user's yes (for example a branch with the two files), and wait.
+
+On the user's own computer the two full paths are enough. In a cloud session or a chat sandbox the files are on
+a computer that is cleared after a time without use: hand them over at once and say so.
+[docs/presenting_results.md](../../docs/presenting_results.md) says what is known about each product.
 
 Then, in the chat, in this order:
 
-1. the full path of `index.html`;
+1. the two files, each with its full path and size, and how the user gets them;
 2. the numbered list of the steps, one line each;
 3. what not to trust, and plainly what was not verified.
+
+Name no other file, unless the user asks for one.

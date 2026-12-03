@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the palette, the shades, the colour distance, the colour assignment and the reading of a
-#   compare-models table are moved from seqscope/cartoagent cartoagent/colors.py and cartoagent/commands/colors.py
+#   compare-models table are moved from cartoagent cartoagent/colors.py and cartoagent/commands/colors.py
 #   (MIT) at 4c064be2; the script is new. Transform: adapt (errors are MatchColorsError, the one-to-one matching is
 #   an argument so that cartoagent passes its scipy function). See PROVENANCE.tsv.
 """match_colors — colour model B like model A: a colour table for B in which each factor matched to a factor of A

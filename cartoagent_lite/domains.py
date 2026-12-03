@@ -6,7 +6,7 @@
 #   `pmpoint export-polygon`; same bytes, so the same partition. load_hex_table reads NA (a posterior the
 #   hexagon file leaves out) as 0. The hexagon file is the one the Catalog names (hex, else hex_coarse; never
 #   hex_fine), no longer the guessed name `{model}.pmtiles`.
-#   2026-12-02: shared with seqscope/cartoagent (cartoagent/domains.py calls these functions). components() and the
+#   2026-12-02: shared with cartoagent (cartoagent/domains.py calls these functions). components() and the
 #   `stable` argument of connected_domains (components of one size keep the order of their first hexagon),
 #   the empty-table guard of partition_metrics and the vectorised triangle test of alpha_shape_polys (the same
 #   rings, checked on 672 point sets) come from there. The default order of connected_domains is unchanged.

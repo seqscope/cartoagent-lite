@@ -1,4 +1,4 @@
-# Provenance: ported 2026-11-28 from cartoagent/tsv.py (seqscope/cartoagent, Apache-2.0) at
+# Provenance: ported 2026-11-28 from cartoagent/tsv.py (cartoagent, Apache-2.0) at
 #   26b996937491e5cc1a30452ecc20cb24cb23ffa6, word for word (cartoagent now takes it from here through
 #   cartoagent/lite.py). Transform: port. See PROVENANCE.tsv.
 """TSV helpers (pandas). Always read by header name; punkst headers may start with '#'."""

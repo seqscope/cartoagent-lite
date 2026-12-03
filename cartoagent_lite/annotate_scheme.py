@@ -1,4 +1,4 @@
-# Provenance: moved 2026-12-02 from seqscope/cartoagent cartoagent/annotate/scheme.py (MIT) at 4659b1c, which ported
+# Provenance: moved 2026-12-02 from cartoagent cartoagent/annotate/scheme.py (MIT) at 4659b1c, which ported
 #   cartloader's cartloader/scripts/annotate_factors_with_llm.py (prompt joint.v2) and
 #   generate_candidate_labels_with_llm.py (prompt candidates.v1) line by line (at 7ac3c1c, checked identical at
 #   a8ca14b), partly through miniagent/annotate.py. Transform: adapt (the one error is SchemeError; the check

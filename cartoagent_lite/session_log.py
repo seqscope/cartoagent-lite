@@ -33,10 +33,24 @@ An entry holds: step, time, script, command (the sub-command), command_line, tit
 --step made the folder), files (path from the log's folder, and kind: figure, table, caption, settings, bookmark,
 roi or text) and datasets. The files of a run are the files of its folder that were written during the run.
 
-A run that fails writes no entry and leaves no empty numbered folder. A log that cannot be written never fails the script: one warning line is
-printed. Runs are expected one after the other; two runs at the same moment may get the same number.
+A run that fails is not a step. With --step: an empty numbered folder is removed; a folder that already holds
+files is renamed failed-<NN>-<NAME>/ (kept apart, never counted), the log gets one line marked "failed": true, and
+the number is free for the next run. Without --step (a run that is logged): its files stay where it wrote them,
+since they share a folder with others, and the log gets one line marked "failed": true that lists them, so that
+report.py marks them and no later run takes them. read_log passes over the failed lines; read_failed returns them.
 
-report.py reads the log and writes index.html and index.md.
+The files of a run are the files of its folder changed since the run began. A file changed earlier in the same
+second counts only when no earlier line of the log (a failed one included) lists it, so a run never takes a file
+of the run before it.
+
+Names report.py uses for itself: at the top of the log's folder, the log, notes.md, and an index.html, index.md,
+<name>-summary.html or <name>-results.zip that report.py wrote (it marks them) are never files of a run. The same
+names anywhere else, or such a file that a script wrote itself, are files like any other.
+
+A log that cannot be written never fails the script: one warning line is printed. Runs are expected one after the
+other; two runs at the same moment may get the same number.
+
+report.py reads the log and writes the summary page, index.md and the ZIP of the results.
 """
 
 import argparse
@@ -52,6 +66,10 @@ from pathlib import Path
 LOG_NAME = "results.log.jsonl"
 NOTES_NAME = "notes.md"
 PAGE_NAMES = ("index.html", "index.md")
+SUMMARY_END = "-summary.html"        # report.py writes <session name>-summary.html and <session name>-results.zip
+ZIP_END = "-results.zip"
+REPORT_MARK = "cartoagent-lite report"   # report.py marks the files it writes with this
+FAILED_PREFIX = "failed-"            # the folder of a step that failed: failed-<NN>-<NAME>
 DEFAULT_ROOT = "results"
 LEVELS_UP = 3                        # a run without --step looks for a log this many folders above --out-dir
 MAX_FILES = 500                      # more files than this in one run: the first ones are listed, the count is kept
@@ -85,13 +103,45 @@ def kind_of(name):
     return "file"
 
 
-def read_log(root):
-    """The entries of the log in a folder, in the order written. Lines that are not JSON objects are passed over."""
+def is_page(name):
+    """True for a name that report.py writes into the results folder: index.html, index.md, <name>-summary.html
+    and <name>-results.zip. Whether a file of that name is one report.py wrote: written_by_report."""
+    return name in PAGE_NAMES or name.endswith((SUMMARY_END, ZIP_END))
+
+
+def written_by_report(path):
+    """True when the file at `path` is one report.py wrote: it carries REPORT_MARK (an earlier index.md without
+    the mark is known by its words). False for a file of the user's or of a script, and for a missing file."""
+    p = Path(path)
+    try:
+        if not p.is_file() or p.is_symlink():
+            return False
+        if p.name.endswith(".zip"):
+            import zipfile
+            with zipfile.ZipFile(p) as z:
+                return z.comment == REPORT_MARK.encode("ascii")
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            head = fh.read(4000)
+        if p.name.endswith(".md"):
+            with open(p, "rb") as fh:
+                fh.seek(max(0, p.stat().st_size - 200))
+                tail = fh.read().decode("utf-8", errors="replace")
+            return REPORT_MARK in tail or ", in the order they were run. File paths start at the folder" in head
+        return REPORT_MARK in head
+    except Exception:
+        return False
+
+
+def read_log(root, failed=False):
+    """The steps of the log in a folder, in the order written. Lines that are not JSON objects are passed over,
+    and so are the lines of runs that failed; with failed=True only those are returned, and with failed=None
+    every line. The files of a line are made whole: an item without a path is passed over, and one without a
+    kind gets the kind of its name."""
     path = Path(root) / LOG_NAME
     entries = []
     if not path.is_file():
         return entries
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8", errors="replace") as fh:
         for line in fh:
             line = line.strip()
             if not line:
@@ -100,13 +150,28 @@ def read_log(root):
                 e = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(e, dict) and isinstance(e.get("step"), int):
-                entries.append(e)
+            if not (isinstance(e, dict) and isinstance(e.get("step"), int) and not isinstance(e["step"], bool)):
+                continue
+            if failed is not None and bool(e.get("failed")) != failed:
+                continue
+            files = e.get("files") if isinstance(e.get("files"), list) else []
+            e["files"] = [{**f, "path": f["path"].strip("/"),
+                           "kind": f.get("kind") if isinstance(f.get("kind"), str) else
+                           kind_of(f["path"].rsplit("/", 1)[-1])}
+                          for f in files if isinstance(f, dict) and isinstance(f.get("path"), str) and
+                          f["path"].strip("/")]
+            entries.append(e)
     return entries
 
 
+def read_failed(root):
+    """The lines of the runs with --step that failed after they had written files."""
+    return read_log(root, failed=True)
+
+
 def next_step(root):
-    """One more than the highest step number in the log of this folder and on its numbered folders."""
+    """One more than the highest step number in the log of this folder and on its numbered folders. A run that
+    failed (a line marked failed, a folder failed-<NN>-<NAME>) does not count."""
     root = Path(root)
     last = max([e["step"] for e in read_log(root)], default=0)
     if root.is_dir():
@@ -139,22 +204,34 @@ def safe_name(text):
     return name[:60] or "step"
 
 
-def files_written(folder, since, root):
-    """The files below `folder` changed at or after `since`, as [{'path': from root, 'kind'}], sorted by path."""
+def files_written(folder, since, root, taken=()):
+    """The files below `folder` changed since the time `since`, as [{'path': from root, 'kind'}], in the order of
+    a listing (the files of a folder by name, then its folders by name).
+
+    A file changed at or after `since` counts. A file changed before `since` but in the same second counts too (a
+    disk may keep times to the second only), unless its path is in `taken`: the paths that earlier lines of the
+    log list. The folders of failed steps are passed over unless `folder` is one. At the top of `root` the log,
+    notes.md and the files report.py wrote are passed over; elsewhere every name counts."""
     folder, root = Path(folder).resolve(), Path(root).resolve()
+    whole = float(int(since))
     found = []
     for base, dirs, names in os.walk(folder):
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__")
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and
+                         not (d.startswith(FAILED_PREFIX) and Path(base) == root))
+        top = Path(base) == root
         for n in sorted(names):
-            if n in (LOG_NAME, NOTES_NAME, ".DS_Store") or n in PAGE_NAMES:
+            if n == ".DS_Store" or (top and (n in (LOG_NAME, NOTES_NAME) or
+                                             (is_page(n) and written_by_report(Path(base) / n)))):
                 continue
             p = Path(base) / n
             try:
-                if p.stat().st_mtime < since:
-                    continue
+                changed = p.stat().st_mtime
             except OSError:
                 continue
-            found.append({"path": p.relative_to(root).as_posix(), "kind": kind_of(n)})
+            rel = p.relative_to(root).as_posix()
+            if changed < whole or (changed < since and rel in taken):
+                continue
+            found.append({"path": rel, "kind": kind_of(n)})
     return found
 
 
@@ -271,13 +348,90 @@ def _datasets(ns):
     return found
 
 
-def _drop_empty(st):
-    """A run that failed leaves no empty numbered folder behind."""
+def _taken_paths(root):
+    """The paths that the lines of the log list, those of runs that failed included."""
+    return {f["path"] for e in read_log(root, failed=None) for f in e["files"]}
+
+
+def _failed_entry(st, script, title, code, step, folder, root, numbered, files):
+    ns = st["ns"]
+    cmd = _command(ns, st["dests"])
+    words = title.get(cmd, title.get(None)) if isinstance(title, dict) else title
+    text = getattr(ns, "session_title", None) or words or os.path.splitext(script)[0].replace("_", " ")
+    entry = {
+        "step": step,
+        "failed": True,
+        "exit": code if isinstance(code, int) else None,
+        "time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+        "script": script,
+        "command": cmd,
+        "command_line": shlex.join(["python3", sys.argv[0], *st["argv"]]),
+        "title": " ".join(str(text).split()),
+        "folder": folder,
+        "numbered": numbered,
+        "files": files[:MAX_FILES],
+        "datasets": _datasets(ns),
+    }
+    if len(files) > MAX_FILES:
+        entry["files_in_all"] = len(files)
+    append(root, entry)
+
+
+def _mark_failed(st, script, title, code, t0, printed):
+    """A run without --step that failed after writing files into a folder that is logged: the files stay where
+    they are (they share the folder with others), and one line marked failed lists them."""
+    ns = st["ns"]
+    out = getattr(ns, "out_dir", None) if ns is not None else None
+    if printed or not out or not Path(str(out)).is_dir():
+        return
     try:
-        if st["folder"] is not None and not any(Path(st["folder"]).iterdir()):
-            Path(st["folder"]).rmdir()
-    except OSError:
-        pass
+        folder = Path(str(out))
+        root = log_folder(folder)
+        if root is None:
+            return
+        files = files_written(folder, t0, root, _taken_paths(root))
+        if not files:
+            return
+        rel = Path(os.path.relpath(folder.resolve(), Path(root).resolve())).as_posix()
+        _failed_entry(st, script, title, code, next_step(root), rel, root, False, files)
+    except Exception as e:
+        _warn(f"the failed run was not written to {LOG_NAME}", e)
+        return
+    print(f"this run failed: the {len(files)} file{'s' if len(files) != 1 else ''} it wrote in {folder.resolve()}/ "
+          f"{'are' if len(files) != 1 else 'is'} marked in {Path(root) / LOG_NAME} as written by a run that failed "
+          "(not a result).", file=sys.stderr)
+
+
+def _set_aside(st, script, title, code, t0=None, printed=False):
+    """A run that failed. With --step: an empty numbered folder is removed; a folder with files is renamed
+    failed-<NN>-<NAME> and one line marked failed is written to the log; the number is free again. Without
+    --step: see _mark_failed."""
+    if st["folder"] is None:
+        if t0 is not None:
+            _mark_failed(st, script, title, code, t0, printed)
+        return
+    folder, root, step = Path(st["folder"]), Path(st["root"]), st["step"]
+    try:
+        if not folder.is_dir():
+            return
+        if not any(folder.iterdir()):
+            folder.rmdir()
+            return
+        kept, n = folder.with_name(FAILED_PREFIX + folder.name), 1
+        while kept.exists():
+            n += 1
+            kept = folder.with_name(f"{FAILED_PREFIX}{folder.name}-{n}")
+        folder.rename(kept)
+    except OSError as e:
+        _warn(f"the folder {folder} of the step that failed could not be set aside; remove it before the next "
+              "step", e)
+        return
+    print(f"step {step} failed: the files it wrote are kept in {kept}/ (not a step), and the number {step} is "
+          "free for the next run.", file=sys.stderr)
+    try:
+        _failed_entry(st, script, title, code, step, kept.name, root, True, files_written(kept, 0.0, root))
+    except Exception as e:
+        _warn(f"the failed run was not written to {LOG_NAME}", e)
 
 
 def run(main, title=None, name=None, printed=False):
@@ -320,10 +474,10 @@ def run(main, title=None, name=None, printed=False):
             if e.code in (0, None):
                 _finish(st, script, title, name, t0, tee)
             else:
-                _drop_empty(st)
+                _set_aside(st, script, title, e.code, t0, printed)
             raise
         except BaseException:
-            _drop_empty(st)
+            _set_aside(st, script, title, None, t0, printed)
             raise
     finally:
         argparse.ArgumentParser.parse_args = original
@@ -332,7 +486,7 @@ def run(main, title=None, name=None, printed=False):
     if rc is None or rc == 0 or not isinstance(rc, int):
         _finish(st, script, title, name, t0, tee)
     else:
-        _drop_empty(st)
+        _set_aside(st, script, title, rc, t0, printed)
     return rc
 
 
@@ -394,7 +548,7 @@ def _record(st, script, title, name, t0, tee):
         if root is None:
             return                                           # no log was started with --step: nothing changes
         step = next_step(root)
-    files = files_written(folder, float(int(t0)), root)
+    files = files_written(folder, t0, root, _taken_paths(root))
     cmd = _command(ns, st["dests"])
     words = title.get(cmd, title.get(None)) if isinstance(title, dict) else title
     text = getattr(ns, "session_title", None) or words or os.path.splitext(script)[0].replace("_", " ")

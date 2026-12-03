@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (cartoagent-lite for Codex as well as Claude Code). Transform:
 #   author; the checks of the links and of the front matter follow cartoagent's tests/test_agent_files.py
-#   (seqscope/cartoagent, Apache-2.0). See PROVENANCE.tsv.
+#   (cartoagent, Apache-2.0). See PROVENANCE.tsv.
 """The files through which a coding agent gets cartoagent-lite's instructions and skills: AGENTS.md, the skill
 links in .agents/skills (Codex), the front matter every agent accepts, and the plugin files of Claude Code
 (.claude-plugin/) and Codex (.codex-plugin/, .agents/plugins/), which must agree. Reads the checkout only.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (axis_trace.py). Transform: author. Offline: made-up points.
-#   The long tests of the tracing are in tests/test_axis_options.py; seqscope/cartoagent (tests/test_axis_options.py)
+#   The long tests of the tracing are in tests/test_axis_options.py; cartoagent (tests/test_axis_options.py)
 #   runs its own on this file.
 """cartoagent_lite.axis_trace: the options of two separate pieces, the pick and the line through them, the figures,
 the pick script and its stops.

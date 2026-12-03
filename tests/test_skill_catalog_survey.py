@@ -48,7 +48,7 @@ def check_skill_md():
         assert os.path.isfile(os.path.join(SKILL_DIR, link)), f"SKILL.md cites {link}, which does not exist"
     for words in ("No rule is hidden in the code", "[reference/rules.md](reference/rules.md)",
                   "Every run writes the settings it used", "one sentence that says why",
-                  "human with other primates, mouse with rat and other rodents", "no HTML report",
+                  "human with other primates, mouse with rat and other rodents", "draws no page of its own", "skill `present-results`",
                   "publishes nothing", "no git commit", "Check that each section is the tissue its label says",
                   "is a person's judgement", "Ask the user before you change a rule"):
         assert words in text, words
@@ -80,7 +80,7 @@ def check_lite_md():
     for words in ("`survey.tsv`", "`survey_sets.tsv`", "`SURVEY.md`", "`survey_settings.yaml`",
                   "$LITE/data/catalog_survey.yaml", "`cartostore.s3.amazonaws.com`", "No punkst",
                   f"{S.JOBS} reads at a", f"{S.TIMEOUT} seconds", "gene counts not read: <id> (<reason>)",
-                  "writes no HTML page, uploads nothing and makes no git commit"):
+                  "writes no page of its own", "uploads nothing and makes no git commit"):
         assert words in lite, words
     assert os.path.isfile(os.path.join(REPO_ROOT, "data", "catalog_survey.yaml"))
     assert str(S.load_settings()["gene_counts_file"]) in lite

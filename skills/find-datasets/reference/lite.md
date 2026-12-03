@@ -111,8 +111,8 @@ and `"$LITE"/AGENTS.md` has the short form:
   `results/01-dataset/`), and the run gets a line in `results/results.log.jsonl`. These options are described in
   `docs/presenting_results.md`, not in the `--help` of each script.
 - Show each figure as soon as it is made, one at a time, with its number and title.
-- At the end run `python3 "$LITE"/cartoagent_lite/report.py results` and give the full path of
-  `results/index.html` first.
+- At the end run `python3 "$LITE"/cartoagent_lite/report.py results` and hand over the two files it prints
+  (`<name>-summary.html` and `<name>-results.zip`).
 
 ## Not here
 

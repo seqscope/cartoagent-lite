@@ -191,6 +191,37 @@ def check_python_route():
     assert list(one.genes["square"]) == [want["square"][0][2]]
 
 
+def check_hole_warning():
+    """With punkst v0.1.5 the molecule table also counts the molecules inside a hole: one line says that the
+    v0.1.5 route is used, and one more names the regions with a hole, only when there is one."""
+    regions = [("ring", [("ring", {"geometry": HOLE})]), ("left", [("left", {"geometry": SQUARE})]),
+               ("multi", [("a", {"geometry": SQUARE}), ("b", {"geometry": {"type": "MultiPolygon",
+                                                                       "coordinates": [HOLE["coordinates"]]}})])]
+    assert rs.with_holes(regions) == ["ring", "multi"]
+    assert rs.with_holes(regions[1:2]) == [] and rs.hole_line(regions[1:2]) is None
+    one = rs.hole_line(regions[:2])
+    assert one.startswith("Warning: Region ring has a hole") and "left" not in one and "too high" in one
+    assert "v0.1.6 or newer leaves the hole out, which is correct" in one
+    assert "Regions ring and multi have a hole" in rs.hole_line(regions)
+    said = []
+    note = lambda fmt, *a: said.append(fmt % a)  # noqa: E731
+    assert rs.old_punkst_notes(regions[1:2], note) is None and said == [rs.OLD_PUNKST_LINE]
+    said.clear()
+    rs.old_punkst_notes(regions, note)
+    assert said[0] == rs.OLD_PUNKST_LINE and len(said) == 2 and "ring and multi" in said[1]
+    assert "counts the molecules inside the hole" in rs.OLD_PUNKST_LINE and "outline" not in rs.OLD_PUNKST_LINE
+    assert "sum per region in one call" in rs.OLD_PUNKST_LINE, "crosstab.py and compare_models.py reword it"
+    # the molecule table read for another reason (a -cell layer, --groups): no v0.1.5 line, but the hole is named
+    said.clear()
+    assert rs.table_notes(regions[1:2], note, old_punkst=False) is None and said == []
+    warn = rs.table_notes(regions, note, old_punkst=False)
+    assert said == [warn] and "Regions ring and multi have a hole" in warn and rs.TABLE_READER in warn
+    assert "counts the molecules inside the hole" in warn and "v0.1.5" not in warn and rs.SUMS_FIX in warn
+    said.clear()
+    rs.table_notes(regions, note, old_punkst=True)
+    assert said[0] == rs.OLD_PUNKST_LINE and len(said) == 2, "punkst v0.1.5: the same two lines as old_punkst_notes"
+
+
 def run(script, argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -275,7 +306,7 @@ def check_routes_and_scripts():
 
 def main():
     checks = [check_arguments, check_read, check_from_table, check_inside_rule, check_python_route,
-              check_routes_and_scripts]
+              check_hole_warning, check_routes_and_scripts]
     try:
         for check in checks:
             check()

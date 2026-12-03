@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: FAMILY_NOTES, layer_description, ext_notes, output_trailer, ext_for_request, requests (the loop of
-#   build_evidence), evidence_table and json_default are moved 2026-12-02 from seqscope/cartoagent
+#   build_evidence), evidence_table and json_default are moved 2026-12-02 from cartoagent
 #   cartoagent/annotate/evidence.py (MIT) at 4659b1c, which adapted miniagent/annotate.py. Transform: adapt (the
 #   command to run next and the extra rules are arguments). cartoagent now takes them from here through
 #   cartoagent/lite.py. Reading a deployed Dataset (read_inputs, current_names, build), the plain names table

@@ -1,4 +1,4 @@
-# Provenance: moved 2026-12-02 from seqscope/cartoagent cartoagent/annotate/review.py (MIT) at 4659b1c, which adapted
+# Provenance: moved 2026-12-02 from cartoagent cartoagent/annotate/review.py (MIT) at 4659b1c, which adapted
 #   miniagent/annotate.py (section 'apply'). Transform: adapt (the error is ReviewError). cartoagent now takes this code
 #   from here through cartoagent/lite.py. See PROVENANCE.tsv.
 """annotate_review — checks and review tables for an annotations JSON (the answer an annotator wrote from the prompt

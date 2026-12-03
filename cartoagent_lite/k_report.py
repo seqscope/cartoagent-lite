@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: new file (2026-12-02). The rules are ksuggest.py's (ChangHee Lee: fit_stats, twin_pairs, k_rules); the
-#   choice of the hexagons every model has (common_hexagons) is moved from seqscope/cartoagent cartoagent/modelqc.py
+#   choice of the hexagons every model has (common_hexagons) is moved from cartoagent cartoagent/modelqc.py
 #   (align_hexes, MIT), with the nearest-neighbour search in numpy. The script, the table, the figure and the
 #   settings file are new. See PROVENANCE.tsv.
 """k_report — which K: a report on the factor models a Dataset publishes, one model per K.

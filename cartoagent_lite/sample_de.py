@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the contrast file of punkst's test across inputs (contrast_rows, pair_contrasts, contrast_text) and
-#   its reader (read_contrast_file, group_label) are moved from seqscope/cartoagent cartoagent/commands/de.py
+#   its reader (read_contrast_file, group_label) are moved from cartoagent cartoagent/commands/de.py
 #   (run_samples, read_contrast_file, _group_label), MIT, at 5aa9141. Transform: adapt (errors are SampleDeError).
 #   The reading of the Samples, one region per Sample, the caption, the settings file and the script are new; the
 #   tables and the volcano figure are region_de.py's. See PROVENANCE.tsv.

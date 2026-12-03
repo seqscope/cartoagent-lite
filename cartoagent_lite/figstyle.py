@@ -1,4 +1,4 @@
-# Provenance: ported 2026-11-28 from cartoagent/plotting.py (seqscope/cartoagent, Apache-2.0) at
+# Provenance: ported 2026-11-28 from cartoagent/plotting.py (cartoagent, Apache-2.0) at
 #   26b996937491e5cc1a30452ecc20cb24cb23ffa6; the names below moved word for word (cartoagent now takes them from
 #   here through cartoagent/lite.py). MISSING_HEX and save_figure are new. add_axes_mm, renderer and swatch_edge
 #   (_swatch_edge) moved from cartoagent/plotting.py at 5aa9141 (2026-12-01). Transform: port. See PROVENANCE.tsv.

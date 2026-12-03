@@ -133,7 +133,7 @@ and in a cell without a cluster are nodes of their own, so both columns hold the
 ## 7 · What not to conclude
 
 - The shares and `log2oe` describe; none is a test. For two pixel models the table also holds punkst's test of each pair
-  (`log10p`, `log2or`). Its p-values rank the pairs and are far too small to be read as probabilities, because
+  (`log10p`, `log2fc`). Its p-values rank the pairs and are far too small to be read as probabilities, because
   molecules are not independent observations: never report one alone.
 - One region is an anecdote: run every comparable region and give the range.
 - A low agreement does not say which layer is wrong. The molecules of marker genes, drawn as they are (skill

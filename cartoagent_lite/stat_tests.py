@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # Provenance: bh, bh_from_log10p, perm_ranksum and icc_oneway (with _avg_ranks, _two_groups, ICCResult,
-#   _icc_many) are moved from seqscope/cartoagent cartoagent/stats.py, MIT, at 5aa9141; unchanged. Their own
+#   _icc_many) are moved from cartoagent cartoagent/stats.py, MIT, at 5aa9141; unchanged. Their own
 #   sources: bh from carto-ops cartoops/home_check.py bh (ChangHee Lee); bh_from_log10p from cartoagent
-#   commands/de.py bh_fdr; perm_ranksum from carto-ops-custom scripts/ms_condition_shift.py ranksum_p; icc_oneway
-#   from carto-ops-custom scripts/ms_replicates.py icc. poisson_trend_score and empirical_p are moved 2026-12-02
-#   from cartoagent/stats.py (their own source: carto-ops-custom scripts/islet_distance.py score_test, run_stats);
+#   commands/de.py bh_fdr; perm_ranksum from an earlier private project, scripts/ms_condition_shift.py ranksum_p; icc_oneway
+#   from an earlier private project, scripts/ms_replicates.py icc. poisson_trend_score and empirical_p are moved 2026-12-02
+#   from cartoagent/stats.py (their own source: an earlier private project, scripts/islet_distance.py score_test, run_stats);
 #   they take dense or sparse counts and need no scipy: the normal tail is normal_p / normal_log10p, written here.
 #   See PROVENANCE.tsv.
 """stat_tests — the statistical tests written in Python that cartoagent-lite and cartoagent both need.

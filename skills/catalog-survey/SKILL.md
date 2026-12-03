@@ -20,8 +20,9 @@ with the Datasets of each. A set is where a comparison between platforms can sta
 
 **Where it runs.** Anywhere that can read CartoStore over https. Python alone; no punkst.
 
-**What it does not do.** It writes no HTML report, publishes nothing and makes no git commit. It does not look at
-the tissue itself: it reads names and numbers.
+**What it does not do.** It draws no page of its own (the session's results are handed over as the agent's
+instructions say: in cartoagent-lite one summary page and one ZIP, skill `present-results`), publishes nothing and
+makes no git commit. It does not look at the tissue itself: it reads names and numbers.
 
 ## Every rule is a setting
 

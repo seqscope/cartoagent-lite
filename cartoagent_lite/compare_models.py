@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the gene selection, distributions, transforms, similarity, ranks, top genes, the pairs and matched
-#   tables and the heatmap order are moved from seqscope/cartoagent cartoagent/compare.py (MIT) at
+#   tables and the heatmap order are moved from cartoagent cartoagent/compare.py (MIT) at
 #   4c064be2; the one-to-one matching and the row order in numpy, the heatmap, the caption and the script are new.
 #   Transform: adapt (errors are CompareError, notes go to a `warn` callback, the matching and the row order are
 #   arguments so that cartoagent passes its scipy functions). The agreement in space (spatial_crosstab,
@@ -558,8 +558,9 @@ def spatial_crosstab(a, b, df, col_a="a", col_b="b", pvalue=None, coverage=None)
                 key = pd.MultiIndex.from_arrays([t.K_a, t.K_b])
                 pk = pd.MultiIndex.from_arrays([pdt.K_a.astype(int), pdt.K_b.astype(int)])
                 t["log10p"] = pd.Series(pdt["log10p"].to_numpy(), index=pk).reindex(key).to_numpy()
-                if "log2OR" in pdt.columns:       # punkst's log2 odds ratio of the same test
-                    t["log2or"] = pd.Series(pdt["log2OR"].to_numpy(), index=pk).reindex(key).to_numpy()
+                pdt = pdt.rename(columns={"log2OR": "log2fc"})
+                if "log2fc" in pdt.columns:       # punkst's log2 fold change (observed over expected)
+                    t["log2fc"] = pd.Series(pdt["log2fc"].to_numpy(), index=pk).reindex(key).to_numpy()
         out.append(t)
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=X.CROSSTAB_COLS)
 
@@ -601,7 +602,7 @@ def add_spatial(pairs, matched, ct):
 
 def spatial_crosstab_punkst(a, b, tables):
     """The rows of spatial_crosstab from punkst's own joint tables {region: crosstab.read_prob_dot(...)} (`punkst
-    tile-op --prob-dot --prob-dot-paired`): joint is punkst's sum, log10p and log2or its test of each pair, and
+    tile-op --prob-dot --prob-dot-paired`): joint is punkst's sum, log10p and log2fc its test of each pair, and
     both_coverage the share of the region's molecules with a label of both models."""
     from cartoagent_lite import crosstab as X
     na, nb = max(a.ks) + 1, max(b.ks) + 1
@@ -617,7 +618,7 @@ def spatial_crosstab_punkst(a, b, tables):
         key = pd.MultiIndex.from_arrays([t.K_a, t.K_b])
         at = cross.set_index(["K_a", "K_b"])
         t["log10p"] = at["log10p"].reindex(key).to_numpy()
-        t["log2or"] = at["log2or"].reindex(key).to_numpy()
+        t["log2fc"] = at["log2fc"].reindex(key).to_numpy()
         out.append(t)
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=X.CROSSTAB_COLS)
 
@@ -998,7 +999,8 @@ def _spatial(args, catalog, a, b, pairs, matched):
             read = (f"{counts:,.0f} molecules, joined and tested by punkst (tile-op --prob-dot --prob-dot-paired, "
                     f"{binary}); {RS.INSIDE_RULE}")
         else:
-            _note("%s", RS.OLD_PUNKST_LINE.replace("sum per region in one call", "join two models itself"))
+            RS.old_punkst_notes(regions, _note,           # and one warning naming the regions with a hole
+                                RS.OLD_PUNKST_LINE.replace("sum per region in one call", "join two models itself"))
             table = C.molecule_table(binary, catalog, [a.model, b.model], regions, args.work,
                                      allow=args.allow_partial_labels, note=_note, say=say)
             for r in table.attrs["empty"]:
@@ -1049,7 +1051,8 @@ def main(argv=None):
     except (CompareError, dp.DotplotError, bf.BookmarkFileError) as e:
         msg = str(e)
     except ValueError as e:      # punkst_run.PunkstError, regions.RegionsError: one sentence each
-        if type(e).__name__ not in ("PunkstError", "RegionsError"):
+        if type(e).__name__ not in ("PunkstError", "RegionsError",
+                                    "MoleculesError", "SumsError"):
             raise
         msg = str(e)
     sys.stdout.flush()

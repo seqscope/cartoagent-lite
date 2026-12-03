@@ -2,8 +2,9 @@
 name: cross-platform-benchmark
 description: >
   Show the same structure in every platform at one magnification with the same few genes: a gene table, panels
-  with scale bars, one grid figure and its caption. Use for "compare platforms on this tissue", "cross-platform
-  gene figure".
+  with scale bars, one grid figure and its caption. Also measure how far marker genes spread beyond the outline
+  of their structure in each platform. Use for "compare platforms on this tissue", "cross-platform gene figure",
+  "lateral diffusion", "signal outside the layer".
 ---
 
 <!-- This file is kept in cartoagent-lite (skills/cross-platform-benchmark/). -->
@@ -20,8 +21,13 @@ piece of anatomy.
 **Where it runs.** Anywhere that can read CartoStore over https. The molecules of each field are read with punkst;
 where no punkst can run they are read with Python, which is slower.
 
-**What it does not do.** No browser and no screenshot: every panel is drawn from the data. No HTML report, nothing
-is published, and no git commit is made. The caption is a text file beside the figure, never text inside it.
+**What it does not do.** No browser and no screenshot: every panel is drawn from the data. Nothing is published
+and no git commit is made. The skill draws no page of its own: the session's results are handed over as the
+agent's instructions say for every analysis (in cartoagent-lite: one summary page and one ZIP, skill
+`present-results`). The caption is a text file beside the figure, never text inside it.
+
+**A measure, too.** Section 8 measures, per platform, how far the molecules of marker genes lie beyond the outline
+of the structure they belong to. It is a table and a line figure, not a panel.
 
 **Whose judgement.** The script counts and draws. Which Dataset stands for a technology, which structure, which
 genes and which field are choices you make with the user, from references and from looking at the tissue. There is
@@ -147,6 +153,67 @@ where the structure has the same shape. Rank the gene sets by:
 4. Show the user the preview picture with the caption and the coverage table, and let them choose among options.
 5. Complete the selection file: the Datasets chosen and not chosen, the genes with their references, the fields,
    and what the user decided.
+
+## 8 · How far a marker gene spreads beyond its structure
+
+Use this when the question is the lateral spread of a platform: a marker gene belongs to one structure (a cell
+layer, a nucleus, a gland), and on a perfect platform its molecules would stop at the structure's outline. How
+much of the signal lies just outside, and how fast does it fall off? Together with the density inside the
+structure (the sensitivity), this is a number per platform to set beside the panels.
+
+**The whole region is measured.** Every molecule of the gene near the region counts, by its distance to the
+nearest point of the region's outline: below 0 inside, above 0 outside. The area of each distance band is the true
+area of that band around the region, whatever its shape, with holes and several parts. No strip is placed by
+hand, so nothing depends on where a strip would have been put.
+
+**What you need per Dataset.**
+
+- The region as an outline file in that Dataset's own coordinates (skill `define-regions` makes one from factors;
+  skill `cartoscope-roi-geojson` downloads one drawn in CartoScope). Each Dataset is another section, so each needs
+  its own outline. Draw them by the same rule in every Dataset, and give the regions the same names.
+- The marker genes of each region: a few genes known to be made by the cells of that structure and little
+  elsewhere nearby. Prefer genes whose mRNA stays in the cell body. A gene whose mRNA travels into cell
+  processes spreads for a biological reason.
+- One or more control genes that do not belong to the structure.
+- For a platform of squares or bins, the side of a square in µm.
+
+**Steps.**
+
+1. Measure each Dataset (commands page). Look at the map of the measured area first: the region, the ring
+   around it, the background ring and the tissue. A wrong outline makes every number wrong.
+2. Look at the line figure of each region: density against distance, one line per gene.
+3. Put the Datasets into one figure per gene and region (commands page), and read the summaries side by side.
+
+**How to read the numbers** (one row per region and gene):
+
+| Number | What it says |
+|---|---|
+| density inside, density in the core | molecules per 100 µm²: the sensitivity. The core is the half of the region's area that lies deepest, away from the outline |
+| background density | the density far outside (a ring you set; by default the outer 40 % of the measured distance) |
+| contrast | core over background. When the core is not above the background by more than counting noise (3 standard errors), or is below it, the gene makes no step down at this outline, the numbers below are left empty, and the sentence says which |
+| share outside | of the gene's molecules above background, the share that lies outside the outline |
+| strip width | the width of the strip those outside molecules would fill at the core density, in µm. Unlike the share, it does not grow just because a region is thin |
+| the 90 %, 50 % and 10 % places | where the density, with the background taken off, has fallen to that part of the core level; a place below 0 is inside the outline |
+| edge width | the 10 % place minus the 90 % place, in µm: how wide the fall is. It comes with a standard error from counting noise |
+
+- **More spread** shows as a wider edge, a wider strip and a larger share outside.
+- **Trust the edge width most between platforms.** An outline drawn a few µm too wide or too narrow moves the
+  share and the strip width, and it moves the 50 % place by the same amount. It does not move the edge width. A
+  wobbly outline widens the edge in every platform.
+- **A floor.** The edge is never sharper than the structure itself: cells sit across the outline, and the outline
+  is drawn by hand or from a smoothed map. Compare platforms with each other, not with 0.
+- **Squares and bins.** No spread below the side of a square can be measured.
+- **Few molecules.** When the standard error of the edge width is as large as the difference between two
+  platforms, there is no finding. Count the marker genes of a region together (commands page) and read that line.
+- **A neighbour that also expresses the gene** raises the density outside. Leave the neighbour out of the measured
+  area, or shorten the distance measured.
+- **The control gene and the line of all molecules** should be flat across the outline. If they step at 0, the
+  tissue itself changes there (more cells, more RNA), and part of the marker's step is not spread. The script
+  says so in a note and in the caption. When all molecules fall with an edge about as wide as the markers', the
+  markers' edge at this outline cannot be read as the platform's spread; compare platforms on it only side by
+  side. A control gene far lower inside than outside (a gene of the cells around the structure) is not flat
+  either: it shows that the tissue changes at the outline, not that it is a good control.
+- The numbers describe. None is a test, and two platforms are never the same piece of tissue.
 
 ## Pitfalls
 

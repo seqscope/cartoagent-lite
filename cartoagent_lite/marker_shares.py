@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the gene sets (their file, the command-line form and the matching labels), the shares table, its
-#   summary per set and layer, and the matching recomputed from another file are moved from seqscope/cartoagent
+#   summary per set and layer, and the matching recomputed from another file are moved from cartoagent
 #   cartoagent/markershares.py (GeneSet, parse_match, read_gene_sets, parse_gene_set_args, combine, all_genes,
 #   apply_match_file, items_for, resolve_targets, matching_ks, shares, per_column, matching_mask, has_match,
 #   match_summary, recompute_matching), MIT, at 5aa9141. Transform: adapt (errors are MarkerSharesError, notes go to a
@@ -30,8 +30,18 @@ name):
   match is the user's decision: the file records it. Names that hold ',' or ';' must be given as K.
 - `class` (optional) is read by the installed command's marker ceiling only.
 
-The molecules inside each region are read with punkst, with every layer of --models on each molecule (as
-composition.py and crosstab.py read them); only the molecules of the sets' genes are counted.
+Only the molecules of the sets' genes are counted. How (one line `sums per region: ...` says which; as in
+composition.py):
+- factor models only, no --groups: one `punkst tiles2rois` call sums every region by gene and factor (punkst v0.1.6
+  or newer; cartoagent_lite.roi_sums), no molecule table. Without any punkst the molecules are read with Python and
+  summed by the same inside rule (a 0.01 µm grid, the outline included, holes left out).
+- a `-cell` layer (the cell of each molecule is needed), --groups (labels merged molecule by molecule) or a punkst
+  v0.1.5: the molecule table of each region, with every layer of --models on each molecule (as crosstab.py reads
+  it). That table is cut by a region's outer outline only, so for a region with a hole it also counts the molecules
+  inside the hole; for a region without a hole a few molecules can differ: on the outline, or exactly on the edge
+  of a PMTiles tile (punkst v0.1.6 tiles2rois, and the Python reader by its rule, leave those out).
+On both routes the same label check, on all the molecules of a region (not only those of the marker genes), stops
+when fewer than half of them carry a label of a model, unless --allow-partial-labels.
 
 Table <name>.marker-shares.tsv, one row per set, layer, unit and label: set layer K name mass fraction coverage
 roi|gene n_molecules matching color total_mass labeled_mass genes match. The same numbers as the installed command's
@@ -322,21 +332,30 @@ def shares(df, layers, sets, hard=True, per="roi", identity=None, groups=None, n
                 sg = sub["gene"].astype(str)
                 units += [(gn, sub[(sg == gn).to_numpy()]) for gn in gs.genes]
             for unit, g in units:
-                total, lab, mass, nmol, n_nc, nocall = _unit_rows(g, lay.id, hard, n)
-                frac = (mass / total) if total > 0 else np.full(n, np.nan)
-                cov = lab / total if total > 0 else np.nan
-                match = (pd.Series([k in ks for k in range(n)], dtype=object) if ks is not None
-                         else pd.Series([None] * n, dtype=object))
-                base = {"set": gs.name, "layer": lay.id}
-                rows.append(pd.DataFrame({
-                    **base, "K": np.arange(n), "name": names, "mass": mass, "fraction": frac, "coverage": cov,
-                    per: unit, "n_molecules": nmol, "matching": match, "color": colors,
-                    "total_mass": total, "labeled_mass": lab}))
-                rows.append(pd.DataFrame([{
-                    **base, "K": NO_CALL_K, "name": NO_CALL, "mass": nocall,
-                    "fraction": nocall / total if total > 0 else np.nan, "coverage": cov, per: unit,
-                    "n_molecules": n_nc, "matching": False if ks is not None else None, "color": NO_CALL_HEX,
-                    "total_mass": total, "labeled_mass": lab}]))
+                rows += _unit_frames(gs.name, lay.id, per, unit, names, colors, ks, *_unit_rows(g, lay.id, hard, n))
+    return _shares_table(rows, per, sets, identity)
+
+
+def _unit_frames(set_name, lid, per, unit, names, colors, ks, total, lab, mass, nmol, n_nc, nocall):
+    """The rows of one set, layer and unit: one per label K, then the No call row."""
+    n = len(names)
+    frac = (mass / total) if total > 0 else np.full(n, np.nan)
+    cov = lab / total if total > 0 else np.nan
+    match = (pd.Series([k in ks for k in range(n)], dtype=object) if ks is not None
+             else pd.Series([None] * n, dtype=object))
+    base = {"set": set_name, "layer": lid}
+    return [pd.DataFrame({
+                **base, "K": np.arange(n), "name": names, "mass": mass, "fraction": frac, "coverage": cov,
+                per: unit, "n_molecules": nmol, "matching": match, "color": colors,
+                "total_mass": total, "labeled_mass": lab}),
+            pd.DataFrame([{
+                **base, "K": NO_CALL_K, "name": NO_CALL, "mass": nocall,
+                "fraction": nocall / total if total > 0 else np.nan, "coverage": cov, per: unit,
+                "n_molecules": n_nc, "matching": False if ks is not None else None, "color": NO_CALL_HEX,
+                "total_mass": total, "labeled_mass": lab}])]
+
+
+def _shares_table(rows, per, sets, identity):
     cols = columns(per) + ["color", "total_mass", "labeled_mass"]
     out = pd.concat(rows, ignore_index=True)[cols] if rows else pd.DataFrame(columns=cols)
     info = {gs.name: gs for gs in sets}
@@ -345,6 +364,52 @@ def shares(df, layers, sets, hard=True, per="roi", identity=None, groups=None, n
     for c, v in (identity or {}).items():
         out[c] = v
     return out
+
+
+def shares_from_sums(sums, layers, sets, hard=True, per="roi", identity=None, groups=None, note=_quiet):
+    """The shares table of `shares`, from the sums per region, gene and factor of one `punkst tiles2rois` call
+    (cartoagent_lite.roi_sums.Sums; its model names are the layer ids): mass = hard_count (default) or soft_mass
+    (soft: count x P over the three most probable labels); n_molecules = hard_count; No call = the set's molecules
+    minus the labelled mass. The same numbers as `shares` gives for the molecule table of the same molecules
+    (n_molecules and No call count molecules where the table counted its rows: the same when every row holds one
+    molecule). Layers decoded per pixel only (the clusters of cells need each molecule's cell)."""
+    if per not in PER:
+        raise MarkerSharesError(f"--per must be one of {', '.join(PER)}, not '{per}'.")
+    from cartoagent_lite import composition as C
+    gf = sums.gene_factors
+    gf = gf[gf["K"] >= 0]
+    rows = []
+    for lay in layers:
+        g_l = gf[gf["model"] == lay.id]
+        n = C.n_labels(lay, [g_l["K"].to_numpy(dtype=np.int64)], note)
+        names, colors = C.names_colors(lay, n)
+        nm = dict(enumerate(names))
+        for gs in sets:
+            ks = matching_ks(gs, lay.id, nm, groups=(groups or {}).get(lay.id), note=note)
+            want = set(gs.genes)
+            sub = g_l[g_l["gene"].isin(want)]
+            have = {r: sum(c for g, c in sums.genes.get(r, {}).items() if g in want) for r in sums.regions}
+            if not any(v > 0 for v in have.values()):
+                note("set %s: no molecules of %s in the table", gs.name, ", ".join(gs.genes))
+            units = [(POOLED, list(sums.regions), gs.genes)]
+            if per == "roi":
+                units += [(str(r), [r], gs.genes) for r in sums.regions if have[r] > 0]
+            else:
+                units += [(gn, list(sums.regions), [gn]) for gn in gs.genes]
+            for unit, regs, genes in units:
+                total = float(sum(sums.genes.get(r, {}).get(g, 0.0) for r in regs for g in genes))
+                u = sub[sub["roi"].isin(regs) & sub["gene"].isin(genes)]
+                k = u["K"].to_numpy(dtype=np.int64)
+                ok = k < n
+                mass = np.bincount(k[ok], weights=u["hard_count" if hard else "soft_mass"].to_numpy(float)[ok],
+                                   minlength=n)
+                hc = np.bincount(k[ok], weights=u["hard_count"].to_numpy(float)[ok], minlength=n)
+                lab = float(mass.sum())
+                nmol = np.rint(hc).astype(np.int64)
+                n_nc = int(round(max(total - hc.sum(), 0.0)))
+                rows += _unit_frames(gs.name, lay.id, per, unit, names, colors, ks, total, lab, mass, nmol, n_nc,
+                                     max(total - lab, 0.0))
+    return _shares_table(rows, per, sets, identity)
 
 
 def per_column(tab):
@@ -565,7 +630,10 @@ def settings_text(dataset, layers, regions, sets, hard, per, table, genes_missin
         lines.append("genes with no molecule in any region: " + ", ".join(genes_missing))
     for name, feats in regions:
         ex = table.attrs.get("exports", {}).get(name)
-        lines.append(f"region {name}: {len(feats)} outline(s); molecule table {ex}")
+        lab = table.attrs.get("labelled", {}).get(name, {})
+        lines.append(f"region {name}: {len(feats)} outline(s)" + (f"; molecule table {ex}" if ex else "")
+                     + "; labelled share "
+                     + (", ".join(f"{m} {v:.4f}" for m, v in lab.items() if v is not None) or "none read"))
         lines += C.cell_lines(table, name)
     lines += [f"figure: labels reaching {min_fraction:g} of a bar (--min-fraction), at most {top} per layer (--top; "
               "0 = all); the rest is one grey segment. These two only change the figure: the table holds every label.",
@@ -616,7 +684,8 @@ def _parser():
                    help="labels in the key (default K:name; name with --groups)")
     p.add_argument("--no-plot", action="store_true", help="no figure")
     p.add_argument("--allow-partial-labels", action="store_true",
-                   help="go on when most molecules of a region came back without a label (say so in the report)")
+                   help="go on when fewer than half of the molecules of a region carry a label of a model (the "
+                        "default is a stop; the settings file then names the region; say so in the report)")
     p.add_argument("--font-size", type=float, default=6.5, help="font size in pt (default 6.5)")
     p.add_argument("--dpi", type=int, default=300, help="PNG resolution (default 300)")
     p.add_argument("--out-dir", default="results/marker-shares", metavar="DIR",
@@ -631,7 +700,9 @@ def _parser():
 def _run(args):
     from cartoagent_lite import composition as C
     from cartoagent_lite import molecules as M
+    from cartoagent_lite import region_counts as rc
     from cartoagent_lite import regions as R
+    from cartoagent_lite import roi_sums as RS
     from cartoagent_lite.tables import write_tsv
     if args.top < 0 or not 0 <= args.min_fraction <= 1 or args.font_size <= 0:
         raise MarkerSharesError("--top must be 0 or more, --min-fraction between 0 and 1 and --font-size above 0.")
@@ -657,28 +728,66 @@ def _run(args):
         if R.names_colours(catalog, cm or m)[1] == "alias_ai":
             alias_ai.append(m)
     binary = M.reader(args.work, args.punkst)          # None: the molecules are read with Python (slower)
-    table = C.molecule_table(binary, catalog, models, regions, args.work, allow=args.allow_partial_labels,
-                             note=_note, say=lambda m: print(m, flush=True))
-    for r in table.attrs["empty"]:
-        _note("region %s holds no molecule of this Dataset: no rows for it", r)
-    attrs = dict(table.attrs)
-    table = table[table["gene"].astype(str).isin(genes).to_numpy()].reset_index(drop=True)
-    table.attrs.update(attrs)
-    seen = set(table["gene"].astype(str))
+    say = lambda m: print(m, flush=True)   # noqa: E731
+    how = RS.route(binary)
+    cells = any(C.cell_model(catalog, m) for m in models)
+    sums = None
+    if not cells and groups is None and how != "molecules":   # one punkst call, or Python by the same inside rule
+        route = rc.route_text(how)
+        say("sums per region: " + route)
+        try:
+            # every gene is summed, so that the label check sees all the molecules of a region, as on the route of
+            # the molecule table; shares_from_sums keeps the marker genes
+            sums = rc.region_sums(binary, catalog, models, regions, args.work, note=_note, say=say,
+                                  tag="marker-shares." + "_".join(C._safe(m) for m in models),
+                                  n_factors={ly.id: ly.n_labels for ly in layers if ly.n_labels},
+                                  allow=args.allow_partial_labels, option=C.ALLOW_OPTION)
+        except R.RegionsError as e:
+            raise MarkerSharesError(str(e)) from None
+        table = pd.DataFrame(columns=C.BASE_COLS + ["roi"])
+        table.attrs.update(layers=models, exports={}, labelled=rc.sums_labelled(sums, models),
+                           label_counts=rc.sums_label_counts(sums, models), cells={}, route=route,
+                           empty=[r for r in sums.regions if sums.total(r) <= 0])
+        for r in table.attrs["empty"]:
+            _note("region %s holds no molecule of this Dataset: no rows for it", r)
+        want = set(genes)
+        seen = {g for r in sums.regions for g, c in sums.genes.get(r, {}).items() if c > 0 and g in want}
+    else:
+        why = "; ".join(w for w, on in (
+            ("the clusters of cells need the cell of each molecule", cells),
+            ("label groups are made molecule by molecule (--groups)", groups is not None),
+            ("the punkst found is v0.1.5", not cells and groups is None)) if on)
+        RS.table_notes(regions, _note, old_punkst=not cells and groups is None)   # v0.1.5, or a hole counted
+        route = rc.route_text("molecules" if binary else "python-table", why)
+        say("sums per region: " + route)
+        table = C.molecule_table(binary, catalog, models, regions, args.work, allow=args.allow_partial_labels,
+                                 note=_note, say=say)
+        table.attrs["route"] = route
+        for r in table.attrs["empty"]:
+            _note("region %s holds no molecule of this Dataset: no rows for it", r)
+        attrs = dict(table.attrs)
+        table = table[table["gene"].astype(str).isin(genes).to_numpy()].reset_index(drop=True)
+        table.attrs.update(attrs)
+        seen = set(table["gene"].astype(str))
     missing = [g for g in genes if g not in seen]
     if missing:
         _note("no molecule of %s in the regions (check the spelling; a gene that is not on the panel has none)",
               ", ".join(missing))
     names_note = (f"The names of {' and '.join(alias_ai)} come from the Dataset's alias_ai table: written by an AI, "
                   "not reviewed (draft names).") if alias_ai else None
-    extra = []
+    extra = [f"sums per region: {route}"]
+    if args.allow_partial_labels:
+        extra += rc.partial_lines(table.attrs.get("label_counts", {}), C.ALLOW_OPTION)
     if groups is not None:
         table, layers, maps = G.remap(table, layers, groups)
-        extra = G.settings_lines(groups, maps)
+        extra += G.settings_lines(groups, maps)
         names_note = (f"The labels are merged into the groups of {Path(args.groups).name}; the settings file lists "
                       "the labels of each group." + (" " + names_note if names_note else ""))
     hard = not args.soft
-    tab = shares(table, layers, sets, hard=hard, per=args.per, note=_note)
+    if sums is not None:
+        tab = shares_from_sums(sums, layers, sets, hard=hard, per=args.per, note=_note)
+    else:
+        tab = shares(table, layers, sets, hard=hard, per=args.per, note=_note)
     if groups is not None:
         tab = G.annotate_composition(tab, groups, maps)
     summ = match_summary(tab)
@@ -738,7 +847,8 @@ def main(argv=None):
     except (MarkerSharesError, C.CompositionError, dp.DotplotError, bf.BookmarkFileError) as e:
         msg = str(e)
     except (ValueError, RuntimeError) as e:      # PunkstError, RegionsError, TilesError, GroupsError: one sentence
-        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError", "GroupsError"):
+        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError", "GroupsError", "MoleculesError",
+                                    "SumsError"):
             raise
         msg = str(e)
     sys.stdout.flush()

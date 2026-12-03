@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: the pixel grid (Frame, auto_scale, make_frame, box_frame, fit_image), the overlays (add_outline,
 #   add_scalebar and the scale-bar label rules), the legend rows and the two punkst argument lists are moved from
-#   seqscope/cartoagent cartoagent/commands/draw.py (Apache-2.0) at c6a0d46de81908530b2244cc23dc1ce94d5c6cb2, and
+#   cartoagent cartoagent/commands/draw.py (Apache-2.0) at c6a0d46de81908530b2244cc23dc1ce94d5c6cb2, and
 #   the sidecar keys from cartoagent/orient.py write_sidecar / Placement.describe; the script, the figure and the
 #   default scale bar are new. Transform: adapt (errors are MapsError, log lines go to a `note` callback, an outline
 #   is a list of rings instead of a shapely geometry). See PROVENANCE.tsv.

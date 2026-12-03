@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Provenance: tidy_published is moved 2026-12-02 from seqscope/cartoagent cartoagent/commands/markers.py (MIT) at
+# Provenance: tidy_published is moved 2026-12-02 from cartoagent cartoagent/commands/markers.py (MIT) at
 #   4659b1c. Transform: adapt (notes go to a `note` callback; the ranking is region_de.rank, as there). cartoagent
 #   now takes it from here through cartoagent/lite.py. The table of every label (label_table), the settings file
 #   and the script are new. See PROVENANCE.tsv.

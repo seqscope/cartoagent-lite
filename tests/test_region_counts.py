@@ -75,8 +75,18 @@ def check_label_check():
         assert "Most molecules read from genes_all.tsv have no label of the model (labelled: m 40.0%)" in str(e)
     else:
         raise AssertionError("an empty label column must stop")
+    # one stop for every route: a region by its name, the option named when the script has one
+    try:
+        rc.check_export_labels(big, "region a/b", option="--allow-partial-labels")
+    except R.RegionsError as e:
+        assert str(e).startswith("Most molecules read from region a/b have no label of the model (labelled: m 40.0%)")
+        assert "Either a punkst older than v0.1.5" in str(e) and str(e).endswith(
+            "; --allow-partial-labels goes on anyway (say so in the report).")
+    else:
+        raise AssertionError("an empty label column must stop")
     notes = []
     assert rc.check_export_labels(big, "x.tsv", allow=True, note=lambda f, *a: notes.append(f % a)) == {"m": 0.4}
+    assert "going on because of the option given" in notes[0], notes
     rc.check_export_labels({"m": (900.0, 1000.0)}, "x.tsv", note=lambda f, *a: notes.append(f % a))
     assert len(notes) == 2 and "90.0%" in notes[1]
     # the side-file route reads the same shares

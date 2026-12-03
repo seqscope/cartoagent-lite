@@ -16,6 +16,14 @@ molecule table of genes_all.pmtiles (read with punkst, `roi_annotate.export_mole
 every transcript row carries, per decode layer, the top-1
 factor id (`{decode_id}_K1`) and its posterior (`{decode_id}_P1`).
 
+With punkst v0.1.6 or newer the same counts come from one `punkst tiles2rois` call
+(`attribute_from_sums`): its hard count and top-probability sum per ROI, factor and
+gene, each ROI counted on its own; no molecule table is read. punkst places the ROI
+corners and the molecules on a 0.01 µm grid and counts a molecule on the outline as
+inside, so a molecule within about 0.01 µm of an outline can differ from the ray
+casting below. punkst v0.1.6 also leaves out a molecule that lies exactly on the edge
+of a PMTiles tile, so a few molecules fewer than the molecule table can be counted.
+
 Reconstruction rule (validated, see docs/conditional_parity.md):
 
     conditional_count(roi, factor, gene)
@@ -59,6 +67,7 @@ if __package__ in (None, ""):  # direct script invocation: put repo root on sys.
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cartoagent_lite.catalogs import load_catalogs
+from cartoagent_lite import roi_annotate as ra
 from cartoagent_lite.roi_annotate import (
     NO_LABEL,
     ExportError,
@@ -276,14 +285,76 @@ def check_cache_meta(cache_path, expected):
         )
 
 
+# ── the same counts from one punkst tiles2rois call ─────────────────────────
+
+CONDITIONAL_INSIDE = ("the molecules of a box around each ROI, each ROI on its own by its outline; a molecule inside "
+                      "two ROIs counts in both")
+
+
+def table_route(punkst, reason=None):
+    """The words of the one line for the route of the molecule table (punkst: read with punkst, else Python)."""
+    from cartoagent_lite import region_counts as rc
+    return rc.route_text("molecules" if punkst else "python-table", reason=reason, inside=CONDITIONAL_INSIDE)
+
+
+def model_of(dataset_cfg, decode_id):
+    """The registry model whose decode_id is `decode_id`, or None."""
+    for mid, entry in (dataset_cfg.get("decode_ids") or {}).items():
+        if entry.get("decode_id") == decode_id:
+            return mid
+    return None
+
+
+def attribute_from_sums(sums, rois, model, factor_ids=None):
+    """attribute_conditional's (counts, posteriors, stats) from the sums of one `punkst tiles2rois` call
+    (roi_annotate.roi_sums with each=True: one region per ROI, named roi_annotate.each_name(i); the model named
+    `model`): count = the molecules of a gene inside the ROI whose most probable factor is the factor
+    (hard_count), posterior_sum = their summed top probability (p1_mass). Each ROI is counted on its own (a
+    molecule inside two ROIs counts in both), and two ROIs of one title are added up under the title (a molecule
+    inside both counts twice), as attribute_conditional does. stats: n_rows None (no molecule table), n_in_roi =
+    the molecules of every ROI added up (a molecule inside two ROIs counts twice), n_unassigned = those without a
+    label of the model, added up the same way."""
+    wanted = None if factor_ids is None else set(int(f) for f in factor_ids)
+    titles = list(dict.fromkeys(roi["title"] for roi in rois))
+    key = {ra.each_name(i): roi["title"] for i, roi in enumerate(rois, 1)}
+    counts = {t: defaultdict(Counter) for t in titles}
+    posteriors = {t: defaultdict(lambda: defaultdict(float)) for t in titles}
+    if wanted is not None:
+        for t in titles:
+            for fid in wanted:
+                counts[t][fid]
+                posteriors[t][fid]
+    g = sums.gene_factors
+    g = g[(g["model"] == model) & (g["K"] >= 0) & (g["hard_count"] > 0)]
+    for r in g.itertuples(index=False):
+        t = key.get(str(r.roi))
+        fid = int(r.K)
+        if t is None or (wanted is not None and fid not in wanted):
+            continue
+        counts[t][fid][r.gene] += int(round(r.hard_count))
+        posteriors[t][fid][r.gene] += float(r.p1_mass)
+    f = sums.factors
+    f = f[(f["model"] == model) & (f["K"] < 0) & f["roi"].isin(list(key))]
+    stats = {"n_rows": None, "n_in_roi": int(round(sum(sums.total(r) for r in key))),
+             "n_unassigned": int(round(float(f["unassigned_count"].sum())))}
+    plain_counts = {r: {fid: dict(gc) for fid, gc in fs.items()} for r, fs in counts.items()}
+    plain_post = {r: {fid: dict(gp) for fid, gp in fs.items()} for r, fs in posteriors.items()}
+    return plain_counts, plain_post, stats
+
+
 # ── end-to-end ───────────────────────────────────────────────────────────────
 
 def reconstruct(roi_geojson, dataset_cfg, decode_id, factor_ids=None, zoom=None,
                 transcript_cache=None, margin=DEFAULT_MARGIN,
                 roi_filter=None, punkst=None, work="work"):
-    """ROI GeoJSON -> (counts, posteriors, stats, rois), reading the molecules as needed
-    (roi_annotate.export_molecules: punkst, found with `punkst` and `work` as
-    cartoagent_lite.punkst_run says, or Python when no working punkst can be had).
+    """ROI GeoJSON -> (counts, posteriors, stats, rois). With a punkst v0.1.6 or newer
+    the counts come from one `punkst tiles2rois` call (roi_annotate.pick_route and
+    roi_sums; attribute_from_sums), with no molecule table. Otherwise (a punkst
+    v0.1.5, no punkst, `transcript_cache`, a zoom that is not the deepest) the
+    molecules are read as before (roi_annotate.export_molecules: punkst, found with
+    `punkst` and `work` as cartoagent_lite.punkst_run says, or Python when no
+    working punkst can be had) and counted by attribute_conditional. One line
+    `Counting: ...` says which route was used.
 
     `transcript_cache` reuses/keeps an export; without it the export is ephemeral
     and deleted afterwards (a transcript dump can be GBs). A kept export gets a
@@ -317,10 +388,31 @@ def reconstruct(roi_geojson, dataset_cfg, decode_id, factor_ids=None, zoom=None,
         ).hexdigest(),
     }
 
+    model_id = model_of(dataset_cfg, decode_id)
+    fms = [{"model_id": model_id or decode_id, "decode_id": decode_id}]
+    if model_id:
+        try:
+            how, binary, reason = ra.pick_route(dataset_cfg, fms, zoom=zoom, punkst=punkst, work=work,
+                                                keep_table=bool(transcript_cache))
+        except ExportError as e:
+            raise SystemExit(f"error: {e}")
+    else:
+        how, binary, reason = "table", ra._FIND, f"the registry names no model of {decode_id}"
+    if how == "tiles2rois":
+        print("Counting: " + ra.sums_route(), file=sys.stderr)
+        try:
+            sums = ra.roi_sums(binary, dataset_cfg, rois, fms, work=work, tag="conditional", each=True)
+        except ExportError as e:
+            raise SystemExit(f"error: {e}")
+        counts, posteriors, stats = attribute_from_sums(sums, rois, model_id, factor_ids=factor_ids)
+        return counts, posteriors, stats, rois
+
     ephemeral = None
     try:
         if transcript_cache and os.path.exists(transcript_cache):
             check_cache_meta(transcript_cache, cache_meta)
+            print(f"Counting: the molecule table kept with --transcript-cache ({CONDITIONAL_INSIDE})",
+                  file=sys.stderr)
             print(f"Using cached transcripts: {transcript_cache}", file=sys.stderr)
             transcript_path = transcript_cache
         else:
@@ -334,15 +426,19 @@ def reconstruct(roi_geojson, dataset_cfg, decode_id, factor_ids=None, zoom=None,
                 ) as tmp:
                     transcript_path = tmp.name
                 ephemeral = transcript_path
+            if binary is not ra._FIND:
+                print("Counting: " + table_route(binary, reason), file=sys.stderr)
             try:
-                export_molecules(
+                got = export_molecules(
                     dataset_cfg, region_boxes(region_geojson), transcript_path, zoom=zoom,
-                    decode_ids=[decode_id], punkst=punkst, work=work,
+                    decode_ids=[decode_id], punkst=punkst, work=work, binary=binary,
                 )
             except ExportError as e:
                 if transcript_cache and os.path.exists(transcript_cache):
                     os.unlink(transcript_cache)       # never leave a part-written table to be reused
                 raise SystemExit(f"error: {e}")
+            if binary is ra._FIND:
+                print("Counting: " + table_route(got["reader"] == "punkst", reason), file=sys.stderr)
             if transcript_cache:
                 with open(transcript_cache + ".meta.json", "w") as fh:
                     json.dump(cache_meta, fh)
@@ -430,11 +526,15 @@ def main(argv=None):
         transcript_cache=args.transcript_cache,
         margin=args.margin, roi_filter=args.roi, punkst=args.punkst, work=args.work,
     )
-    print(
-        f"{stats['n_in_roi']}/{stats['n_rows']} exported transcripts fell in "
-        f"{len(rois)} ROI(s); {stats['n_unassigned']} had no {decode_id} assignment",
-        file=sys.stderr,
-    )
+    if stats["n_rows"] is None:      # one punkst tiles2rois call: no molecule table
+        print(f"{stats['n_in_roi']} molecules inside {len(rois)} ROI(s) (a molecule inside two ROIs counts in "
+              f"both); {stats['n_unassigned']} had no {decode_id} assignment", file=sys.stderr)
+    else:
+        print(
+            f"{stats['n_in_roi']}/{stats['n_rows']} exported transcripts fell in "
+            f"{len(rois)} ROI(s); {stats['n_unassigned']} had no {decode_id} assignment",
+            file=sys.stderr,
+        )
     n = write_conditional_tsv(
         args.output, conditional_rows(counts, posteriors, min_count=args.min_count),
     )

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Provenance: moved 2026-12-02 from seqscope/cartoagent cartoagent/coloc.py (MIT) at 4659b1c, unchanged in what it
+# Provenance: moved 2026-12-02 from cartoagent cartoagent/coloc.py (MIT) at 4659b1c, unchanged in what it
 #   computes (tokens, windows, counts, nulls, pooling, interval, calls); that module was a rewrite of miniagent
 #   miniagent/coexp.py. cartoagent now takes this code from here through cartoagent/lite.py. New here: the area of
 #   a region inside a window without shapely (clip_area, area_fn_of), the plain neighbours figure, its caption, the
@@ -1708,7 +1708,8 @@ def main(argv=None):
     except (ColocInputError, C.CompositionError, dp.DotplotError, bf.BookmarkFileError) as e:
         msg = str(e)
     except (ValueError, RuntimeError) as e:      # PunkstError, RegionsError, TilesError: one sentence each
-        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError"):
+        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError",
+                                    "MoleculesError", "SumsError"):
             raise
         msg = str(e)
     sys.stdout.flush()

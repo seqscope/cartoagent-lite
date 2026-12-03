@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: moved 2026-11-30 from cartoagent/commands/datasets.py (the search, collections and show tables and
 #   their wording) and cartoagent/dataset.py (LDA_ID_RE, canonical_model_id, model_family, the K of an id)
-#   (seqscope/cartoagent, Apache-2.0) at 90c0a46. Reading the Catalog for `show` (models, layers, genes) is new.
+#   (cartoagent, Apache-2.0) at 90c0a46. Reading the Catalog for `show` (models, layers, genes) is new.
 #   See PROVENANCE.tsv.
 """datasets — find a Dataset in CartoStore and see what it holds. Standard library only.
 

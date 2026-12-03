@@ -3,7 +3,7 @@
 #   roi_doc, write_roi, write_roi_collection, catalog_zoom, roi_zoom) and cartoagent/commands/roi.py (auto_scale,
 #   factor_legend, _result_set, _punkst_image, _figure, _finish, render_overview, place_labels, background's
 #   highlight composition, ds_bounds, load_bounds) and cartoagent/colors.py (write_punkst_color_table, hex_to_rgb)
-#   (seqscope/cartoagent, Apache-2.0) at c6a0d46de81908530b2244cc23dc1ce94d5c6cb2. The numpy smoothing, labelling
+#   (cartoagent, Apache-2.0) at c6a0d46de81908530b2244cc23dc1ce94d5c6cb2. The numpy smoothing, labelling
 #   and outline, the ring arrays in place of shapely, bookmark_settings and the script are new. See PROVENANCE.tsv.
 """regions — find regions where chosen factors dominate (immune infiltrates, compact structures), write them as
 CartoScope ROI files, draw a review figure, and write the settings of a Bookmark file for them.

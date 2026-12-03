@@ -128,7 +128,22 @@ def check_options():
         assert words in lite, words
 
 
-CHECKS = [check_files, check_skill_md, check_generic, check_options]
+def check_gene_neighbours_table():
+    """The page lists the columns of <name>.gene_neighbours.tsv as the script writes them, and says what happens
+    to a focal gene below --min-molecules."""
+    lite = read("reference", "lite.md")
+    row = [ln for ln in lite.splitlines() if ln.startswith("| `<name>.gene_neighbours.tsv`")]
+    assert len(row) == 1, "one row of the file table for the gene_neighbours table"
+    cols = re.findall(r"`([a-z0-9_ ]+)`", row[0].split("radius:", 1)[1])
+    with open(os.path.join(LITE, "gene_neighbours.py"), encoding="utf-8") as f:
+        m = re.search(r"TABLE_COLS = \[(.*?)\]", f.read(), re.S)
+    want = re.findall(r'"(\w+)"', m.group(1))
+    assert cols and cols[0].split() == want, (cols, want)
+    for words in ("A focal gene with fewer than `--min-molecules`", "no figure", "`too few molecules`"):
+        assert words in lite, words
+
+
+CHECKS = [check_files, check_skill_md, check_generic, check_options, check_gene_neighbours_table]
 
 
 def main():

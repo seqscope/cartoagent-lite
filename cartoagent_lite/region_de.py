@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the tidy tables of punkst's test of two regions within each factor (tidy_pixel, _add_nobs, tidy_da,
-#   filter_max_pval, summarize) are moved from seqscope/cartoagent cartoagent/commands/de.py; what a volcano figure
+#   filter_max_pval, summarize) are moved from cartoagent cartoagent/commands/de.py; what a volcano figure
 #   shows (de_sides, de_significant, de_top_genes, factor_order, volcano_ymax, label_positions) from
 #   cartoagent/commands/plot.py (de_sides, de_significant, de_top_genes, de_factor_order, _volcano); the tidy table
 #   of the quick screen (rank, read_dechisq, base_tidy, tidy_compare) from cartoagent/commands/markers.py, MIT, at

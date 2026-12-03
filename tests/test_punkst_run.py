@@ -674,6 +674,19 @@ def check_remote_failure():
     assert "progress line" not in msg, "stderr is shown, not stdout"
 
 
+def check_argument_errors():
+    """punkst read the remote file and found that an argument does not fit it (too small --K, a decode id that is
+    not a layer): the message says so, not the sentence about proxies and certificates."""
+    src = "https://example-bucket.s3.amazonaws.com/x/genes_all.pmtiles"
+    for said, words in (("PMTiles factor ID 10 exceeds --K 10", "smaller than the largest factor id"),
+                        ("Unknown PMTiles factor prefix 'nope-f48'", "is not a layer of the file")):
+        fake = executable(os.path.join(TMP, "argument", "punkst"),
+                          f"#!/bin/sh\necho \"Error in tiles2rois: {said}\" >&2\nexit 1\n")
+        msg = raises(lambda: pr.run(fake, ["tiles2rois", "--in", src]), said)
+        assert words in msg, msg
+        assert "SSL_CERT_FILE" not in msg and "proxy" not in msg, msg
+
+
 def check_release():
     """Needs network and Linux x86_64: the real release, and a 200 µm box of a public Dataset."""
     if not (os.environ.get("CARTOAGENT_LITE_NETWORK_TESTS") == "1" and pr.is_linux_x86_64()):
@@ -692,7 +705,7 @@ def check_release():
 CHECKS = [check_version, check_finder_order, check_tier, check_release_folder, check_pick_asset, check_glibc,
           check_download_and_checksum, check_unpack_layouts, check_stops, check_other_systems, check_require,
           check_no_download_switch, check_download_proxy, check_command_lists,
-          check_remote_failure, check_release]
+          check_remote_failure, check_argument_errors, check_release]
 
 
 def main():

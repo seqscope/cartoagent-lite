@@ -6,8 +6,8 @@ Codex* below) for analysing spatial-omics Datasets deployed in
 [CartoScope](https://main.cartoscope.app/summary/) (closed-source; public issue tracker at
 [seqscope/cartoscope-issue-only](https://github.com/seqscope/cartoscope-issue-only)). It needs no install and no
 command line of your own: each skill runs the scripts it needs. It works with the tools of the same family,
-[cartloader](https://github.com/seqscope/cartloader), [punkst](https://github.com/Yichen-Si/punkst) (FICTURE 2), and it is the base that
-[cartoagent](https://github.com/seqscope/cartoagent) builds on.
+[cartloader](https://github.com/seqscope/cartloader), [punkst](https://github.com/Yichen-Si/punkst) (FICTURE 2), and it is the base that cartoagent, a separate installed
+package, builds on.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/cartoagent_lite_system_dark.svg">
@@ -40,8 +40,8 @@ One line per skill (the skill folders are in `skills/`):
 | `cartoscope-burst-draw` | Turns each polygon you draw in CartoScope into a named, numbered ROI, checks the positions with reference ROIs and corrects a drift afterwards. Shared with cartoagent. |
 | `cartoscope-xr-segmentation` | Turns Xenium Ranger cell boundaries into CartoScope ROIs, keeping only cells inside a chosen ROI. |
 | `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, what makes two technologies, the minimum of two, the ranking. Each run writes the settings it used and, for every Dataset, whether it was included and why. |
-| `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file and a settings file. Drawn from the data, with no browser. |
-| `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end one local page (`report.py`, `index.html`). Lite only: cartoagent has its own Runbooks and Reports. |
+| `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file and a settings file. Drawn from the data, with no browser. Also how far marker genes spread beyond the outline of their region in each platform: the density by the signed distance to the outline over the whole region, with the true area of every distance band, a summary per gene (density inside, background, share outside, edge width) and one figure with a line per Dataset (`boundary_spread.py`). |
+| `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end two files to hand over (`report.py`): `<name>-summary.html`, one page to view, and `<name>-results.zip`, all results. |
 
 The factor-analysis work the skills support (fit sweeps, factor annotation, validation, export to a collaborator):
 
@@ -225,16 +225,12 @@ python3 cartoagent_lite/report.py results
 - Every run adds one line to `results.log.jsonl`: step number, time, script, command line, title, the files
   written with their kind, and the Dataset. The first run with `--step` starts the log, in `--out-dir`. A run
   without `--step` is logged when `--out-dir` is that folder or a folder inside it; elsewhere it writes exactly
-  what it wrote before. A run that fails writes no line. A log that cannot be written never fails a script.
-- `report.py` reads the log and writes `index.html` and `index.md` into the results folder. `index.html` is one
-  local file: a contents list, then each step with its number and title, each figure inside the file with the
-  text of its caption file under it, the first rows of small tables, and the command line. It works in light and
-  dark mode, runs no script and loads nothing from the network. The agent's summary and its notes on the steps
-  come from `results/notes.md`. Run it again to build the page anew.
+  what it wrote before. A run that fails is not a step; when it had already written files they are kept apart in `failed-<NN>-<NAME>/` (with `--step`) or marked in the log as written by a run that failed (without `--step`), and the number is free again. A log that cannot be written never fails a script.
+- `report.py` reads the log and writes the two files to hand over into the results folder. `<name>-summary.html` is one local file: a contents list, then each step with its number and title, what was run, each figure inside the file with the text of its caption file under it, the first rows of small tables, and the command line. It works in light and dark mode, runs no script, loads nothing from the network and has no link to a file. `<name>-results.zip` holds all results under one top folder, with the page, `index.md` and `MANIFEST.tsv` (every file with its size). Files above 50 MB and working folders (`work`, `tiles`, `tmp`, `cache`, `punkst`) are left out and named; `--include-large` puts them in. A file name used in two step folders gets its folder's name in front inside the ZIP. `<name>` is the folder's name and the date and minute of the first step (`--name` sets another). A picture above 100 million pixels is named on the page, not put into it. The page, `index.md` and the copies of the log and the notes in the ZIP write the home folder as `~`. `index.html` (the same page) and `index.md` are written too. The agent's summary and its notes on the steps come from `results/notes.md`. Run it again to build the files anew.
 
 Where a script already had an option `--step` or `--title`, the two are written `--session-step` and
 `--session-title`. `docs/presenting_results.md` has the details, and how an agent shows results in a chat: one
-figure at a time with its number and title, short tables, full paths, and the page at the end.
+figure at a time with its number and title, short tables, full paths of files that exist, and the two files at the end, with how the user gets them in each product.
 
 ## Worked examples
 
@@ -257,7 +253,7 @@ Each row's full record is in this repository.
 | Path | What |
 |---|---|
 | `skills/` | The skills: thin procedures over `js/` and `cartoagent_lite/`. `section-identification`, `cartoscope-bookmark`, `marker-dotplot`, `define-regions`, `spatial-maps`, `find-datasets`, `compare-models`, `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`, `spatial-annotation` and `visium-hd` keep their commands in `reference/lite.md`; cartoagent copies these skill folders and adds its own commands page |
-| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`). |
+| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`), and the spread of marker genes beyond a region's outline (`boundary_spread`). |
 | `js/` | CartoScope browser modules injected through Playwright: one fiber walk, one data-grid reader, ROI input and output, UI helpers, multi-step flows, burst draw, and the Bookmark file upload and download scripts |
 | `scripts/` | Runnable drivers: `parity_conditional.py`, `compare_roi_annotation.py` (today's per-ROI counts against pmpoint's, where a pmpoint is given), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), factor-vetting scripts, and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
 | `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, factor annotation stages, SLURM sweeps, collaborator export, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop, public dataset downloads |
@@ -368,6 +364,22 @@ writes the panels, `figure.png`, `figure_preview.png` (2000 px wide), `coverage.
 (`data/expansion.tsv`). Which Datasets, genes and fields to use is the user's and the agent's choice from
 references; the script offers no score for it. The skill is `cross-platform-benchmark`.
 
+### How far marker genes spread beyond their region
+
+```bash
+python3 cartoagent_lite/boundary_spread.py measure --rois xenium_regions.geojson \
+    --genes Prox1,Rasl10a,Calb1 --pool --control-genes Aqp4 --out-dir results --step xenium --dataset \
+    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-ff-mouse-brain-coronal-subset-ctx-hp-20251228/catalog.yaml
+python3 cartoagent_lite/boundary_spread.py measure --rois visiumhd_regions.geojson \
+    --genes Prox1,Rasl10a,Calb1 --pool --control-genes Aqp4 --pixel 2 --out-dir results --step visiumhd --dataset \
+    s3://cartostore/data/batch=2026_02/cartloader-pipeline-example-collection/visiumhd_3prime_mouse_brain/catalog.yaml
+python3 cartoagent_lite/boundary_spread.py compare --table "Xenium V1=results/01-xenium/01-xenium.bands.tsv" \
+    --table "Visium HD=results/02-visiumhd/02-visiumhd.bands.tsv" --genes "(markers together)" \
+    --out-dir results --step platforms
+```
+
+`measure` takes an outline file of regions (GeoJSON, in the Dataset's µm; holes and several parts are read) and the marker genes of each region. It reads the molecules of one box around each region, gives every marker molecule its distance to the region's outline (below 0 inside, above 0 outside), and counts molecules per distance band over the true area of that band around the whole region, in tissue only. It writes a band table, a summary per gene (density inside and in the core, background, the share of the gene's molecules above background that lie outside, and the edge width: the distance over which the density falls from 90 % to 10 % of the core level, with a standard error from counting noise; given only when the core is above the background by more than counting noise), one line figure and one check map per region, and caption files. Measuring takes seconds once the molecules are read, also for regions several millimetres across. `--pixel` is the side of a square on a platform of squares; `--mask-others` and `--mask` leave out neighbours that also express the gene; `--control-genes` and the line of all molecules show whether the tissue itself changes at the outline, and a note says so when they are not flat. `compare` draws one line per Dataset from the band tables. The numbers describe; none is a test. The skill is `cross-platform-benchmark`, section 8.
+
 ## Compare models
 
 `cartoagent_lite/compare_models.py` says which factors of model A match those of model B, from the model tables the
@@ -420,9 +432,8 @@ molecules, coverage), a summary line per region, a bar figure (`--bars stacked` 
 caption file, and a settings file with the values used. `--models <model>,<cell model>-cell` also reads the clusters
 of segmented cells (each molecule takes the cluster of its cell). Where the molecules carry no cell id (Visium HD), a
 square-bin model's or a cell model's layer `<model>-cell` is placed by position instead: each molecule takes the
-cluster of the square or cell outline that holds it (`cartoagent_lite/position_labels.py`, outlines read in Python;
-cartoagent places them with the same code). `--groups` merges the labels into label groups
-(below). Whole Samples are not read yet. cartoagent's `composition` adds up its molecule table with this same code. The skill is
+cluster of the square or cell outline that holds it (`cartoagent_lite/position_labels.py`, outlines read in Python).
+`--groups` merges the labels into label groups (below). Whole Samples are not read yet. The skill is
 `compare-conditions`.
 
 ## Genes that differ between two regions
@@ -460,7 +471,8 @@ log2 observed over expected, the share of each row and column), with rows of the
 and in a cell without a cluster; a summary per region with the agreement of the two layers (NMI, ARI); a heatmap
 per region (PNG, PDF) with a caption file; and a settings file with the values used. For two pixel models punkst
 joins the models itself (`punkst tile-op --prob-dot --prob-dot-paired`, punkst v0.1.6 or newer, one call per region,
-no molecule table), and the table holds punkst's test of each pair: `log10p` and the log2 odds ratio `log2or`. The
+no molecule table), and the table holds punkst's test of each pair: `log10p` and the log2 fold change `log2fc` (log2 of observed
+over expected; a table written before 2026-12-03 calls it `log2or`). The
 p-values rank the pairs; molecules are not independent observations, so they are far too small to quote.
 `compare_models.py --spatial` rests on the same table. cartoagent's `crosstab`, `plot crosstab` and its cell-label join use this
 same code. The skill is `compare-annotations`.
@@ -476,8 +488,7 @@ label its group and writes the table of them. `--groups <groups>.tsv` on `compos
 table of set, genes and the labels that should own them, or on the command line), the share of its molecules that
 each label of a layer receives inside each ROI or box, with the share in the matching labels, a bar figure and its
 caption file. `cartoagent_lite/sankey.py` draws a crosstab table as flows, the labels of one layer on the left and
-those of the other on the right, one figure per region; it needs no punkst. cartoagent's `groups`, `--groups`,
-`composition --gene-sets` and `sankey` use this same code. The skill is `compare-annotations`.
+those of the other on the right, one figure per region; it needs no punkst. The skill is `compare-annotations`.
 
 ## What a label is, and what it sits next to
 
@@ -668,21 +679,29 @@ partition, `docs/domain_partition.md`) the hexagon table.
 ## Molecules inside ROIs
 
 `roi_annotate.py` (the factor composition and the gene counts of each ROI) and `conditional.py` (the genes each
-factor accounts for inside an ROI; skill `cartoscope-annotate-roi`) read the molecules of the Dataset's
-`genes_all.pmtiles` around the ROIs with punkst and count them in Python.
+factor accounts for inside an ROI; skill `cartoscope-annotate-roi`) count the molecules of the Dataset's `genes_all.pmtiles` inside each ROI with one `punkst tiles2rois` call when punkst is v0.1.6 or newer (each ROI on its own: a molecule inside two ROIs counts in both). With a punkst v0.1.5, without punkst, or with `--transcript-cache` they read the molecules around the ROIs and count them in Python as before (`roi_annotate.py` then gives a molecule inside two ROIs to the first one only). One line `Counting: ...` says which way was used.
 
-**Sums per region.** `composition.py` (pixel models), `dotplot.py --rois` and `region_names.py --genes molecules`
+**Sums per region.** `composition.py` and `marker_shares.py` (pixel models, no `--groups`), `roi_annotate.py`, `conditional.py`, `dotplot.py --rois` and `region_names.py --genes molecules`
 do not read molecules into Python at all when punkst is v0.1.6 or newer: one `punkst tiles2rois` call sums every
 region by gene and by factor (`cartoagent_lite/roi_sums.py`), and `crosstab.py` and `compare_models.py --spatial`
 have punkst join two pixel models (`tile-op --prob-dot --prob-dot-paired`). punkst decides which molecules are
 inside a region: the corners and the molecules are placed on a 0.01 µm grid, a molecule on the outline is inside,
-a hole is left out, and a molecule inside two regions counts in both. This is the reference. Without any punkst
-the same scripts read the molecules with Python by this rule, so the sums are the same molecules. With a punkst
-v0.1.5 they read the molecule table as below and say so in one line. The scripts that need each molecule
-(`crosstab.py` with a layer of cell clusters, `marker_shares.py`, `coloc.py`, `axis_profile.py`, `roi_annotate.py`,
-`conditional.py`, and everything with `--groups`) read the molecule table. That reader (`punkst export-pmtiles`)
-places corners and molecules on a 0.1 µm grid and reads no holes, so its count of a region can differ from the
-sums by a few molecules on the outline (up to about 0.5 % for a small region).
+a hole is left out, and a molecule inside two regions counts in both. One known gap: punkst v0.1.6 leaves out a
+molecule that lies exactly on the edge of a PMTiles tile, wherever it is in the region (on one public Dataset, 5 of
+11,884 molecules of an 80 µm square); a region without a hole can therefore hold a few molecules fewer than the
+molecule table gives. Without any punkst, `composition.py`, `marker_shares.py` and `region_names.py --genes
+molecules` read the molecules with Python by the rule of `punkst tiles2rois` (with the same gap at tile edges), so
+their sums are the molecules punkst v0.1.6 counts; `roi_annotate.py` and `conditional.py` read the molecule table instead (above).
+With a punkst v0.1.5 they read the molecule table as below and say so in one line. The scripts that need each molecule
+(`crosstab.py`, `composition.py` and `marker_shares.py` with a layer of cell clusters, `coloc.py`, `axis_profile.py`, and everything with `--groups`) read the molecule table. That reader (`punkst export-pmtiles`,
+or Python in its place) cuts a region by its outer outline only and places corners and molecules on a 0.1 µm grid.
+For a region with a hole it therefore also counts the molecules inside the hole, which is wrong: in one real
+region the sums of punkst v0.1.6 counted 27,689 molecules and the molecule table (the same with any punkst) 31,845; the
+27,689 of punkst v0.1.6 leave the hole out, as they should. `crosstab.py`, `composition.py` and `marker_shares.py` name a region with a hole in one warning line whenever they
+read the molecule table, and so does every script that reads it because the punkst found is v0.1.5
+(`compare_models.py --spatial` included). Without punkst, `crosstab.py` reads two pixel models with Python by the rule of `punkst tiles2rois`, so
+it leaves the hole out. For a region without a hole the two counts differ only by
+a few molecules on the outline or on a tile edge (up to about 0.5 % for a small region). `--allow-partial-labels` is the same on every route: the check looks at all the molecules of a region (in `marker_shares.py` too, not only those of the marker genes), and when fewer than half of them carry a label of a model (and at least 10 carry none) the script stops with one sentence, unless the option is given; the run then goes on, says so in a note and in its settings file. `gene_neighbours.py` does not rank or draw a gene with fewer molecules than `--min-molecules`; it gives that gene one table row marked "too few molecules".
 
 punkst v0.1.5 or newer is used. Where no working punkst can be had (the release has no build for this machine, the
 download fails, or the punkst found is older or does not run), the scripts that only need the molecules of a small
@@ -738,7 +757,7 @@ there is none.
 
 ## How it relates to cartoagent
 
-[cartoagent](https://github.com/seqscope/cartoagent) is the installed package, for a laptop or an HPC server. It holds
+cartoagent is a separate installed package, for a laptop or an HPC server. It holds
 cartoagent-lite as a git submodule and adds model fits, pipelines, Runbooks, notebooks and reports. A skill both
 packages have is kept once, here; cartoagent copies it and adds its own commands page.
 

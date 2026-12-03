@@ -1,5 +1,5 @@
 # Provenance: ported 2026-11-28 from cartoagent/dotplot.py and the table helpers of
-#   cartoagent/commands/_plot/dotplot.py (seqscope/cartoagent, Apache-2.0) at 26b996937491e5cc1a30452ecc20cb24cb23ffa6;
+#   cartoagent/commands/_plot/dotplot.py (cartoagent, Apache-2.0) at 26b996937491e5cc1a30452ecc20cb24cb23ffa6;
 #   moved, not copied: cartoagent now takes this code from here through cartoagent/lite.py. The Dataset route
 #   (published_* , pick_top, caption, write_results, main) is new. Transform: port / author. See PROVENANCE.tsv.
 """dotplot — the marker dot plot: readers, numbers, table checks, table preparation and the drawing, plus a script

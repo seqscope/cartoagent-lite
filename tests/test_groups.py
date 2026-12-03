@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-01 (label groups); the checks of the file, the rules and the
-#   remapping follow cartoagent's tests/test_groups.py (seqscope/cartoagent, MIT). Transform: author. Offline: made-up
+#   remapping follow cartoagent's tests/test_groups.py (cartoagent, MIT). Transform: author. Offline: made-up
 #   tables, and the toy Dataset with a stand-in for punkst of tests/test_crosstab.py.
 """cartoagent_lite.groups: the groups table (its blocks, colours, order, background), the rules (layer and label, the
 most specific wins), labels no rule takes, the remapping of a molecule table's label slots, the group columns of

@@ -1,20 +1,59 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (results that read in order: one local page built from the
 #   log of the runs). Transform: author. See PROVENANCE.tsv.
-"""report — one page of the results, in the order they were made.
+"""report — the two files to hand over at the end of a session: one page to view and one ZIP of everything.
 
-    python3 cartoagent_lite/report.py results [--title TEXT] [--notes FILE] [--max-mb N]
+    python3 cartoagent_lite/report.py results [--name NAME] [--title TEXT] [--notes FILE] [--max-mb N]
+                                              [--no-zip] [--large-mb N] [--include-large]
 
 It reads results.log.jsonl in the results folder (session_log writes one line there per run of a lite script) and
-writes two files into that folder:
+writes into that folder:
 
-    index.html   one file that holds everything: the title, the Datasets, a contents list, then every step in
-                 order with its number and title, each figure (the PNG is inside the file, so the page can be
-                 downloaded and opened anywhere), the text of the figure's caption file under it, the first rows
-                 of each small table, the printed text of a step that only prints, the other files with their
-                 paths, and the command line in a block that opens on a click. Light and dark mode. The page
-                 loads nothing from the network and runs no script. It is a local file: nothing is uploaded.
+    <name>-summary.html   the page to view. One file that holds everything it shows: the title, the Datasets, a
+                 contents list, then every step in order with its number and title, what was run, the note on
+                 what it found, each figure (inside the file as a data address, so the page can be downloaded
+                 and opened anywhere), the text of the figure's caption file under it, the first rows of each
+                 small table with the number of rows, the printed text of a step that only prints, and the
+                 command line in a block that opens on a click. Light and dark mode. The page loads nothing
+                 from the network and runs no script. It has no link to a file: a file is named by its path
+                 inside the ZIP, as plain text. The only links lead to a place on the page or to an https://
+                 address that a caption or the notes give.
+    <name>-results.zip    all the results. One top folder <name>-results/ with the page, index.md, notes.md,
+                 results.log.jsonl, MANIFEST.tsv (every file with its size and step, and the files left out)
+                 and the step folders in order.
+    index.html   the same page as <name>-summary.html, kept under the old name. It is not in the ZIP.
     index.md     the same content as Markdown, with the figures as links to the files beside it.
+
+index.html and index.md are written only when the results folder has no file of that name that this script did
+not write: a file of the user's or of a script is left as it is (a warning says so) and goes into the ZIP.
+
+<name> is --name, or the name of the results folder (with the folder above it when the folder is called
+"results" or the like) and the date and minute of the first step (kidney-20261203-1405). Two sessions get the
+same name only when their folders have the same name and their first steps began in the same minute; --name
+then sets another. A file of that name that this script did not write is never overwritten: it stops instead.
+
+Sizes. A picture with a side above 2000 pixels, or a file above 1.5 MB, goes into the page reduced, and the page
+says so under the figure's number; the full picture is in the ZIP. When the figures together are still above
+--max-mb (default 20), smaller previews are used and the page says so at the top. A picture above 100 million
+pixels (10,000 x 10,000), or a file above 1.5 MB that cannot be read to make it smaller (also: without the Python
+package Pillow), is not put into the page: it is named under its number with where the file is, and the top of
+the page counts such figures. At most 30 pictures of one step are shown; the others are listed.
+
+What the ZIP leaves out, unless --include-large is given: a file above --large-mb (default 50), and every file
+inside a folder named work, tiles, tmp, cache or punkst (downloaded tiles and the working files of punkst). A
+link to a file or a folder is always left out. They are named in MANIFEST.tsv and on the page; a figure of such a
+folder that the page shows is marked "in the results folder only, not in the ZIP". Working files given to the
+scripts with --work outside the results folder are never in the ZIP. A file dated before 1980 goes in with the
+date 1980-01-01 (the earliest a ZIP holds).
+
+The home folder. The page, index.md and the copies of the log and the notes in the ZIP write the user's home
+folder as ~ and a script's full path as cartoagent_lite/<name>.py, so the two files handed over do not carry the
+user's folder names. The log on disk is not changed, and the files of the steps are as the scripts wrote them.
+
+File names. A file keeps its name, unless a file of its step folder has the same name as a file elsewhere in the
+session: then, inside the ZIP, every file of that step folder gets the folder's name in front (02-overlay/map.png
+becomes 02-overlay/02-overlay.map.png), so that no two files of a session download under one name. The files on
+disk are not renamed, so a script that is given a path still finds it. MANIFEST.tsv gives both names.
 
 The script only lays out. The words of judgement are the agent's: they are read from a notes file
 (default <results folder>/notes.md), which is plain Markdown:
@@ -29,9 +68,14 @@ The script only lays out. The words of judgement are the agent's: they are read 
     ## Not verified
     Any other "## " heading is shown at the end of the page with its text.
 
-Run it again after a new step or a change of the notes: the two files are written anew, and a second run without
-changes writes the same bytes. When the figures together are larger than --max-mb (default 25), smaller previews
-go into the page and the page says so; the full files stay at the paths shown.
+A "## Step N" note for a step that the log does not have is shown at the end of the page under a heading that
+says so, and a warning is printed. The script prints which steps have no note (also when none has one). A run that
+failed after writing files is not a step: it is listed at the end of the page under "Runs that failed". The files
+of a run without --step that failed lie among the others: the page names them, MANIFEST.tsv marks them, and a
+file of a step that such a run wrote again is not shown at the step.
+
+Run it again after a new step or a change of the notes: the files are written anew, and a second run without
+changes writes the same page.
 
 A file that a later step wrote again (two runs into one folder without --step) is shown at the later step only.
 """
@@ -41,10 +85,14 @@ import base64
 import csv
 import gzip
 import html
+import html.parser
 import io
 import os
 import re
 import sys
+import time
+import warnings
+import zipfile
 from pathlib import Path
 
 if __package__ in (None, ""):  # direct script invocation: put the cartoagent-lite folder on sys.path
@@ -52,11 +100,19 @@ if __package__ in (None, ""):  # direct script invocation: put the cartoagent-li
 
 from cartoagent_lite import session_log as SL  # noqa: E402
 
-MAX_MB = 25.0
+MAX_MB = 20.0                        # the page is kept under this size
+FIGURE_SIDE = 2000                   # a picture with a longer side above this many pixels is reduced for the page
+FIGURE_BYTES = 1_500_000             # a picture file above this size is written again for the page
+PIXELS_CAP = 100_000_000             # a picture above this many pixels (10,000 x 10,000) is named, not shown
+LARGE_MB = 50.0                      # a file above this size is left out of the ZIP (unless --include-large)
+WORK_FOLDERS = ("work", "tiles", "tmp", "cache", "punkst")   # folders of working files, left out of the ZIP
+EVERYDAY_NAMES = ("results", "result", "out", "output", "outputs", "local")
+MANIFEST_NAME = "MANIFEST.tsv"
+MARK = SL.REPORT_MARK                # in the page's head, at the end of index.md and the ZIP's comment
 TABLE_BYTES = 2_000_000              # a larger table is listed with its path, not shown
 TABLE_ROWS, TABLE_COLS, CELL_CHARS = 8, 12, 60
 TABLES_SHOWN = 4                     # per step; the others are listed
-FIGURES_SHOWN = 12                   # per step; the others are listed
+FIGURES_SHOWN = 30                   # per step; the others are listed
 TEXT_LINES = 60                      # of a printed text
 MARKDOWN_BYTES = 40_000              # a larger Markdown file of a step is listed, not shown
 PREVIEW_SIDES = (1400, 900, 600)     # the longer side of a preview, tried in this order
@@ -86,9 +142,9 @@ def inline_html(text):
             out.append(f"<em>{inline_html(m.group(4))}</em>")
         else:
             url = m.group(6)
-            if re.match(r"^(https?://|#)", url):
+            if re.match(r"^(https://|#)", url):
                 out.append(f'<a href="{html.escape(url)}" rel="noreferrer">{inline_html(m.group(5))}</a>')
-            else:                                   # a path: shown, not linked (the page may be moved)
+            else:                    # a path (or an address that is not https): shown as text, not linked
                 out.append(f"{inline_html(m.group(5))} (<code>{html.escape(url, quote=False)}</code>)")
         pos = m.end()
     out.append(html.escape(text[pos:], quote=False))
@@ -291,21 +347,32 @@ def _without_title(text, title):
     return text
 
 
-def build_steps(root, entries, notes):
-    """What the page shows for each entry of the log, read from the files as they are now."""
+def build_steps(root, entries, notes, where=None):
+    """What the page shows for each entry of the log, read from the files as they are now. `where` is the plan of
+    the ZIP (plan_zip): each file then also carries 'zip' (its path inside the ZIP) or 'left' (why it is not in).
+    A file that a later step wrote again is shown there; one that a later run wrote again and then failed is not
+    shown (its name is given)."""
     root = Path(root)
+    placed = where["names"] if where else {}
+    left = {x["path"]: x["why"] for x in where["left"]} if where else {}
     last_writer = {}
-    for e in entries:
+    for e in SL.read_log(root, failed=None):             # every line in order, those of failed runs too
+        for f in e["files"]:
+            last_writer[f["path"]] = "failed" if e.get("failed") else e["step"]
+    for e in entries:                                     # entries not read from the log (a test, a caller)
         for f in e.get("files", []):
-            last_writer[f["path"]] = e["step"]
+            last_writer.setdefault(f["path"], e["step"])
     steps = []
     for e in entries:
         files = [dict(f, name=f["path"].rsplit("/", 1)[-1]) for f in e.get("files", [])]
-        again = sorted({last_writer[f["path"]] for f in files if last_writer[f["path"]] != e["step"]})
+        again = sorted({last_writer[f["path"]] for f in files
+                        if last_writer[f["path"]] not in (e["step"], "failed")})
+        spoiled = [f["path"] for f in files if last_writer[f["path"]] == "failed"]
         mine = [f for f in files if last_writer[f["path"]] == e["step"]]
         for f in mine:
             f["there"] = (root / f["path"]).is_file()
             f["size"] = (root / f["path"]).stat().st_size if f["there"] else 0
+            f["zip"], f["left"] = placed.get(f["path"]), left.get(f["path"])
         there = [f for f in mine if f["there"]]
         pictures = [f for f in there if f["kind"] == "figure" and f["name"].lower().endswith(SHOWN_AS_PICTURE)]
         made = {f["name"][:-len(".figure.png")] for f in pictures if f["name"].lower().endswith(".figure.png")}
@@ -352,28 +419,294 @@ def build_steps(root, entries, notes):
                 texts.append((f, "plain", "\n".join(lines[:TEXT_LINES]) +
                               (f"\n… {more} more lines in the file" if more > 0 else "")))
         steps.append({"entry": e, "note": notes["steps"].get(e["step"], ""), "groups": groups, "tables": tables,
-                      "texts": texts, "files": mine, "again": again})
+                      "texts": texts, "files": mine, "again": again, "spoiled": spoiled})
     return steps
 
 
-def _data_uri(path, side=None):
-    """The picture as a data address; with `side`, a preview whose longer side is at most that many pixels."""
-    data = Path(path).read_bytes()
-    kind = {"png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif"}[str(path).rsplit(".", 1)[-1].lower()]
-    if side:
-        try:
-            from PIL import Image
-            with Image.open(io.BytesIO(data)) as im:
-                if max(im.size) > side:
-                    im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "P") else "RGB")
-                    im.thumbnail((side, side))
-                    buf = io.BytesIO()
-                    im.save(buf, format="PNG", optimize=True)
-                    data, kind = buf.getvalue(), "png"
-        except Exception:                          # no Pillow, or a picture it cannot read: the file as it is
-            pass
-    return f"data:image/{kind};base64," + base64.b64encode(data).decode("ascii")
+# ----------------------------------------------------------------------------------------- pictures in the page
 
+_KINDS = {"png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif"}
+
+
+def picture(path, side=FIGURE_SIDE, max_bytes=FIGURE_BYTES):
+    """The picture as it goes into the page: {'uri': a data address or None, 'bytes', 'was': (w, h) or None,
+    'now': (w, h) or None, 'reduced': bool, 'why': None, or why it is not shown}.
+
+    A picture whose longer side is above `side` pixels is made smaller; one whose file is above `max_bytes` is
+    written again (PNG, or JPEG on white when that is smaller). A picture that is small enough goes in as the
+    file's own bytes. A picture above PIXELS_CAP pixels is not shown ('uri' None): it is too large to make smaller
+    here. Without Pillow, or for a file Pillow cannot read, a file up to `max_bytes` goes in as it is and a larger
+    one is not shown."""
+    data = Path(path).read_bytes()
+    kind = _KINDS[str(path).rsplit(".", 1)[-1].lower()]
+    out = {"uri": None, "bytes": 0, "was": None, "now": None, "reduced": False, "why": None}
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    if Image is not None:
+        saved = Image.MAX_IMAGE_PIXELS
+        try:
+            # Pillow's own guard stops at about 179 million pixels and warns above 89 million; the cap here
+            # decides instead, before a picture is decoded
+            Image.MAX_IMAGE_PIXELS = None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with Image.open(io.BytesIO(data)) as im:
+                    w, h = out["was"] = out["now"] = im.size
+                    if w * h > PIXELS_CAP:
+                        out["why"] = (f"the picture is {w:,} × {h:,} pixels, above the {PIXELS_CAP / 1e6:g} million "
+                                      "pixels this page can make smaller")
+                        return out
+                    if max(w, h) > side or len(data) > max_bytes:
+                        im.load()
+                        # made smaller before its colours are widened, so a large picture is not held twice
+                        small = im.convert("RGBA") if im.mode in ("P", "PA") else \
+                            im.convert("L") if im.mode == "1" else im
+                        if max(small.size) > side:
+                            small.thumbnail((side, side))
+                        small = small.convert("RGBA" if small.mode in ("RGBA", "LA", "PA") else "RGB")
+                        buf = io.BytesIO()
+                        small.save(buf, format="PNG", optimize=True)
+                        best, best_kind = buf.getvalue(), "png"
+                        if len(best) > max_bytes:
+                            flat = Image.new("RGB", small.size, (255, 255, 255))
+                            flat.paste(small, mask=small.split()[-1] if small.mode == "RGBA" else None)
+                            buf = io.BytesIO()
+                            flat.save(buf, format="JPEG", quality=85, optimize=True)
+                            if len(buf.getvalue()) < len(best):
+                                best, best_kind = buf.getvalue(), "jpeg"
+                        if len(best) < len(data) or small.size != (w, h):
+                            data, kind, out["now"], out["reduced"] = best, best_kind, small.size, True
+        except Exception:                          # a picture Pillow cannot read: the rule below
+            out["was"] = out["now"] = None
+            if len(data) > max_bytes:
+                out["why"] = (f"the file ({_size(len(data))}) could not be read to make it smaller, and it is above "
+                              f"{max_bytes / 1e6:g} MB")
+                return out
+        finally:
+            Image.MAX_IMAGE_PIXELS = saved
+    elif len(data) > max_bytes:
+        out["why"] = (f"the file is above {max_bytes / 1e6:g} MB, and without the Python package Pillow it cannot be "
+                      "made smaller")
+        return out
+    out.update(uri=f"data:image/{kind};base64," + base64.b64encode(data).decode("ascii"), bytes=len(data))
+    return out
+
+
+def pictures_for_page(root, figures, max_mb=MAX_MB):
+    """Each figure of the page as picture() makes it, keyed by path, and the longer side used (None: the usual
+    cap). When all of them together are above `max_mb`, smaller sides are tried in turn (PREVIEW_SIDES)."""
+    limit = max_mb * 1024 * 1024
+    made = {f["path"]: picture(Path(root) / f["path"]) for f in figures}
+    side = None
+    if _uri_bytes(made) > limit:
+        each = int(limit * 0.75 / max(1, len(figures)))
+        for side in PREVIEW_SIDES:
+            made = {f["path"]: picture(Path(root) / f["path"], side, min(FIGURE_BYTES, max(each, 20_000)))
+                    for f in figures}
+            if _uri_bytes(made) <= limit:
+                break
+    return made, side
+
+
+def _uri_bytes(made):
+    return sum(len(p["uri"]) for p in made.values() if p["uri"])
+
+
+# ------------------------------------------------------------------------------------------ the ZIP and its names
+
+
+def session_name(root, entries, name=None):
+    """The name in front of -summary.html and -results.zip: --name, or the folder's name (with the folder above
+    it when the folder has an everyday name such as 'results') and the date and minute of the first step
+    (kidney-20261203-1405). Two sessions get the same name only when their folders have the same name and their
+    first steps began in the same minute."""
+    if name:
+        return SL.safe_name(name)
+    root = Path(root).resolve()
+    base = root.name or "results"
+    if base.lower() in EVERYDAY_NAMES and root.parent.name and root.parent.name.lower() not in EVERYDAY_NAMES:
+        base = f"{root.parent.name}-{base}"
+    day = re.match(r"^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?", str(entries[0].get("time", ""))) \
+        if entries else None
+    if not day:
+        return SL.safe_name(base)
+    y, mo, d, hh, mm = day.groups()
+    return SL.safe_name(f"{base}-{y}{mo}{d}" + (f"-{hh}{mm}" if hh else ""))
+
+
+def _step_of_folder(rel):
+    m = SL.STEP_FOLDER.match(rel.split("/", 1)[0]) if "/" in rel else None
+    return int(m.group(1)) if m else None
+
+
+def plan_zip(root, lines, include_large=False, large_mb=LARGE_MB, own=()):
+    """Which files of the results folder go into the ZIP, and under which path.
+
+    Every file below the results folder is taken, in the order of a plain listing (so the numbered step folders
+    come in order), except: at the top, the log, the notes and the files that report.py wrote itself (they go in
+    anew); a link to a file or a folder; and, unless include_large, a file above `large_mb` MB and a file inside
+    a working folder (WORK_FOLDERS). A file at the top whose name is one of `own` (the names report.py puts at the
+    top of the ZIP) gets the results folder's name in front. `lines` are the lines of the log in order, those of
+    runs that failed included (SL.read_log(root, failed=None)): a file that a run without --step wrote and then
+    failed, and that no later step wrote again, is marked in MANIFEST.tsv.
+
+    A file keeps its folder. Its name stays too, unless a file of its step folder has the same name as a file
+    elsewhere in the session (capital letters ignored): then every file of that step folder gets the folder's
+    name in front (02-overlay/map.png -> 02-overlay/02-overlay.map.png; a figure, its caption and its tables
+    keep names that belong together). The files of a run that failed (failed-<NN>-<NAME>/) always get their
+    folder's name in front and never change the names of the steps. A name that is still shared (folders inside a step) gets its whole folder
+    path in front. Returns {'files': [{'path', 'zip', 'size', 'step', 'kind'}], 'names': {path: zip},
+    'left': [{'path', 'size', 'why'}], 'renamed': n, 'same': [names that are still shared]}."""
+    root = Path(root).resolve()
+    writer = {}
+    for e in lines:
+        for f in e.get("files", []):
+            writer[f["path"]] = None if e.get("failed") else e["step"]
+    by_failed = {p for p, step in writer.items() if step is None}
+    limit = large_mb * 1024 * 1024
+    own = {n.lower() for n in own}
+    files, left = [], []
+    for base, dirs, names in os.walk(root):
+        for d in sorted(dirs):
+            if (Path(base) / d).is_symlink():             # os.walk does not go into a link: name it
+                rel = (Path(base) / d).relative_to(root).as_posix()
+                left.append({"path": rel + "/", "size": 0, "why": "a link to a folder, not a folder"})
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (Path(base) / d).is_symlink())
+        top = Path(base) == root
+        for n in sorted(names):
+            p = Path(base) / n
+            rel = p.relative_to(root).as_posix()
+            if n == ".DS_Store" or (top and (n in (SL.LOG_NAME, SL.NOTES_NAME) or
+                                             (SL.is_page(n) and SL.written_by_report(p)))):
+                continue                                  # written anew at the top of the ZIP
+            try:
+                size = p.lstat().st_size if p.is_symlink() else p.stat().st_size
+            except OSError:
+                continue
+            why = None
+            if p.is_symlink():
+                why = "a link, not a file"
+            elif not include_large and any(part.lower() in WORK_FOLDERS for part in rel.split("/")[:-1]):
+                why = "in a working folder"
+            elif not include_large and size > limit:
+                why = f"larger than {large_mb:g} MB"
+            if why:
+                left.append({"path": rel, "size": size, "why": why})
+            else:
+                files.append({"path": rel, "zip": rel if not (top and n.lower() in own) else
+                              f"{SL.safe_name(root.name)}.{n}", "size": size, "kind": SL.kind_of(n),
+                              "step": writer.get(rel) or (None if rel in by_failed else _step_of_folder(rel)),
+                              "failed": rel in by_failed or rel.startswith(SL.FAILED_PREFIX)})
+    def base(path):
+        return path.rsplit("/", 1)[-1].lower()
+
+    def apart(path):                                      # the folder of a run that failed
+        return "/" in path and path.startswith(SL.FAILED_PREFIX)
+
+    count = {}
+    for f in files:
+        if not apart(f["path"]):
+            count[base(f["path"])] = count.get(base(f["path"]), 0) + 1
+    # every file of a top folder that holds a shared name gets the folder's name in front, so that a figure, its
+    # caption and its tables keep names that belong together
+    # (the files of a run that failed always get it, and do not change the names of the steps)
+    marked = {f["path"].split("/", 1)[0] for f in files
+              if "/" in f["path"] and (apart(f["path"]) or count[base(f["path"])] > 1)}
+    renamed = sum(1 for f in files if f["zip"] != f["path"])
+    for f in files:
+        folder, _, name = f["path"].rpartition("/")
+        if folder and folder.split("/", 1)[0] in marked:
+            f["zip"] = f"{folder}/{folder.split('/', 1)[0]}.{name}"
+            renamed += 1
+    again = {}
+    for f in files:
+        again[base(f["zip"])] = again.get(base(f["zip"]), 0) + 1
+    for f in files:                                       # still shared (folders inside a step): the whole path
+        folder, _, name = f["path"].rpartition("/")
+        if folder and again[base(f["zip"])] > 1:
+            renamed += f["zip"] == f["path"]
+            f["zip"] = f"{folder}/{'.'.join(folder.split('/'))}.{name}"
+    seen = {}
+    for f in files:
+        seen.setdefault(f["zip"].rsplit("/", 1)[-1].lower(), []).append(f["zip"])
+    for name in {SL.LOG_NAME.lower(), SL.NOTES_NAME.lower(), MANIFEST_NAME.lower(), "index.md"} | own:
+        seen.setdefault(name, []).append(name)
+    same = sorted(k for k, v in seen.items() if len(v) > 1)
+    return {"files": files, "names": {f["path"]: f["zip"] for f in files}, "left": left, "renamed": renamed,
+            "same": same, "shared": sum(1 for v in count.values() if v > 1)}
+
+
+def manifest_text(top, plan, own):
+    """MANIFEST.tsv: one row per file of the ZIP with its size, then the files that were left out."""
+    rows = ["path_in_zip\tbytes\tstep\tkind\tin_zip\tpath_in_results_folder\tnote"]
+    for name, size in own:
+        rows.append(f"{top}/{name}\t{size}\t\t{SL.kind_of(name)}\tyes\t\twritten by report.py")
+    for f in plan["files"]:
+        note = "" if f["zip"] == f["path"] else "name changed: the files of a run that failed" \
+            if f["path"].startswith(SL.FAILED_PREFIX) else "name changed: report.py puts a file of this name at " \
+            "the top of the ZIP" if "/" not in f["path"] else "name changed: a file name of this folder is used " \
+            "elsewhere too"
+        if f.get("failed") and not f["path"].startswith(SL.FAILED_PREFIX):
+            note = "written by a run that failed: not a result" + (f"; {note}" if note else "")
+        rows.append(f"{top}/{f['zip']}\t{f['size']}\t{f['step'] or ''}\t{f['kind']}\tyes\t{f['path']}\t{note}")
+    for x in plan["left"]:
+        rows.append(f"\t{x['size']}\t{_step_of_folder(x['path']) or ''}\t{SL.kind_of(x['path'])}\tno\t{x['path']}\t"
+                    f"left out: {x['why']}")
+    return "\n".join(rows) + "\n"
+
+
+_STORED = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".gz", ".zip", ".parquet", ".pmtiles", ".bgz", ".xz", ".bz2")
+
+
+def write_zip(path, root, top, plan, own):
+    """Write the ZIP: the folder `top` with `own` ([(name, bytes)]: the page, index.md, the notes, the log), the
+    MANIFEST.tsv and every file of the plan. Returns the number of files in it."""
+    root, path = Path(root), Path(path)
+    stamp = time.localtime(max((root / SL.LOG_NAME).stat().st_mtime, 315619200))[:6]
+    sizes = [(name, len(data)) for name, data in own]
+    tmp = path.with_name("." + path.name + ".tmp")
+    try:
+        # a file dated before 1980 (or after 2107) gets the nearest date a ZIP can hold, instead of a stop
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+            z.comment = MARK.encode("ascii")
+            for name, data in own + [(MANIFEST_NAME, manifest_text(top, plan, sizes).encode("utf-8"))]:
+                info = zipfile.ZipInfo(f"{top}/{name}", stamp)
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                z.writestr(info, data)
+            for f in plan["files"]:
+                kind = zipfile.ZIP_STORED if f["path"].lower().endswith(_STORED) else zipfile.ZIP_DEFLATED
+                z.write(root / f["path"], f"{top}/{f['zip']}", compress_type=kind)
+        os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    return len(own) + 1 + len(plan["files"])
+
+
+def _remove_earlier(root, keep):
+    """Remove a summary page or a ZIP that an earlier run of this script wrote under another session name."""
+    for p in Path(root).iterdir():
+        if p in keep or not p.is_file():
+            continue
+        try:
+            if p.name.endswith(SL.SUMMARY_END):
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    ours = f'content="{MARK}"' in fh.read(1000)
+            elif p.name.endswith(SL.ZIP_END):
+                with zipfile.ZipFile(p) as z:
+                    ours = z.comment == MARK.encode("ascii")
+            else:
+                continue
+            if ours:
+                p.unlink()
+        except (OSError, zipfile.BadZipFile):
+            continue
+
+
+# ---------------------------------------------------------------------------------------------------- the page
 
 CSS = """
 :root { color-scheme: light dark; --fg: #1c1e21; --bg: #ffffff; --soft: #5d6570; --line: #d9dde3; --panel: #f5f6f8;
@@ -410,6 +743,7 @@ figure img { display: block; max-width: 100%; height: auto; background: #ffffff;
   border-radius: 4px; margin-bottom: .5rem; }
 .label { font-weight: 600; margin: .2rem 0; }
 .label code { font-weight: 400; }
+.out { color: var(--soft); font-weight: 400; font-size: .88rem; }
 figcaption { font-size: .93rem; }
 .scroll { overflow-x: auto; margin: .4rem 0 1rem; }
 table { border-collapse: collapse; font-size: .84rem; }
@@ -432,18 +766,73 @@ def _step_title(e):
     return f"{e['step']}. {e.get('title') or e.get('script', 'step')}"
 
 
-def _meta(e):
+def _meta(e, top=None):
     what = e.get("script", "")
     if e.get("command"):
         what += f" {e['command']}"
-    where = "the results folder" if e.get("folder") in (".", "", None) else e["folder"] + "/"
+    folder = "" if e.get("folder") in (".", "", None) else e["folder"] + "/"
+    where = (f"{top}/{folder}" if top else folder) or "the results folder"
     when = str(e.get("time", "")).replace("T", " ")[:16]
     return what, where, when
 
 
-def _files_line(f):
+def _path(f, top=None, zipped=False):
+    """The path of a file as a text shows it: inside the ZIP (with its top folder when `top` is given), or in the
+    results folder for a text that lies there."""
+    if not zipped or not f.get("zip"):
+        return f["path"]
+    return f"{top}/{f['zip']}" if top else f["zip"]
+
+
+def _outside(f, zipped):
+    """Why a file named on the page is not in the ZIP, or None (also None for the page alone, --no-zip)."""
+    if zipped and f.get("there", True) and not f.get("zip"):
+        return f.get("left") or "left out"
+    return None
+
+
+def _path_html(f, top=None, zipped=False):
+    """<code>path</code>, with a mark when the file is in the results folder only and not in the ZIP."""
+    why = _outside(f, zipped)
+    out = f"<code>{_esc(_path(f, top, zipped))}</code>"
+    return out + (f' <span class="out">(in the results folder only, not in the ZIP: {_esc(why)})</span>' if why
+                  else "")
+
+
+def _path_md(f, zipped=False):
+    why = _outside(f, zipped)
+    return f"`{_path(f, None, zipped)}`" + (f" (in the results folder only, not in the ZIP: {why})" if why else "")
+
+
+def _files_line(f, top=None, zipped=False):
     state = _size(f["size"]) if f["there"] else "no longer there"
-    return f["path"], f"{f['kind']}, {state}"
+    if zipped and f["there"] and not f.get("zip"):
+        state += f"; not in the ZIP: {f.get('left') or 'left out'}"
+    return _path(f, top, zipped), f"{f['kind']}, {state}"
+
+
+def _homes():
+    found = []
+    for h in (str(Path.home()), os.path.realpath(str(Path.home()))):
+        if len(h) > 1 and h not in found:
+            found.append(h.rstrip("/"))
+    return sorted(found, key=len, reverse=True)
+
+
+_SCRIPT_PATH = re.compile(r"(?<![\w.~-])/[^\s'\"<>]*/(cartoagent_lite/)")
+
+
+def hide_home(text):
+    """The text with the user's home folder written as ~ and a script's full path as cartoagent_lite/<name>.py,
+    so that the files handed over do not carry the user's folder names. Pictures inside a page (data addresses)
+    are left as they are."""
+    parts = re.split(r"(data:image/[a-z]+;base64,[A-Za-z0-9+/=]+)", text)
+    for i in range(0, len(parts), 2):
+        t = _SCRIPT_PATH.sub(r"\1", parts[i])
+        for h in _homes():
+            t = re.sub(re.escape(h) + r"(?=[/\s'\"<>`)\]]|$)", "~", t)
+        parts[i] = t
+    return "".join(parts)
 
 
 def page_title(root, notes, title):
@@ -459,31 +848,61 @@ def datasets_of(entries):
     return found
 
 
-def render_html(root, entries, notes, title=None, max_mb=MAX_MB):
-    steps = build_steps(root, entries, notes)
+FAILED_WORDS = ("These runs stopped with an error after they had written files. They are not steps and have no "
+                "number, and nothing they wrote is a result. A run with --step left its files in a folder of its "
+                "own, failed-<NN>-<NAME>/; a run without --step left them among the other files, and they are "
+                "named here.")
+
+
+def render_html(root, entries, notes, title=None, max_mb=MAX_MB, where=None, top=None, zip_name=None, failed=()):
+    """The page. With `where` (the plan of the ZIP), `top` (the ZIP's top folder) and `zip_name`, every path on
+    the page is the file's path inside the ZIP; without them, its path from the results folder."""
+    steps = build_steps(root, entries, notes, where)
     root = Path(root)
+    zipped = where is not None
+    placed = where["names"] if zipped else {}
     figures = [f for s in steps for g in s["groups"] for f in g["figures"]]
-    limit = max_mb * 1024 * 1024
-    side = None
-    if sum(f["size"] for f in figures) * 4 / 3 > limit:
-        for side in PREVIEW_SIDES:
-            if sum(len(_data_uri(root / f["path"], side)) for f in figures) <= limit:
-                break
+    made, side = pictures_for_page(root, figures, max_mb)
+    smaller = sum(1 for p in made.values() if p["reduced"])
+    hidden = sum(1 for p in made.values() if not p["uri"])
+    weight = _uri_bytes(made)
     name = page_title(root, notes, title)
     o = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
          '<meta name="viewport" content="width=device-width, initial-scale=1">',
+         f'<meta name="generator" content="{MARK}">',
          f"<title>{_esc(name)}</title>", f"<style>\n{CSS}\n</style>", "</head>", "<body>",
          '<header class="top">', f"<h1>{_esc(name)}</h1>"]
     ds = datasets_of(entries)
     if ds:
         o.append(f"<p class=\"meta\">Dataset{'s' if len(ds) > 1 else ''}</p><ul>" +
                  "".join(f"<li><code>{_esc(d)}</code></li>" for d in ds) + "</ul>")
-    o.append(f'<p class="meta">{len(steps)} step{"s" if len(steps) != 1 else ""}, in the order they were run. '
-             f"File paths start at the folder that holds this page.</p>")
+    count = f'{len(steps)} step{"s" if len(steps) != 1 else ""}, in the order they were run. '
+    if zipped:
+        o.append(f'<p class="meta">{count}This page is one file: every figure shown is inside it, and it opens '
+                 f"without a network. All the files are in <code>{_esc(zip_name)}</code>; a path on this page is "
+                 "the file's place inside that ZIP.</p>")
+    else:
+        o.append(f'<p class="meta">{count}File paths start at the folder that holds this page.</p>')
+    full = "The full pictures are in the ZIP at the paths shown." if zipped else \
+        "The full pictures are the files at the paths shown."
     if side:
+        still = "" if weight <= max_mb * 1024 * 1024 else \
+            f" Even so, the figures on this page come to {_size(weight)}."
         o.append(f'<p class="note">The figures together are larger than {max_mb:g} MB, so this page holds smaller '
-                 f"previews (at most {side} pixels on the longer side). The full pictures are the files at the "
-                 "paths shown.</p>")
+                 f"previews (at most {side} pixels on the longer side).{still} {full}</p>")
+    elif smaller:
+        o.append(f'<p class="note">{smaller} of {len(figures)} figures are shown smaller: a picture with a side '
+                 f"above {FIGURE_SIDE} pixels, or a file above {FIGURE_BYTES / 1e6:g} MB, is reduced for this page, "
+                 f"and it is marked under its number. {full}</p>")
+    if hidden:
+        o.append(f'<p class="note">{hidden} figure{"s are" if hidden != 1 else " is"} not shown on this page, '
+                 f"because {'they are' if hidden != 1 else 'it is'} too large to make smaller here (above "
+                 f"{PIXELS_CAP / 1e6:g} million pixels, or a file above {FIGURE_BYTES / 1e6:g} MB that could not be "
+                 "read). Each is named under its number, with where the file is.</p>")
+    if zipped and where["left"]:
+        o.append(f'<p class="note">{len(where["left"])} file{"s are" if len(where["left"]) != 1 else " is"} not '
+                 "in the ZIP (large files and working folders). They are named in the list of files of their "
+                 "step and in <code>MANIFEST.tsv</code> inside the ZIP.</p>")
     o.append("</header>")
     if notes["summary"]:
         o.append('<section class="summary"><h2>Summary</h2>' + markdown_html(notes["summary"]) + "</section>")
@@ -493,26 +912,44 @@ def render_html(root, entries, notes, title=None, max_mb=MAX_MB):
         o.append(f'<li><a href="#step-{e["step"]}">{_esc(_step_title(e))}</a></li>')
     for k, (heading, _) in enumerate(notes["more"], 1):
         o.append(f'<li><a href="#more-{k}">{_esc(heading)}</a></li>')
+    if failed:
+        o.append('<li><a href="#failed">Runs that failed</a></li>')
     o.append("</ol></nav>")
     for s in steps:
         e = s["entry"]
-        what, where, when = _meta(e)
+        what, place, when = _meta(e, top if zipped else None)
         o.append(f'<section class="step" id="step-{e["step"]}">')
         o.append(f"<h2>{_esc(_step_title(e))}</h2>")
-        o.append(f'<p class="meta"><code>{_esc(what)}</code> · {_esc(when)} · files in <code>{_esc(where)}</code></p>')
+        o.append(f'<p class="meta"><code>{_esc(what)}</code> · {_esc(when)} · files in <code>{_esc(place)}</code></p>')
         if s["note"]:
             o.append('<div class="note">' + markdown_html(s["note"], top=4) + "</div>")
         if s["again"]:
             o.append('<p class="meta">Files of this step were written again in step '
                      f"{', '.join(str(n) for n in s['again'])}; they are shown there.</p>")
+        if s["spoiled"]:
+            one = len(s["spoiled"]) == 1
+            o.append(f'<p class="meta">{len(s["spoiled"])} file{"" if one else "s"} of this step '
+                     f"{'was' if one else 'were'} written again by a run that failed, so "
+                     f"{'it is' if one else 'they are'} not shown and {'is not a result' if one else 'are not results'}"
+                     ": " +
+                     ", ".join(f"<code>{_esc(x)}</code>" for x in s["spoiled"][:20]) + ".</p>")
         k = 0
         for g in s["groups"]:
             o.append("<figure>")
             for f in g["figures"]:
                 k += 1
-                o.append(f'<p class="label">Figure {e["step"]}.{k} <code>{_esc(f["path"])}</code></p>')
-                o.append(f'<img alt="Figure {e["step"]}.{k}: {html.escape(f["name"])}" '
-                         f'src="{_data_uri(root / f["path"], side)}">')
+                p = made[f["path"]]
+                o.append(f'<p class="label">Figure {e["step"]}.{k} {_path_html(f, top, zipped)}</p>')
+                if not p["uri"]:
+                    where_now = "The file is in the ZIP at the path above." if zipped and f.get("zip") else \
+                        "The file is in the results folder at the path above." if not zipped else \
+                        "The file is in neither this page nor the ZIP."
+                    o.append(f'<p class="meta">Not shown: {_esc(p["why"])}. {where_now}</p>')
+                    continue
+                if p["reduced"] and p["was"] and p["now"]:
+                    o.append(f'<p class="meta">Shown smaller: {p["now"][0]} × {p["now"][1]} pixels, {_size(p["bytes"])}'
+                             f' (the file: {p["was"][0]} × {p["was"][1]} pixels, {_size(f["size"])}).</p>')
+                o.append(f'<img alt="Figure {e["step"]}.{k}: {html.escape(f["name"])}" src="{p["uri"]}">')
             if g["listed"]:
                 o.append(f'<p class="meta">{len(g["listed"])} more pictures of this step are not shown; '
                          "they are in the list of files below.</p>")
@@ -520,33 +957,98 @@ def render_html(root, entries, notes, title=None, max_mb=MAX_MB):
                 o.append("<figcaption>" + markdown_html(g["text"], top=4) + "</figcaption>")
             o.append("</figure>")
         for f, kind, text in s["texts"]:
+            shown = _path_html(f, top, zipped)
             if kind == "plain":
-                o.append(f'<p class="label">Printed by the script <code>{_esc(f["path"])}</code></p>')
+                o.append(f'<p class="label">Printed by the script {shown}</p>')
                 o.append(f"<pre>{_esc(text)}</pre>")
             else:
-                o.append(f'<details><summary>{_esc(f["name"])} (<code>{_esc(f["path"])}</code>)</summary>'
+                o.append(f'<details><summary>{_esc(f["name"])} ({shown})</summary>'
                          + markdown_html(text, top=4) + "</details>")
         for f, (header, rows, n_rows, n_cols) in s["tables"]:
             more = f", {min(n_cols, TABLE_COLS)} of {n_cols} columns" if n_cols > TABLE_COLS else ""
-            o.append(f'<p class="label">Table <code>{_esc(f["path"])}</code></p>')
+            o.append(f'<p class="label">Table {_path_html(f, top, zipped)}</p>')
             o.append(f'<p class="meta">the first {min(n_rows, TABLE_ROWS)} of {n_rows} rows{more}</p>')
             o.append(table_html(header, rows, markdown=False))
         if s["files"]:
             o.append(f'<details><summary>All {len(s["files"])} files of this step</summary><ul class="files">')
             for f in s["files"]:
-                path, words = _files_line(f)
+                path, words = _files_line(f, top, zipped)
                 o.append(f"<li><code>{_esc(path)}</code> <span>{_esc(words)}</span></li>")
             if e.get("files_in_all"):
                 o.append(f"<li><span>and {e['files_in_all'] - len(e['files'])} more files in the folder</span></li>")
             o.append("</ul></details>")
-        o.append('<details><summary>Command</summary><pre class="wrap">' + _esc(e.get("command_line", "")) +
+        o.append('<details><summary>Command</summary><pre class="wrap">' + _esc(e.get("command_line") or "") +
                  "</pre></details>")
         o.append("</section>")
     for k, (heading, body) in enumerate(notes["more"], 1):
         o.append(f'<section class="step" id="more-{k}"><h2>{_esc(heading)}</h2>' + markdown_html(body) +
                  "</section>")
+    if failed:
+        o.append(f'<section class="step" id="failed"><h2>Runs that failed</h2><p class="meta">{_esc(FAILED_WORDS)}'
+                 "</p><ul>")
+        for e in failed:
+            what, place, when = _meta(e, top if zipped else None)
+            o.append(f"<li>{_esc(e.get('title') or what)} <span class=\"meta\">(<code>{_esc(what)}</code> · "
+                     f"{_esc(when)} · files in <code>{_esc(place)}</code>)</span>")
+            if not e.get("numbered"):                    # its files lie among others: name them
+                names = [placed.get(f["path"], f["path"]) for f in e["files"]]
+                o.append(f'<br><span class="meta">It wrote {len(e["files"])} file'
+                         f'{"s" if len(e["files"]) != 1 else ""} there, which are not results: ' +
+                         ", ".join(f"<code>{_esc(f'{top}/{n}' if zipped else n)}</code>" for n in names[:20]) +
+                         (" and more" if len(names) > 20 else "") + ".</span>")
+            o.append("</li>")
+        o.append("</ul></section>")
     o += ["</body>", "</html>", ""]
-    return "\n".join(o)
+    return hide_home("\n".join(o))
+
+
+class _Tags(html.parser.HTMLParser):
+    """The tags of a page, with their attributes, and the text of its <style> blocks. Text shown on the page
+    (escaped) is not a tag, so a table cell that reads href="x" is not taken for a link."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags, self.styles, self._in_style = [], [], False
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, dict(attrs)))
+        self._in_style = tag == "style"
+
+    handle_startendtag = handle_starttag
+
+    def handle_endtag(self, tag):
+        if tag == "style":
+            self._in_style = False
+
+    def handle_data(self, data):
+        if self._in_style:
+            self.styles.append(data)
+
+
+def page_problems(page):
+    """What would make the page depend on anything outside itself: a list of short sentences, empty when the page
+    is one file that opens anywhere. Links may lead to a place on the page (#...) or to an https:// address."""
+    parser = _Tags()
+    parser.feed(page)
+    parser.close()
+    found = []
+    for tag, attrs in parser.tags:
+        if tag in ("script", "link", "iframe", "object", "embed", "base", "frame", "audio", "video", "source"):
+            found.append(f"the page holds {tag}")
+        src = attrs.get("src")
+        if tag == "img" and not (src or "").startswith("data:image/"):
+            found.append(f"a picture is not inside the page: {(src or '')[:80]}")
+        elif tag != "img" and src is not None:
+            found.append(f"a {tag} loads {src[:80]}")
+        href = attrs.get("href")
+        if href is not None and not href.startswith(("#", "https://")):
+            found.append(f"a link leads to a file or an address that is not https: {href[:80]}")
+        if "url(" in (attrs.get("style") or "") or (attrs.get("srcset") or attrs.get("background")):
+            found.append(f"a {tag} loads a file through its style")
+    style = "".join(parser.styles)
+    if "url(" in style or "@import" in style:
+        found.append("the page's style loads a file")
+    return found
 
 
 def _lower_headings(text, by=2):
@@ -564,96 +1066,236 @@ def _md_cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def render_markdown(root, entries, notes, title=None):
-    steps = build_steps(root, entries, notes)
-    o = [f"# {page_title(root, notes, title)}", ""]
+def _md_text(text):
+    """A title as plain words in Markdown: one line, with the signs that Markdown reads as layout shown as they
+    are (a title such as 'counts_per_region [draft] *new*' stays what was written)."""
+    text = " ".join(str(text).split())
+    return re.sub(r"([\\`*_\[\]<>|#~])", r"\\\1", text)
+
+
+def render_markdown(root, entries, notes, title=None, where=None, page_name="index.html", failed=()):
+    """index.md. With `where` (the plan of the ZIP) the paths are those inside the ZIP, from the folder that
+    holds index.md there; without it, the paths in the results folder."""
+    steps = build_steps(root, entries, notes, where)
+    zipped = where is not None
+    o = [f"# {_md_text(page_title(root, notes, title))}", ""]
     ds = datasets_of(entries)
     if ds:
         o += [f"Dataset{'s' if len(ds) > 1 else ''}:", ""] + [f"- `{d}`" for d in ds] + [""]
     o += [f"{len(steps)} step{'s' if len(steps) != 1 else ''}, in the order they were run. File paths start at the "
-          "folder that holds this page. The same content with the figures inside one file: `index.html`.", ""]
+          f"folder that holds this page. The same content with the figures inside one file: `{page_name}`.", ""]
     if notes["summary"]:
         o += ["## Summary", "", notes["summary"], ""]
-    o += ["## Contents", ""] + [f"- {_step_title(s['entry'])}" for s in steps] + \
-         [f"- {h}" for h, _ in notes["more"]] + [""]
+    o += ["## Contents", ""] + [f"- {_md_text(_step_title(s['entry']))}" for s in steps] + \
+         [f"- {_md_text(h)}" for h, _ in notes["more"]] + [""]
     for s in steps:
         e = s["entry"]
-        what, where, when = _meta(e)
-        o += [f"## {_step_title(e)}", "", f"`{what}` · {when} · files in `{where}`", ""]
+        what, place, when = _meta(e)
+        o += [f"## {_md_text(_step_title(e))}", "", f"`{what}` · {when} · files in `{place}`", ""]
         if s["note"]:
             o += [_lower_headings(s["note"]), ""]
         if s["again"]:
             o += [f"Files of this step were written again in step {', '.join(str(n) for n in s['again'])}; they are "
                   "shown there.", ""]
+        if s["spoiled"]:
+            one = len(s["spoiled"]) == 1
+            o += [f"{len(s['spoiled'])} file{'' if one else 's'} of this step {'was' if one else 'were'} written "
+                  f"again by a run that failed, so {'it is' if one else 'they are'} not shown and "
+                  f"{'is not a result' if one else 'are not results'}: " +
+                  ", ".join(f"`{x}`" for x in s["spoiled"][:20]) + ".", ""]
         k = 0
         for g in s["groups"]:
             for f in g["figures"]:
                 k += 1
-                o += [f"**Figure {e['step']}.{k}** `{f['path']}`", "",
-                      f"![Figure {e['step']}.{k}](<{f['path']}>)", ""]
+                shown = _path(f, None, zipped)
+                if _outside(f, zipped):                  # not beside index.md in the ZIP: named, not linked
+                    o += [f"**Figure {e['step']}.{k}** {_path_md(f, zipped)}", ""]
+                    continue
+                o += [f"**Figure {e['step']}.{k}** `{shown}`", "", f"![Figure {e['step']}.{k}](<{shown}>)", ""]
             if g["text"]:
                 o += [_lower_headings(g["text"]), ""]
         for f, kind, text in s["texts"]:
             if kind == "plain":
-                o += [f"Printed by the script (`{f['path']}`):", "", "```", text, "```", ""]
+                o += [f"Printed by the script ({_path_md(f, zipped)}):", "", "```", text, "```", ""]
             else:
-                o += [f"Text of `{f['path']}`:", "", _lower_headings(text.strip()), ""]
+                o += [f"Text of {_path_md(f, zipped)}:", "", _lower_headings(text.strip()), ""]
         for f, (header, rows, n_rows, n_cols) in s["tables"]:
             more = f", {min(n_cols, TABLE_COLS)} of {n_cols} columns" if n_cols > TABLE_COLS else ""
-            o += [f"**Table** `{f['path']}` (the first {min(n_rows, TABLE_ROWS)} of {n_rows} rows{more})", "",
-                  "| " + " | ".join(_md_cell(c) for c in header) + " |", "|" + " --- |" * len(header)]
+            o += [f"**Table** {_path_md(f, zipped)} (the first {min(n_rows, TABLE_ROWS)} of {n_rows} rows{more})",
+                  "", "| " + " | ".join(_md_cell(c) for c in header) + " |", "|" + " --- |" * len(header)]
             o += ["| " + " | ".join(_md_cell(c) for c in r + [""] * (len(header) - len(r))) + " |" for r in rows]
             o.append("")
         if s["files"]:
             o += ["Files of this step:", ""]
-            o += ["- `{}` ({})".format(*_files_line(f)) for f in s["files"]]
+            o += ["- `{}` ({})".format(*_files_line(f, None, zipped)) for f in s["files"]]
             o.append("")
-        o += ["Command:", "", "```", e.get("command_line", ""), "```", ""]
+        o += ["Command:", "", "```", e.get("command_line") or "", "```", ""]
     for heading, body in notes["more"]:
-        o += [f"## {heading}", "", body, ""]
-    return "\n".join(o).rstrip("\n") + "\n"
+        o += [f"## {_md_text(heading)}", "", body, ""]
+    if failed:
+        o += ["## Runs that failed", "", FAILED_WORDS, ""]
+        names = where["names"] if zipped else {}
+        for e in failed:
+            what, place, when = _meta(e)
+            o.append(f"- {_md_text(e.get('title') or what)} (`{what}` · {when} · files in `{place}`)")
+            if not e.get("numbered"):
+                o[-1] += (f"; it wrote {len(e['files'])} file{'s' if len(e['files']) != 1 else ''} there, which are "
+                          "not results: " + ", ".join(f"`{names.get(f['path'], f['path'])}`"
+                                                      for f in e["files"][:20]) +
+                          (" and more" if len(e["files"]) > 20 else ""))
+        o.append("")
+    o += [f"<!-- {MARK} -->", ""]
+    return hide_home("\n".join(o).rstrip("\n") + "\n")
 
 
-def build(root, title=None, notes_file=None, max_mb=MAX_MB):
-    """Write index.html and index.md into the results folder; returns their paths."""
+def notes_for_steps(notes, entries):
+    """Put a '## Step N' note whose step is not in the log at the end of the page, under a heading that says so
+    (it is never dropped). Returns (the step numbers of such notes, the steps that have no note)."""
+    known = [e["step"] for e in entries]
+    lost = sorted(n for n in notes["steps"] if n not in known)
+    for n in reversed(lost):
+        notes["more"].insert(0, (f"Note for step {n} (the log has no step {n})", notes["steps"].pop(n)))
+    return lost, [n for n in known if not notes["steps"].get(n)]
+
+
+def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=True, include_large=False,
+          large_mb=LARGE_MB, report=None):
+    """Write the summary page, index.html (the same page), index.md and the ZIP into the results folder.
+
+    Returns [summary page, ZIP, then index.html and index.md] (without the ZIP when with_zip is False; without
+    index.html or index.md when the results folder holds a file of that name that report.py did not write: it is
+    left as it is). `report`, when a dict is given, is filled with what a caller may print: 'name', 'figures',
+    'not_shown', 'files_in_zip', 'left', 'renamed', 'same', 'lost_notes', 'no_notes', 'steps', 'failed',
+    'problems', 'kept' (the names left as they were)."""
     root = Path(root)
     entries = SL.read_log(root)
     if not entries:
         raise ReportError(f"There is no {SL.LOG_NAME} with a step in {root}: give the results folder that holds it "
                           "(a lite script writes it there when it is run).")
+    failed = SL.read_failed(root)
     notes = read_notes(notes_file or root / SL.NOTES_NAME)
-    page, text = root / "index.html", root / "index.md"
-    page.write_text(render_html(root, entries, notes, title, max_mb), encoding="utf-8")
-    text.write_text(render_markdown(root, entries, notes, title), encoding="utf-8")
-    return [page, text]
+    lost, bare = notes_for_steps(notes, entries)
+    session = session_name(root, entries, name)
+    top = session + "-results"
+    page, archive = root / (session + SL.SUMMARY_END), root / (session + SL.ZIP_END)
+    for p in (page, archive) if with_zip else (page,):
+        if p.exists() and not SL.written_by_report(p):
+            raise ReportError(f"The results folder already holds {p.name}, which report.py did not write: give "
+                              "another session name with --name.")
+    plan = plan_zip(root, SL.read_log(root, failed=None), include_large, large_mb,
+                    own=(page.name, "index.md", MANIFEST_NAME)) if with_zip else None
+    text = render_html(root, entries, notes, title, max_mb, plan, top, archive.name, failed)
+    _remove_earlier(root, (page, archive) if with_zip else (page,))
+    page.write_text(text, encoding="utf-8")
+    paths, kept = [page], []
+    for extra, body in (("index.html", lambda: text),
+                        ("index.md", lambda: render_markdown(root, entries, notes, title, None, page.name, failed))):
+        p = root / extra
+        if p.exists() and not SL.written_by_report(p):         # a file of the user's or of a script: kept
+            kept.append(extra)
+            continue
+        p.write_text(body(), encoding="utf-8")
+        paths.append(p)
+    info = report if report is not None else {}
+    info.update(name=session, figures=text.count('<img alt="Figure '), not_shown=text.count("<p class=\"meta\">Not "
+                "shown: "), lost_notes=lost, no_notes=bare, steps=len(entries), failed=len(failed),
+                problems=page_problems(text), files_in_zip=0, left=[], renamed=0, same=[], kept=kept)
+    if with_zip:
+        log_text = (root / SL.LOG_NAME).read_text(encoding="utf-8", errors="replace")
+        own = [(page.name, text.encode("utf-8")),
+               ("index.md", render_markdown(root, entries, notes, title, plan, page.name, failed).encode("utf-8")),
+               (SL.LOG_NAME, hide_home(log_text).encode("utf-8"))]
+        notes_path = Path(notes_file) if notes_file else root / SL.NOTES_NAME
+        if notes_path.is_file():
+            own.append((SL.NOTES_NAME, hide_home(notes_path.read_text(encoding="utf-8", errors="replace"))
+                        .encode("utf-8")))
+        info.update(files_in_zip=write_zip(archive, root, top, plan, own), left=plan["left"],
+                    renamed=plan["renamed"], same=plan["same"])
+        paths.insert(1, archive)
+    return paths
 
 
 def _parser():
-    p = argparse.ArgumentParser(description="One local page of the results in the order they were made: "
-                                            "index.html (one file, figures inside) and index.md.")
+    p = argparse.ArgumentParser(
+        description="The two files to hand over at the end of a session: <name>-summary.html (one page to view, "
+                    "every figure inside it) and <name>-results.zip (all the results, with a list of the files). "
+                    "index.html (the same page) and index.md are written too. Nothing is uploaded.")
     p.add_argument("root", nargs="?", default=SL.DEFAULT_ROOT, metavar="RESULTS",
                    help=f"the results folder that holds {SL.LOG_NAME} (default {SL.DEFAULT_ROOT})")
     p.add_argument("--title", metavar="TEXT", help="the title of the page (default: the first '# ' line of the "
                                                    "notes file, else the folder's name)")
     p.add_argument("--notes", metavar="FILE", help=f"the notes file with the summary and a '## Step N' part per "
                                                    f"step (default <RESULTS>/{SL.NOTES_NAME})")
+    p.add_argument("--name", metavar="NAME", help="the session name in front of -summary.html and -results.zip "
+                                                  "(default: the folder's name and the date and minute of the "
+                                                  "first step)")
     p.add_argument("--max-mb", type=float, default=MAX_MB, metavar="N",
-                   help=f"above this size of all figures, smaller previews go into the page (default {MAX_MB:g})")
+                   help=f"the page is kept under this size: above it, smaller previews of the figures go into the "
+                        f"page (default {MAX_MB:g})")
+    p.add_argument("--no-zip", action="store_true", help="write the page only, with paths from the results folder")
+    p.add_argument("--large-mb", type=float, default=LARGE_MB, metavar="N",
+                   help=f"a file above this size is left out of the ZIP and named in its list (default "
+                        f"{LARGE_MB:g})")
+    p.add_argument("--include-large", action="store_true",
+                   help="put every file into the ZIP: also the large ones and those in working folders ("
+                        + ", ".join(WORK_FOLDERS) + ")")
     return p
 
 
 def main(argv=None):
     """The script: exit 0 done, 2 a stop (one sentence on stderr after 'error: ')."""
     args = _parser().parse_args(argv)
+    info = {}
     try:
         if args.notes and not Path(args.notes).is_file():
             raise ReportError(f"The notes file {args.notes} does not exist.")
-        paths = build(args.root, args.title, args.notes, args.max_mb)
-    except (ReportError, OSError) as e:
+        paths = build(args.root, args.title, args.notes, args.max_mb, args.name, not args.no_zip,
+                      args.include_large, args.large_mb, info)
+    except (ReportError, OSError, zipfile.LargeZipFile) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
-    for p in paths:
-        print(p.resolve())
+    page = paths[0].resolve()
+    print(f"summary page: {page} ({_size(page.stat().st_size)}, {info['figures']} figures inside)")
+    if not args.no_zip:
+        archive = paths[1].resolve()
+        print(f"full results: {archive} ({_size(archive.stat().st_size)}, {info['files_in_zip']} files)")
+    also = paths[1 if args.no_zip else 2:]
+    if also:
+        print("also written: " + ", ".join(str(p.resolve()) for p in also))
+    if not args.no_zip:
+        print("Hand over the first two files, by these full paths. Nothing was uploaded.")
+    for n in info["kept"]:
+        print(f"warning: the results folder holds a file {n} that report.py did not write; it was left as it is "
+              f"(the page to view is {paths[0].name}).", file=sys.stderr)
+    for n in info["lost_notes"]:
+        print(f"warning: {SL.NOTES_NAME} has a note for step {n}, but the log has no step {n}; the note is shown at "
+              "the end of the page.", file=sys.stderr)
+    notes_file = args.notes or os.path.join(args.root, SL.NOTES_NAME)
+    if info["no_notes"] and len(info["no_notes"]) == info["steps"]:
+        print(f"note: no step has a '## Step N' text in {notes_file}; write the short finding of each step there "
+              "and run report.py again.")
+    elif info["no_notes"]:
+        print(f"note: no '## Step N' text in the notes for step{'s' if len(info['no_notes']) != 1 else ''} "
+              f"{', '.join(str(n) for n in info['no_notes'])}.")
+    if info["not_shown"]:
+        print(f"note: {info['not_shown']} figure{'s are' if info['not_shown'] != 1 else ' is'} too large to show "
+              "on the page; the page names each one and says where the file is.")
+    if info["failed"]:
+        print(f"note: {info['failed']} run{'s' if info['failed'] != 1 else ''} failed after writing files; "
+              "they are listed at the end of the page and are not steps.")
+    if info["renamed"]:
+        print(f"note: some file names are used in more than one folder; in the ZIP {info['renamed']} files have "
+              f"their folder's name in front, so no two files share a name ({MANIFEST_NAME} lists both names).")
+    if info["same"]:
+        print("warning: these file names are still shared inside the ZIP: " + ", ".join(info["same"]) + ".",
+              file=sys.stderr)
+    if info["left"]:
+        size = sum(x["size"] for x in info["left"])
+        print(f"note: {len(info['left'])} files ({_size(size)}) were left out of the ZIP: files above "
+              f"{args.large_mb:g} MB and files in working folders. {MANIFEST_NAME} names them; --include-large puts "
+              "them in.")
+    for words in info["problems"]:
+        print(f"warning: the page is not one file that opens anywhere: {words}.", file=sys.stderr)
     return 0
 
 

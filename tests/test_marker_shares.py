@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-01 (marker shares); the hand-made table and its checks follow
-#   cartoagent's tests/test_marker_shares.py (seqscope/cartoagent, MIT). Transform: author. Offline: made-up tables,
+#   cartoagent's tests/test_marker_shares.py (cartoagent, MIT). Transform: author. Offline: made-up tables,
 #   and the toy Dataset with a stand-in for punkst of tests/test_crosstab.py.
 """cartoagent_lite.marker_shares: the gene sets (file, command line, match), the shares table (hard and soft, per
 region and per gene, the No call row, fractions that add up to 1), the share in the matching labels, the matching

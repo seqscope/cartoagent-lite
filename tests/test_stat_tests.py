@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (the tests both packages need, in one file). Transform:
 #   author. The expected values of perm_ranksum and icc_oneway were taken from cartoagent/stats.py before the
-#   functions moved here (seqscope/cartoagent at 5aa9141), so a change of a draw or a formula shows. Offline.
+#   functions moved here (cartoagent at 5aa9141), so a change of a draw or a formula shows. Offline.
 """cartoagent_lite.stat_tests: Benjamini-Hochberg q values (from p and from -log10 p), the rank-sum permutation
 test of two groups of Samples and the one-way ICC by unit. Checked against the definitions written out here,
 against fixed values from before the move, and against the copy the home check calls.

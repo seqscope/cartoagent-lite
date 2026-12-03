@@ -74,6 +74,14 @@ def check_numbers():
     assert list(G.top_rows(t, "GA", 5.0)["partner"]) == ["GA"]
     loose = G.neighbours(pairs, mol, ["GA"], [10.0], min_pairs=1, min_molecules=1)
     assert list(G.top_rows(loose, "GA", 10.0, top=2)["partner"]) == ["GB", "GA"], "highest fold first"
+    assert (t["note"] == "").all() and not G.too_few(t, "GA")
+    # a focal gene below --min-molecules (GB: 6 molecules) is not ranked: one row that says so
+    pairs2 = G.read_pairs(os.path.join(FIX, "co.window_pairs.tsv"), ["GA", "GB"])
+    two = G.neighbours(pairs2, mol, ["GA", "GB"], [5.0, 10.0], min_pairs=1, min_molecules=8)
+    gb = two[two.focal == "GB"]
+    assert len(gb) == 1 and gb["note"].iloc[0] == G.TOO_FEW and not gb["ranked"].iloc[0] and G.too_few(two, "GB")
+    assert gb["partner"].iloc[0] == "" and gb["focal_molecules"].iloc[0] == 6 and np.isnan(gb["fold"].iloc[0])
+    assert len(G.top_rows(two, "GB", 5.0)) == 0 and len(two[two.focal == "GA"]) == 3 * 2
 
 
 def run(argv):
@@ -123,6 +131,22 @@ def check_script():
                       "expected = ", "command: punkst cooccurrence", "0.01 µm grid"):
             assert words in st, words
         assert "GA: 10 molecules of 26" in out
+        # a focal gene with fewer molecules than --min-molecules: one line, one row, no figure
+        out2 = os.path.join(TMP, "results2")
+        code, out, err = run(base[:-4] + ["--out-dir", out2, "--work", work, "--genes", "GA,GB", "--box",
+                                          "100,50,700,300", "--radii", "5", "10", "--min-pairs", "1",
+                                          "--min-molecules", "8"])
+        assert code == 0, err
+        line = [x for x in err.splitlines() if "GB has only" in x]
+        assert len(line) == 1 and "6 molecules" in line[0] and "not ranked or drawn" in line[0], err
+        assert "GB:" not in out and "GA: 10 molecules of 26" in out
+        assert not [n for n in os.listdir(out2) if n.startswith("region.GB.")], os.listdir(out2)
+        assert "region.GA.gene_neighbours.png" in os.listdir(out2)
+        t2 = pd.read_csv(os.path.join(out2, "region.gene_neighbours.tsv"), sep="\t", keep_default_na=False)
+        gb = t2[t2.focal == "GB"]
+        assert len(gb) == 1 and gb["note"].iloc[0] == "too few molecules" and gb["ranked"].iloc[0] in (False, "False")
+        assert "GB (6 molecules; too few molecules, not ranked or drawn)" in open(
+            os.path.join(out2, "region.gene_neighbours.settings.txt")).read()
         # stops: one sentence each
         for bad, words in ((["--genes", "GA"], "Give the region once"),
                            (["--genes", "GA", "--box", "0,0,10,10", "--radii", "10", "5"], "increasing"),

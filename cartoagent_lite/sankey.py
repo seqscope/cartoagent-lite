@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the alluvial drawing (spread_positions, band_path, alluvial_layout, alluvial, the group brackets) is
-#   moved from seqscope/cartoagent cartoagent/plotting.py and the lumping and order of the nodes (lump_small,
+#   moved from cartoagent cartoagent/plotting.py and the lumping and order of the nodes (lump_small,
 #   order_nodes) from cartoagent/commands/sankey.py, MIT, at 5aa9141. Transform: adapt (lump_small and order_nodes
 #   take the codes of the nodes that are not labels as arguments). The drawing has no outside source: it is
 #   cartoagent's own (from miniagent). The Sankey of a crosstab table, its tables, the caption, the settings file and

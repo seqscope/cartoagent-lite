@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # Provenance: the Sample-level tables (shares, contrasts, abundance_shift, patterns, pairs, replicate_table, the
-#   bulk profiles, similarity and the sex tables) are moved from seqscope/cartoagent cartoagent/samplestats.py, and
+#   bulk profiles, similarity and the sex tables) are moved from cartoagent cartoagent/samplestats.py, and
 #   what the strip plot shows (group_order, pick_contrast, pick_factors, stat_text, the drawing) from
 #   cartoagent/commands/_plot/da.py, MIT, at 5aa9141. Transform: adapt (the tests are stat_tests.py's; errors of
-#   the script are SamplesError). Their own sources: carto-ops-custom scripts/ms_condition_shift.py,
+#   the script are SamplesError). Their own sources: an earlier private project, scripts/ms_condition_shift.py,
 #   ms_replicates.py and ms_bulk_markers.py, and miniagent compare-conditions/scripts/composition_shift.py. The
 #   opening of a Multi-sample dataset, the Sample sheet file, the profile figure, the captions, the settings
 #   files and the script are new. See PROVENANCE.tsv.

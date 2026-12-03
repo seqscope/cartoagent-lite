@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Provenance: moved 2026-12-02 from seqscope/cartoagent cartoagent/profile.py (MIT) at 4659b1c, unchanged in what it
+# Provenance: moved 2026-12-02 from cartoagent cartoagent/profile.py (MIT) at 4659b1c, unchanged in what it
 #   computes (the axis and its projection, the band, the bins, the profile tables, the summary, the zone rows), and
 #   the table helpers of cartoagent/commands/_plot/profile.py (table_kind, display_values, smooth2d, the bins of a
 #   table, the labels shown, aggregate_profile). cartoagent now takes this code from here through cartoagent/lite.py.
@@ -1088,7 +1088,8 @@ def main(argv=None):
     except (AxisProfileError, C.CompositionError, dp.DotplotError, bf.BookmarkFileError) as e:
         msg = str(e)
     except (ValueError, RuntimeError) as e:      # PunkstError, RegionsError, TilesError: one sentence each
-        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError"):
+        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError",
+                                    "MoleculesError", "SumsError"):
             raise
         msg = str(e)
     sys.stdout.flush()

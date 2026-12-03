@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the point-in-square and point-in-polygon labels and the attach by position are moved from
-#   seqscope/cartoagent cartoagent/molecules.py (square_half_side, assign_squares, assign_polygons,
+#   cartoagent cartoagent/molecules.py (square_half_side, assign_squares, assign_polygons,
 #   attach_polygon_layer), MIT, at 4659b1c. Transform: adapt (numpy only: the nearest square centre is found on a
 #   grid of buckets instead of scipy's cKDTree, and the point-in-polygon test is a crossing test instead of shapely's
 #   STRtree; the polygons come from pmtiles_read instead of pmpoint). See PROVENANCE.tsv.

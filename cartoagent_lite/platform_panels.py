@@ -1,4 +1,4 @@
-# Provenance: adapted 2026-12-02 from carto-ops-custom scripts/gene_panels.py (render_tiles, assemble, the
+# Provenance: adapted 2026-12-02 from an earlier private project, scripts/gene_panels.py (render_tiles, assemble, the
 #   expansion rule) and scripts/gene_locate.py (catalog, plot) of the cross-platform gene benchmark (2026-10-05).
 #   Transform: adapt: no browser (every panel is drawn from the gene tiles), the field is a centre with an
 #   optional turn and flip in place of three landmarks, molecules are read with punkst or lite's Python reader,

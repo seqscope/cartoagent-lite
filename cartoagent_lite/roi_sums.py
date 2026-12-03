@@ -13,16 +13,20 @@ and several pixel models at once. `sums` runs it and returns a `Sums`:
   unassigned_count (molecules without a label of the model);
 - `gene_factors`: the same three sums per region, model, factor and gene.
 
-Which molecules are inside a region is punkst's decision, and it is the reference: the corners of a region and the
-molecules are placed on a 0.01 µm grid, a molecule on the outline is inside, a molecule in a hole is outside, and a
-molecule inside two regions counts in both (with `pool`, once in their union).
+Which molecules are inside a region is punkst's decision: the corners of a region and
+the molecules are placed on a 0.01 µm grid, a molecule on the outline is inside, a molecule in a hole is outside,
+and a molecule inside two regions counts in both (with `pool`, once in their union). punkst v0.1.6 leaves out a
+molecule that lies exactly on the edge of a PMTiles tile, so a region can hold a few molecules fewer than the
+molecule table gives.
 
 Three routes, chosen by `route`:
 - `tiles2rois`: a punkst v0.1.6 or newer was found;
 - `python`: no punkst can run on this machine. The molecules are read with Python (cartoagent_lite.pmtiles_read,
-  rule "rois": the same inside rule) and summed here, so the sums are the same molecules;
+  rule "rois": the same inside rule, holes left out) and summed here, so the sums are the same molecules;
 - `molecules`: the punkst found is v0.1.5. The caller reads the molecule table with `punkst export-pmtiles` as
-  before and says so in one line; a few molecules on a region's outline can then differ.
+  before and says so in one line (OLD_PUNKST_LINE). That table counts a region with a hole wrongly: the molecules
+  inside the hole are counted too. hole_line names such regions in one warning line. A region without a hole can
+  differ only by a few molecules on its outline.
 
 What tiles2rois cannot give stays on the molecule table: two layers on the same molecules (crosstab), the cluster
 of a molecule's cell, label groups, and anything that needs positions. Needs numpy and pandas.
@@ -43,10 +47,75 @@ FACTOR_COLS = ["roi", "model", "K", "hard_count", "soft_mass", "p1_mass", "total
 GENE_FACTOR_COLS = ["roi", "model", "K", "gene", "hard_count", "soft_mass", "p1_mass"]
 ROUTES = ("tiles2rois", "python", "molecules")
 OLD_PUNKST_LINE = ("The punkst found is v0.1.5, which cannot sum per region in one call: the molecules are read "
-                   "first (slower), and a few molecules on a region's outline can be counted differently; punkst "
-                   "v0.1.6 or newer removes both.")
+                   "first, which is slower, and a region with a hole also counts the molecules inside the hole. "
+                   "punkst v0.1.6 or newer is faster and leaves the hole out, which is correct.")
 INSIDE_RULE = ("inside a region as punkst tiles2rois decides it: corners and molecules on a 0.01 µm grid, the "
                "outline included, holes left out")
+
+
+def _polygons(geometry):
+    g = geometry or {}
+    if g.get("type") == "Polygon":
+        return [g.get("coordinates") or []]
+    if g.get("type") == "MultiPolygon":
+        return list(g.get("coordinates") or [])
+    return []
+
+
+def with_holes(regions):
+    """The names of the regions [(name, [(title, GeoJSON feature)])] whose outline has at least one hole, in their
+    order."""
+    out = []
+    for name, feats in regions:
+        if any(len(poly) > 1 for _title, f in feats for poly in _polygons((f or {}).get("geometry"))):
+            out.append(str(name))
+    return out
+
+
+OLD_READER = "the molecule table of punkst v0.1.5"
+OLD_FIX = "punkst v0.1.6 or newer leaves the hole out, which is correct."
+
+
+def hole_line(regions, reader=OLD_READER, fix=OLD_FIX):
+    """One warning line naming the regions with a hole, for a count from a reader that also counts the molecules
+    inside a hole (`reader`: what was read; `fix`: what gives the correct count), or None when no region has a
+    hole."""
+    names = with_holes(regions)
+    if not names:
+        return None
+    which = (f"Region {names[0]} has" if len(names) == 1 else
+             f"Regions {', '.join(names[:-1])} and {names[-1]} have")
+    return (f"Warning: {which} a hole, and {reader} also counts the molecules inside the hole, so "
+            f"{'its' if len(names) == 1 else 'their'} counts are too high. {fix}")
+
+
+TABLE_READER = "the molecule table (cut by the outer outline only)"
+SUMS_FIX = ("The sums per region (pixel models, without a `-cell` layer or --groups) leave the hole out, which is "
+            "correct.")
+
+
+def table_notes(regions, note, old_punkst, fix=SUMS_FIX, line=None):
+    """The notes of a run that reads the molecule table for regions [(name, [(title, feature)])]. old_punkst (the
+    table is read because the punkst found is v0.1.5): old_punkst_notes(regions, note, line). Otherwise (a `-cell`
+    layer, --groups, or another reason that needs each molecule) that table also counts the molecules inside a
+    hole whatever the punkst: one warning of hole_line names the regions with a hole (`fix`: what leaves the hole
+    out). Returns the warning, or None."""
+    if old_punkst:
+        return old_punkst_notes(regions, note, line)
+    warn = hole_line(regions, TABLE_READER, fix)
+    if warn:
+        note("%s", warn)
+    return warn
+
+
+def old_punkst_notes(regions, note, line=None):
+    """Say once that the punkst found is v0.1.5 (`line`, default OLD_PUNKST_LINE) and, when a region of
+    [(name, [(title, feature)])] has a hole, add the warning of hole_line. note: a callback note('%s', text)."""
+    note("%s", line or OLD_PUNKST_LINE)
+    warn = hole_line(regions)
+    if warn:
+        note("%s", warn)
+    return warn
 
 
 class SumsError(ValueError):

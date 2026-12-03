@@ -25,12 +25,19 @@ repo-default data/catalogs.json.
 Workflow:
   1. Export ROI GeoJSON from CartoScope (cartoscope-roi-geojson skill) or
      build the polygons headlessly
-  2. Read the molecules within the ROI bounding box (export_molecules: punkst,
-     found as cartoagent_lite.punkst_run says; Python, slower, when no working
-     punkst can be had)
-  3. Assign molecules to ROIs via point-in-polygon
-  4. Count factor assignments per ROI (from the K1 column)
-  5. Output factor composition + gene enrichment per ROI
+  2. With punkst v0.1.6 or newer: one `punkst tiles2rois` call counts the
+     molecules of every ROI by gene and by most probable factor (roi_sums;
+     each ROI on its own, a molecule inside two ROIs counts in both; no
+     molecule table). Otherwise (a punkst v0.1.5, no punkst, --transcript-cache,
+     a zoom that is not the deepest):
+     a. read the molecules within the ROI bounding box (export_molecules:
+        punkst, found as cartoagent_lite.punkst_run says; Python, slower, when
+        no working punkst can be had)
+     b. assign molecules to ROIs via point-in-polygon (the first ROI of the
+        file that holds a molecule gets it)
+     c. count factor assignments per ROI (from the K1 column)
+     One line `Counting: ...` says which route was used.
+  3. Output factor composition + gene enrichment per ROI
 
 Usage:
   # Single factor model:
@@ -380,7 +387,11 @@ def _punkst_table(binary, source, boxes, out_path, zoom):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def export_molecules(dataset_cfg, boxes, out_path, zoom=None, decode_ids=(), punkst=None, work="work", say=_say):
+_FIND = object()      # export_molecules: find punkst itself
+
+
+def export_molecules(dataset_cfg, boxes, out_path, zoom=None, decode_ids=(), punkst=None, work="work", say=_say,
+                     binary=_FIND):
     """Write the molecules of the Dataset's genes_all.pmtiles inside `boxes` ([(xmin, ymin, xmax, ymax)] in µm) to
     out_path (a name ending in .gz is written with gzip): x, y, gene and, per factor model, its `_K1` and `_P1`
     columns. Returns {"reader": "punkst" or "python", "rows": molecules written}.
@@ -389,7 +400,8 @@ def export_molecules(dataset_cfg, boxes, out_path, zoom=None, decode_ids=(), pun
     $CARTOAGENT_PUNKST, an earlier download in <work>/punkst, PATH, a download of the release build; v0.1.5 or
     newer). When no working punkst can be had on this machine (cartoagent_lite.molecules.reader), the same table
     is read with Python (cartoagent_lite.pmtiles_read.molecule_table, slower), and one line says so and why.
-    `decode_ids` is no longer used (every label column of the file is written).
+    `decode_ids` is no longer used (every label column of the file is written). binary: the punkst found earlier
+    (pick_route), or None to read with Python; by default it is found here.
 
     zoom: the level to read (None: the deepest). A read that fails is an ExportError with one sentence."""
     try:
@@ -406,7 +418,8 @@ def export_molecules(dataset_cfg, boxes, out_path, zoom=None, decode_ids=(), pun
         raise ExportError(str(e)) from None
     ask_zoom = None if level == archive.max_zoom else level
     try:
-        binary = molecules.reader(work, punkst, note=say)
+        if binary is _FIND:
+            binary = molecules.reader(work, punkst, note=say)
         if binary is None:
             got = pmtiles_read.molecule_table(archive, out_path, boxes=boxes, zoom=level)["rows"]
         else:
@@ -418,6 +431,154 @@ def export_molecules(dataset_cfg, boxes, out_path, zoom=None, decode_ids=(), pun
         raise ExportError(f"{out_path} could not be written ({e.strerror or e}).") from None
     say(f"  {got} molecules")
     return {"reader": "punkst" if binary else "python", "rows": got}
+
+
+# ── The sums per ROI in one punkst call ─────────────────────────────────────
+
+SUMS_INSIDE = ("each ROI on its own as punkst tiles2rois decides it: corners and molecules on a 0.01 µm grid, the "
+               "outline included; a molecule inside two ROIs counts in both")
+TABLE_INSIDE = ("the molecules of the box around the ROIs, each given to the first ROI of the file whose outline "
+                "holds it")
+
+
+def n_factors_of(dataset_cfg, model_id):
+    """The number of factors of a registry model: its n_factors, else the number in the model id (f48); None."""
+    entry = dataset_cfg.get("decode_ids", {}).get(model_id, {})
+    n = entry.get("n_factors")
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return n
+    import re
+    hit = re.search(r"(?:^|-)f(\d+)(?:-|$)", str(model_id))
+    return int(hit.group(1)) if hit else None
+
+
+def pick_route(dataset_cfg, factor_models, zoom=None, punkst=None, work="work", keep_table=False, say=_say):
+    """How to count the molecules inside the ROIs: ('tiles2rois', binary, None) when one `punkst tiles2rois` call
+    can (a punkst v0.1.6 or newer, the deepest zoom, the number of factors of every model known, no molecule table
+    asked for), else ('table', binary, reason): the molecule table of export_molecules, read with punkst (binary)
+    or with Python (binary None), and why. keep_table: --transcript-cache asks for the table (binary is then not
+    looked for: export_molecules finds it). A punkst that cannot be found is an ExportError (as export_molecules
+    says)."""
+    if keep_table:
+        return "table", _FIND, "--transcript-cache keeps the molecule table"
+    try:
+        from cartoagent_lite import molecules
+        from cartoagent_lite import pmtiles_read
+        from cartoagent_lite import punkst_run as pr
+    except ImportError as e:
+        raise ExportError(f"Reading the molecules needs the Python package numpy ({e}).") from None
+    try:
+        binary = molecules.reader(work, punkst, note=say)
+    except pr.PunkstError as e:
+        raise ExportError(str(e)) from None
+    if binary is None:
+        return "table", None, "no punkst could run"
+    if not pr.has_v016(binary, "tiles2rois"):
+        return "table", binary, "the punkst found is v0.1.5; v0.1.6 or newer sums per ROI in one call"
+    miss = [fm["model_id"] for fm in factor_models if not n_factors_of(dataset_cfg, fm["model_id"])]
+    if miss:
+        return "table", binary, f"the registry does not give the number of factors of {', '.join(miss)}"
+    if zoom is not None:
+        try:
+            archive = pmtiles_read.open_archive(molecules_source(dataset_cfg))
+            level = archive.zoom(zoom)
+        except pmtiles_read.TilesError as e:
+            raise ExportError(str(e)) from None
+        if level != archive.max_zoom:
+            return "table", binary, (f"zoom {level} is asked and punkst tiles2rois reads the deepest level "
+                                     f"({archive.max_zoom})")
+    return "tiles2rois", binary, None
+
+
+def sums_route():
+    """The words of the one line for the route of one punkst tiles2rois call (region_counts.route_text)."""
+    from cartoagent_lite import region_counts as rc
+    return rc.route_text("tiles2rois", inside=SUMS_INSIDE)
+
+
+def table_route(punkst, reason=None):
+    """The words of the one line for the route of the molecule table (punkst: read with punkst, else Python)."""
+    from cartoagent_lite import region_counts as rc
+    return rc.route_text("molecules" if punkst else "python-table", reason=reason, inside=TABLE_INSIDE)
+
+
+def each_name(i):
+    """The name under which the i-th ROI (from 1) is summed when each ROI is counted on its own (roi_plan each)."""
+    return f"roi-{i}"
+
+
+def roi_plan(rois, each=False):
+    """[(region name, [(title, feature)])] of load_roi_geojson's ROIs, in file order. By default two ROIs of one
+    title are one region named by the title (their union), as roi_annotate.py keeps its counts by title. each:
+    one region per ROI, named each_name(i), so that two ROIs of one title are counted one by one (conditional.py
+    adds them up under their title, as its molecule table route does)."""
+    plan = {}
+    for i, roi in enumerate(rois, 1):
+        feat = {"type": "Feature", "properties": {"title": roi["title"]},
+                "geometry": {"type": "Polygon", "coordinates": [[list(p) for p in roi["coords"]]]}}
+        plan.setdefault(each_name(i) if each else str(roi["title"]), []).append((str(roi["title"]), feat))
+    return list(plan.items())
+
+
+# punkst's own words for a number of factors or a decode id that does not fit the molecule file, and what to correct
+# in the registry
+REGISTRY_HINTS = (("exceeds --K", "In the registry (--catalogs), n_factors of the model is smaller than the largest "
+                                  "factor id of the molecule file: correct it, or give --transcript-cache to count "
+                                  "from the molecule table, which does not need it."),
+                  ("Unknown PMTiles factor prefix", "In the registry (--catalogs), decode_id of the model is not a "
+                                                    "layer of the molecule file: correct it."))
+
+
+def roi_sums(binary, dataset_cfg, rois, factor_models, work="work", tag="roi-annotate", genes=None, say=_say,
+             each=False):
+    """The roi_sums.Sums of the ROIs (load_roi_geojson) over the Dataset's genes_all.pmtiles for `factor_models`
+    ([{'model_id', 'decode_id'}]; the models are named by model_id), from one `punkst tiles2rois` call
+    (region_counts.checked_sums, no label check). The regions are roi_plan(rois, each). punkst's files go into a
+    folder of this run's own under <work>/regions/<catalog id>/ (named <tag>.*), which is removed once they are
+    read: two runs at once that share --work do not touch each other's files. A stop is an ExportError with one
+    sentence."""
+    from cartoagent_lite import punkst_run as pr
+    from cartoagent_lite import region_counts as rc
+    from cartoagent_lite.regions import RegionsError
+    decodes = {fm["model_id"]: fm["decode_id"] for fm in factor_models}
+    ks = {m: n_factors_of(dataset_cfg, m) for m in decodes}
+    base = os.path.join(work, "regions", rc._safe(dataset_cfg.get("catalog_id") or "dataset"))
+    os.makedirs(base, exist_ok=True)
+    own = tempfile.mkdtemp(prefix=f"{tag}.", dir=base)
+    try:
+        return rc.checked_sums(binary, molecules_source(dataset_cfg), roi_plan(rois, each), decodes, ks,
+                               os.path.join(own, tag), genes=genes, check=False, say=say)
+    except (RegionsError, pr.PunkstError) as e:
+        msg = str(e)
+        for words, hint in REGISTRY_HINTS:
+            if words in msg:
+                msg += "\n" + hint
+                break
+        raise ExportError(msg) from None
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
+
+
+def results_from_sums(sums, rois, factor_models):
+    """(results, roi_genes) of assign_transcripts_to_rois from a roi_sums.Sums: per model the molecules of each ROI
+    whose most probable factor is K (hard_count) and their summed top probability (p1_mass); per ROI the molecules
+    of each gene. Molecules are counted by their count (a table row holds one molecule in most Datasets)."""
+    fac = sums.factors
+    key = {str(roi["title"]): roi["title"] for roi in rois}
+    results = {}
+    for fm in factor_models:
+        mid = fm["model_id"]
+        f = fac[(fac["model"] == mid) & (fac["K"] >= 0)]
+        res = {"roi_factors": {roi["title"]: Counter() for roi in rois},
+               "roi_factor_posterior": {roi["title"]: defaultdict(float) for roi in rois}}
+        for r in f.itertuples(index=False):
+            if str(r.roi) in key and r.hard_count > 0:
+                res["roi_factors"][key[str(r.roi)]][int(r.K)] += int(round(r.hard_count))
+                res["roi_factor_posterior"][key[str(r.roi)]][int(r.K)] += float(r.p1_mass)
+        results[mid] = res
+    roi_genes = {roi["title"]: Counter({g: int(round(c)) for g, c in sums.genes.get(str(roi["title"]), {}).items()
+                                        if c > 0}) for roi in rois}
+    return results, roi_genes
 
 
 # ── Core: transcript → ROI assignment ────────────────────────────────────────
@@ -701,42 +862,71 @@ def main():
     rois = load_roi_geojson(args.roi_geojson)
     print(f"  {len(rois)} ROIs loaded", file=sys.stderr)
 
-    # 2. Extract transcripts
-    region_geojson = create_region_polygon(rois, margin=args.margin)
+    # 2. How the molecules are counted: one punkst tiles2rois call (punkst v0.1.6), else the molecule table
+    reuse = bool(args.transcript_cache and os.path.exists(args.transcript_cache))
+    try:
+        how, binary, reason = pick_route(dataset_cfg, factor_models, zoom=zoom, punkst=args.punkst,
+                                         work=args.work, keep_table=bool(args.transcript_cache))
+    except ExportError as e:
+        raise SystemExit(f"error: {e}")
 
     ephemeral_transcript = None
     try:
-        if args.transcript_cache and os.path.exists(args.transcript_cache):
-            print(f"Using cached transcripts: {args.transcript_cache}", file=sys.stderr)
-            transcript_path = args.transcript_cache
+        if how == "tiles2rois":
+            print("Counting: " + sums_route(), file=sys.stderr)
+            try:
+                sums = roi_sums(binary, dataset_cfg, rois, factor_models, work=args.work)
+            except ExportError as e:
+                raise SystemExit(f"error: {e}")
+            model_results, roi_genes = results_from_sums(sums, rois, factor_models)
+            print(f"{sum(sums.total(r) for r in sums.regions):,.0f} molecules inside {len(rois)} ROIs (a molecule "
+                  "inside two ROIs counts in both)", file=sys.stderr)
+            fac = sums.factors
+            for fm in factor_models:
+                un = float(fac[(fac["model"] == fm["model_id"]) & (fac["K"] < 0)]["unassigned_count"].sum())
+                if un > 0:
+                    print(f"  model {fm['model_id']}: {un:,.0f} molecules lacked a factor assignment (excluded "
+                          "from composition denominators)", file=sys.stderr)
         else:
-            if args.transcript_cache:
+            # 2. Extract transcripts
+            region_geojson = create_region_polygon(rois, margin=args.margin)
+            if reuse:
+                print(f"Counting: the molecule table kept with --transcript-cache ({TABLE_INSIDE}); "
+                      f"{reason}", file=sys.stderr)
+                print(f"Using cached transcripts: {args.transcript_cache}", file=sys.stderr)
                 transcript_path = args.transcript_cache
             else:
-                with tempfile.NamedTemporaryFile(suffix=".tsv.gz", delete=False) as tmp:
-                    transcript_path = tmp.name
-                ephemeral_transcript = transcript_path
-            print(f"Extracting transcripts from {args.dataset} dataset...", file=sys.stderr)
-            try:
-                export_molecules(
-                    dataset_cfg, region_boxes(region_geojson), transcript_path, zoom=zoom,
-                    decode_ids=[fm["decode_id"] for fm in factor_models],
-                    punkst=args.punkst, work=args.work,
-                )
-            except ExportError as e:
-                if args.transcript_cache and os.path.exists(args.transcript_cache):
-                    os.unlink(args.transcript_cache)      # never leave a part-written table to be reused
-                raise SystemExit(f"error: {e}")
+                if args.transcript_cache:
+                    transcript_path = args.transcript_cache
+                else:
+                    with tempfile.NamedTemporaryFile(suffix=".tsv.gz", delete=False) as tmp:
+                        transcript_path = tmp.name
+                    ephemeral_transcript = transcript_path
+                if binary is not _FIND:
+                    print("Counting: " + table_route(binary, reason), file=sys.stderr)
+                print(f"Extracting transcripts from {args.dataset} dataset...", file=sys.stderr)
+                try:
+                    got = export_molecules(
+                        dataset_cfg, region_boxes(region_geojson), transcript_path, zoom=zoom,
+                        decode_ids=[fm["decode_id"] for fm in factor_models],
+                        punkst=args.punkst, work=args.work, binary=binary,
+                    )
+                except ExportError as e:
+                    if args.transcript_cache and os.path.exists(args.transcript_cache):
+                        os.unlink(args.transcript_cache)      # never leave a part-written table to be reused
+                    raise SystemExit(f"error: {e}")
+                if binary is _FIND:
+                    print("Counting: " + table_route(got["reader"] == "punkst", reason), file=sys.stderr)
 
-        # 3. Assign transcripts to ROIs
-        print(
-            f"Assigning transcripts → ROIs for model(s): "
-            f"{', '.join(fm['model_id'] for fm in factor_models)}...",
-            file=sys.stderr,
-        )
-        model_results, roi_genes = assign_transcripts_to_rois(
-            transcript_path, rois, factor_models,
-        )
+            # 3. Assign transcripts to ROIs
+            print(
+                f"Assigning transcripts → ROIs for model(s): "
+                f"{', '.join(fm['model_id'] for fm in factor_models)}...",
+                file=sys.stderr,
+            )
+            model_results, roi_genes = assign_transcripts_to_rois(
+                transcript_path, rois, factor_models,
+            )
 
         # 4. Load aliases
         alias_maps = {}

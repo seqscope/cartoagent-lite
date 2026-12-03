@@ -63,6 +63,7 @@ scripts do. Do not compute a missing part with code of your own.
 | Layers of a curved band seen from a centre | a curved band (installed command) |
 | Does a gene in the surrounding tissue change with the distance to many small structures? | the distance to structures (section 6) |
 | Which factors lie around a factor, and how far apart are two factors? | not a profile: skill `characterize-programs` (punkst measures it) |
+| How far do a marker gene's molecules lie beyond the outline of the one region they belong to, and does that differ between platforms? | the density by the distance from the region's outline: skill `cross-platform-benchmark`, section 8 |
 | Is part A different from part B, and in which genes? | zones along the axis, then the tests of skill `compare-conditions` (section 5) |
 | Two separate regions with no path between them | not a profile: skill `compare-conditions` |
 

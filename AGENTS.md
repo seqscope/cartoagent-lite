@@ -66,13 +66,18 @@ several steps. In short:
   `results/results.log.jsonl`.
 - **One figure at a time.** Show each figure as soon as it is made, with its number, its title and one or two
   sentences on what it shows. Never send several pictures in one batch without labels.
-- **Keep the chat short.** Give the path of a long table and show the few rows that matter.
+- **Keep the chat short.** Give the path of a long table and show the few rows that matter. Name only files
+  that exist, by full path; do not list the files of a step.
 - **Stop and ask** when a step needs the user's eye.
-- **At the end** write your summary into `results/notes.md`, run
-  `python3 <root>/cartoagent_lite/report.py results`, and give the full path of `results/index.html` first (one
-  local page with every figure and caption in order), then the numbered list of steps with one line each, then
-  what not to trust and what was not verified.
-- **Give paths in full.** In Claude Code on the web the user downloads files from the session.
+- **At the end, always two files.** Write your summary and a `## Step N` note per step into `results/notes.md`,
+  then run `python3 <root>/cartoagent_lite/report.py results`. It prints the full paths of
+  `<name>-summary.html` (one page to view, every figure inside it) and `<name>-results.zip` (all results, with a
+  list of the files). Hand over exactly these two, then the numbered list of steps with one line each, then what
+  not to trust and what was not verified.
+- **Make the two files reachable.** On the user's computer the full paths are enough. In a cloud session or a
+  chat sandbox, use the product's own private way to give a file to the user (an attachment, a download the
+  tool makes, the user's own file library there) and give only a link the tool returned. If there is none, say
+  so and give the paths; a branch, a pull request or a hosted page needs the user's yes first.
 
 ## When this folder is `lite/` inside a cartoagent checkout
 

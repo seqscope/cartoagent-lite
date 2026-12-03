@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: the weights of a molecule (slots), the composition table and its one-line summary are moved from
-#   seqscope/cartoagent cartoagent/summaries.py (slots, composition, composition_summary), and the choice of the
+#   cartoagent cartoagent/summaries.py (slots, composition, composition_summary), and the choice of the
 #   bar segments from cartoagent/commands/plot.py (composition_bars), MIT, at 4c064bee. Transform: adapt (errors
 #   are CompositionError, notes go to a `note` callback, a layer is the small Layer below instead of cartoagent's
 #   Dataset layer). The several-layer molecule table read with punkst, the plain bar figure, the caption, the
@@ -19,9 +19,13 @@ Which route (the settings file names the one used):
   cartoagent_lite.roi_sums). No molecule table is downloaded. Which molecules are inside a region is punkst's
   decision (a 0.01 µm grid, the outline included, holes left out). Without any punkst the molecules are read with
   Python by the same rule, so the sums are the same.
-- a `-cell` layer, --groups, or a punkst v0.1.5: the molecule table, as below. A few molecules on a region's
-  outline can then be counted differently (that reader places corners and molecules on a 0.1 µm grid and reads no
-  holes).
+- a `-cell` layer, --groups, or a punkst v0.1.5: the molecule table, as below. That table is cut by a region's
+  outer outline only (corners and molecules on a 0.1 µm grid), so for a region with a hole it also counts the
+  molecules inside the hole; for a region without a hole a few molecules can differ: on the outline, or exactly on
+  the edge of a PMTiles tile (punkst v0.1.6 tiles2rois, and the Python reader by its rule, leave those out).
+One line `sums per region: ...` says which route was used. On every route the same label check runs: when fewer than
+half of the molecules of a region carry a label of a model the run stops, unless --allow-partial-labels (then a note,
+and a line in the settings file).
 
 The molecule table: the molecules inside each region are read with punkst from the Dataset's molecule file, with
 the labels of every model asked for (`molecule_table`: one table, columns x y gene count roi and, per model,
@@ -85,6 +89,7 @@ NO_CELL = ("UNASSIGNED", "", "nan", "NA", "-1")   # cell_id values that mean "in
 CELL_MARGIN = 60.0            # µm around a region when the cells are read (a cell can straddle the edge)
 CELL_SUFFIX = "-cell"         # '<cell model>-cell': the clusters of segmented cells
 REGION_COLORS = ("#4477aa", "#ee6677", "#228833", "#ccbb44", "#66ccee", "#aa3377", "#bbbbbb", "#222222")
+ALLOW_OPTION = "--allow-partial-labels"   # the option that lets a run go on when most molecules carry no label
 
 
 class CompositionError(ValueError):
@@ -491,7 +496,7 @@ def _safe(s):
 
 
 def molecule_table(binary, catalog, models, regions, work, allow=False, note=_quiet, log=None, say=None,
-                   rule="export"):
+                   rule="export", option=ALLOW_OPTION):
     """The molecules inside each region with the labels of every layer in `models`: columns x y gene count roi and
     <model>_K1 .. <model>_P3 per model decoded per pixel (read_layers); a molecule inside two regions appears once
     per region. A layer '<cell model>-cell' adds the column cell_id (after count) and <layer>_K1, _P1: the cluster
@@ -499,10 +504,12 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
     regions: plan(...). One `punkst export-pmtiles` per region over the Catalog's genes_all.pmtiles (binary None:
     the same table read with Python, cartoagent_lite.molecules) into
     <work>/regions/<catalog id>/; a region read before (the same outline) is not read again. The label check
-    (region_counts.check_export_labels) stops when a model's labels came back empty, unless allow.
+    (region_counts.check_export_labels, the same as on the route of the sums) stops when most molecules of a region
+    carry no label of a model, unless allow (`option` names the script's option in the stop).
     rule="rois": where Python reads (binary None), the molecules `punkst tiles2rois` counts (pmtiles_read).
-    attrs: layers (the models), exports {region: file}, labelled {region: {model: share}}, empty [regions with no
-    molecule], cells {region: {layer: the counts of attach_cells and cell_labels}}."""
+    attrs: layers (the models), exports {region: file}, labelled {region: {model: share}}, label_counts {region:
+    {model: (labelled molecules, molecules)}} (what the label check saw; region_counts.partial_lines), empty
+    [regions with no molecule], cells {region: {layer: the counts of attach_cells and cell_labels}}."""
     from cartoagent_lite import molecules as M
     from cartoagent_lite import position_labels as PL
     from cartoagent_lite import region_counts as rc
@@ -517,12 +524,16 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
     cells = {}
     src = R.molecules_source(catalog)
     base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
-    parts, exports, labelled, empty = [], {}, {}, []
+    parts, exports, labelled, label_counts, empty = [], {}, {}, {}, []
     for name, feats in regions:
         prefix = base / _safe(name)
         geo = Path(rc._region_file(feats, base / f"{_safe(name)}.new.geojson"))
         kept, done = base / f"{_safe(name)}.geojson", Path(f"{prefix}.done")
-        mark = "complete rois\n" if rule == "rois" and not binary else "complete\n"   # which inside rule read it
+        mark, holed = "complete\n", None                  # which inside rule read it
+        if rule == "rois" and not binary:   # tiles2rois' rule reads the holes: they key the read too
+            from cartoagent_lite import roi_sums as rs
+            holed = rs.region_file(feats, base / f"{_safe(name)}.rois.geojson")
+            mark = "complete rois\n" + Path(holed).read_text()
         same = kept.exists() and done.exists() and Path(f"{prefix}.tsv").exists() and \
             kept.read_text() == geo.read_text() and done.read_text() == mark
         if same:
@@ -534,10 +545,7 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
             geo.replace(kept)
             if say:
                 say(f"reading the molecules of {name} with {tool} from {src}")
-            roi_for_read = kept
-            if rule == "rois" and not binary:          # punkst tiles2rois' inside rule, holes read
-                from cartoagent_lite import roi_sums as rs
-                roi_for_read = rs.region_file(feats, base / f"{_safe(name)}.rois.geojson")
+            roi_for_read = holed or kept               # holed: punkst tiles2rois' inside rule, holes read
             M.export(binary, src, prefix, roi_file=roi_for_read, log=log, rule=rule if not binary else "export")
             done.write_text(mark)
             for c in set(cell_layers.values()):      # the region changed: its cells are read again
@@ -555,13 +563,15 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
         if cell_layers and "cell_id" not in df.columns:
             raise CompositionError("The molecules of this Dataset carry no cell ids, so the clusters of cells "
                                    "cannot be joined to them here.")
+        sh = rc.label_shares(df.rename(columns={f"{m}_K1": f"{d}_K1" for m, d in decodes.items()}),
+                             list(decodes.values())) if decodes else {}
         try:
-            shares = rc.check_export_labels(rc.label_shares(df.rename(columns={
-                f"{m}_K1": f"{d}_K1" for m, d in decodes.items()}), list(decodes.values())), path, allow=allow,
-                note=note) if decodes else {}
+            shares = rc.check_export_labels(sh, f"region {name}", allow=allow, note=note, option=option) \
+                if decodes else {}
         except R.RegionsError as e:
             raise CompositionError(str(e)) from None
         labelled[name] = {m: shares.get(d) for m, d in decodes.items()}
+        label_counts[name] = {m: sh[d] for m, d in decodes.items() if d in sh}
         placed = False
         for lid, c in cell_layers.items():
             if by_position(catalog, c, has_ids):
@@ -595,7 +605,8 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
     if not parts:
         raise CompositionError("There is no molecule inside the regions given; check their coordinates (µm).")
     out = parts[0] if len(parts) == 1 else pd.concat(parts, ignore_index=True)
-    out.attrs.update(layers=models, exports=exports, labelled=labelled, empty=empty, cells=cells)
+    out.attrs.update(layers=models, exports=exports, labelled=labelled, label_counts=label_counts, empty=empty,
+                     cells=cells)
     return out
 
 
@@ -756,8 +767,8 @@ def settings_text(dataset, layers, regions, hard, top, min_fraction, kind, table
     lines = [f"dataset: {dataset}",
              "models: " + ", ".join(f"{ly.id} ({ly.n_labels} factors)" for ly in layers),
              "weights: " + ("hard (count, for the most probable factor K1 only)" if hard else
-                            "weighted (count x P over the up to three most probable factors K1..K3; the default, "
-                            "as in cartoagent's composition)"),
+                            "weighted (count x P over the up to three most probable factors K1..K3; the "
+                            "default)"),
              f"punkst: {punkst}" if punkst else "punkst: not run (the molecules were read with Python, or not "
              "read)"] + list(extra)
     how = table.attrs.get("route")
@@ -842,7 +853,8 @@ def _parser():
                    help="factor labels in the key (default K:name; name with --groups)")
     p.add_argument("--no-plot", action="store_true", help="no figure")
     p.add_argument("--allow-partial-labels", action="store_true",
-                   help="go on when most molecules of a region came back without a label (say so in the report)")
+                   help="go on when fewer than half of the molecules of a region carry a label of a model (the "
+                        "default is a stop; the settings file then names the region; say so in the report)")
     p.add_argument("--font-size", type=float, default=6.5, help="font size in pt (default 6.5)")
     p.add_argument("--dpi", type=int, default=300, help="PNG resolution (default 300)")
     p.add_argument("--out-dir", default="results/composition", metavar="DIR",
@@ -899,10 +911,12 @@ def _run(args):
     comp, how = None, RS.route(binary)
     need_table = [m for m in models if cell_model(catalog, m)] or groups is not None
     if not need_table and how != "molecules":     # one punkst call, or Python by the same inside rule
+        say("sums per region: " + rc.route_text(how))
         try:
             sums = rc.region_sums(binary, catalog, models, regions, args.work, note=_note, say=say,
                                   tag="composition." + "_".join(_safe(m) for m in models),
-                                  n_factors={ly.id: ly.n_labels for ly in layers if ly.n_labels})
+                                  n_factors={ly.id: ly.n_labels for ly in layers if ly.n_labels},
+                                  allow=args.allow_partial_labels, option=ALLOW_OPTION)
         except R.RegionsError as e:
             raise CompositionError(str(e)) from None
         comp = composition_from_sums(sums, layers, hard=args.hard, note=_note)
@@ -910,24 +924,26 @@ def _run(args):
             raise CompositionError("There is no molecule inside the regions given; check their coordinates (µm).")
         table = pd.DataFrame(columns=BASE_COLS + ["roi"])
         table.attrs.update(layers=models, exports={}, labelled=comp.attrs["labelled"], empty=comp.attrs["empty"],
-                           cells={}, route=("one punkst tiles2rois call" if how == "tiles2rois" else
-                                            "molecules read with Python (no punkst)") + "; " + RS.INSIDE_RULE)
+                           label_counts=rc.sums_label_counts(sums, models), cells={}, route=rc.route_text(how))
     else:
-        if not need_table:
-            _note("%s", RS.OLD_PUNKST_LINE)
+        why = "; ".join(w for w, on in (
+            ("the clusters of cells need the cell of each molecule", any(cell_model(catalog, m) for m in models)),
+            ("label groups are made molecule by molecule (--groups)", groups is not None),
+            ("the punkst found is v0.1.5", not need_table)) if on)
+        RS.table_notes(regions, _note, old_punkst=not need_table)   # v0.1.5, or a hole the table counts
+        route = rc.route_text("molecules" if binary else "python-table", why)
+        say("sums per region: " + route)
         table = molecule_table(binary, catalog, models, regions, args.work, allow=args.allow_partial_labels,
                                note=_note, say=say)
-        table.attrs["route"] = ("the molecule table of each region, read with " + ("punkst export-pmtiles" if binary
-                                else "Python") + " (inside a region: corners and molecules on a 0.1 µm grid, the "
-                                "outline included, holes not read)")
+        table.attrs["route"] = route
     for r in table.attrs["empty"]:
         _note("region %s holds no molecule of this Dataset: no rows for it", r)
     names_note = (f"The factor names of {' and '.join(alias_ai)} come from the Dataset's alias_ai table: written "
                   "by an AI, not reviewed (draft names).") if alias_ai else None
-    extra = []
+    extra = rc.partial_lines(table.attrs.get("label_counts", {}), ALLOW_OPTION) if args.allow_partial_labels else []
     if groups is not None:
         table, layers, maps = G.remap(table, layers, groups)
-        extra = G.settings_lines(groups, maps)
+        extra += G.settings_lines(groups, maps)
         names_note = (f"The labels are merged into the groups of {Path(args.groups).name}; the settings file lists "
                       "the labels of each group." + (" " + names_note if names_note else ""))
     if comp is None:
@@ -972,7 +988,8 @@ def main(argv=None):
     except (CompositionError, dp.DotplotError, bf.BookmarkFileError) as e:
         msg = str(e)
     except (ValueError, RuntimeError) as e:      # PunkstError, RegionsError, TilesError: one sentence each
-        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError", "GroupsError"):
+        if type(e).__name__ not in ("PunkstError", "RegionsError", "TilesError", "GroupsError", "MoleculesError",
+                                    "SumsError"):
             raise
         msg = str(e)
     sys.stdout.flush()

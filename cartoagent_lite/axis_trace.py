@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Provenance: options, pick, axis_linestring and the two figures moved 2026-12-02 from seqscope/cartoagent
+# Provenance: options, pick, axis_linestring and the two figures moved 2026-12-02 from cartoagent
 #   cartoagent/axis_options.py (MIT) at 4659b1c, unchanged in what they compute; the tracing itself is
 #   axis_options.chains (ChangHee Lee's, unchanged). New here: the mask read from a Dataset's hexagon file and the
 #   script. cartoagent's `profile axis-options` and `profile axis-pick` call these functions. See PROVENANCE.tsv.

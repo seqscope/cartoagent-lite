@@ -1,6 +1,6 @@
 # Provenance: moved 2026-11-29 from cartoagent/molecules.py (read_table -> read_export, label_shares, _export_sum,
 #   export_label_shares, check_export_labels) and cartoagent/summaries.py (the hard-count part of pseudobulk and
-#   slots -> counts) (seqscope/cartoagent, Apache-2.0) at c6a0d46de81908530b2244cc23dc1ce94d5c6cb2.
+#   slots -> counts) (cartoagent, Apache-2.0) at c6a0d46de81908530b2244cc23dc1ce94d5c6cb2.
 #   label_column and region_tables are new (no cache, no Dataset object). See PROVENANCE.tsv.
 """region_counts — the molecules inside ROIs, read with punkst from a deployed Dataset, counted by gene and label.
 
@@ -9,8 +9,12 @@ label; a gene whose molecules in the region carry no label stays as a row of zer
 tiles2rois` call for all regions (cartoagent_lite.roi_sums; punkst v0.1.6 or newer), which downloads no molecule
 table and decides which molecules are inside. Without punkst the molecules are read with Python by the same rule.
 With a punkst v0.1.5 it writes one GeoJSON file per region, runs `punkst export-pmtiles` for it and counts the
-table (`counts`). Either way it checks that the model's label column came back filled (`check_export_labels`).
-Needs numpy and pandas.
+table (`counts`). Either way it checks that the model's label column came back filled (`check_export_labels`: the
+same check, stop and option on every route).
+
+`checked_sums` is the one helper of the scripts that sum per region (composition.py, marker_shares.py,
+roi_annotate.py, conditional.py): roi_sums.sums and the label check. `route_text` gives the words of the one line
+each script prints to say how the molecules were counted. Needs numpy and pandas.
 """
 
 from __future__ import annotations
@@ -163,18 +167,118 @@ def label_check(shares):
     return out, low, {i: f for i, f in low.items() if f < GENES_ALL_FAIL}
 
 
-def check_export_labels(shares, source, allow=False, note=_quiet):
-    """Act on the label shares of one export: below GENES_ALL_FAIL a stop (RegionsError) unless allow, below
-    GENES_ALL_WARN a note. Returns {decode id: labelled share}."""
+def _where(source):
+    """'region NAME' as it is; a file by its name."""
+    s = str(source)
+    return s if s.startswith("region ") else Path(s).name
+
+
+def check_export_labels(shares, source, allow=False, note=_quiet, option=None):
+    """Act on the label shares of the molecules read for one region (or one export file): below GENES_ALL_FAIL a
+    stop (RegionsError) unless allow, below GENES_ALL_WARN a note (with allow, the note says the run went on).
+    The same check, stop and note on every route: the molecule table and the sums of `punkst tiles2rois` (or of
+    the Python reader) give the same shares. source: 'region NAME' or the file read. option: the script's option
+    that sets allow (named in the stop). Returns {decode id: labelled share}."""
     out, low, bad = label_check(shares)
     if not low:
         return out
     lst = ", ".join(f"{i} {f:.1%}" for i, f in low.items())
     if bad and not allow:
-        raise RegionsError(f"Most molecules read from {Path(str(source)).name} have no label of the model "
-                           f"(labelled: {lst}); {PUNKST_DROP}.")
-    note("only %s of the molecules in %s carry a label (expected about 99.9%%; %s)", lst, source, PUNKST_DROP)
+        raise RegionsError(f"Most molecules read from {_where(source)} have no label of the model (labelled: "
+                           f"{lst}). Either a punkst older than v0.1.5 read them (it writes a label column empty "
+                           "for whole tiles; update punkst to v0.1.5 or newer), or the model gave no label to most "
+                           "molecules there" + (f"; {option} goes on anyway (say so in the report)" if option else "")
+                           + ".")
+    note("only %s of the molecules in %s carry a label (expected about 99.9%%; %s)%s", lst, source, PUNKST_DROP,
+         f"; going on because of {option or 'the option given'}" if bad else "")
     return out
+
+
+def sums_label_shares(sums, region, decodes):
+    """{decode id: (labelled molecules, molecules)} of one region of a roi_sums.Sums, for decodes {model: decode
+    id}: the shares label_shares gives for the molecule table of the region."""
+    f = sums.factors[sums.factors["roi"] == region]
+    out = {}
+    for m, d in decodes.items():
+        g = f[f["model"] == m]
+        if len(g):
+            tot, un = float(g["total_count"].iloc[0]), float(g["unassigned_count"].iloc[0])
+            out[d] = (tot - un, tot)
+    return out
+
+
+def sums_label_counts(sums, models):
+    """{region: {model: (labelled molecules, molecules)}} of a roi_sums.Sums: what the label check sees."""
+    return {r: sums_label_shares(sums, r, {m: m for m in models}) for r in sums.regions}
+
+
+def sums_labelled(sums, models):
+    """{region: {model: labelled share or None}} of a roi_sums.Sums (the share of the region's molecules that carry
+    a label of the model; None for a region without molecules)."""
+    out = {}
+    for r, sh in sums_label_counts(sums, models).items():
+        out[r] = {m: (round(sh[m][0] / sh[m][1], 6) if m in sh and sh[m][1] > 0 else None) for m in models}
+    return out
+
+
+def partial_lines(label_counts, option="--allow-partial-labels"):
+    """Lines for a settings file: the regions and models that the label check would have stopped on and that the
+    run kept because of `option`. label_counts: {region: {model: (labelled molecules, molecules)}}; the rule is
+    label_check's (fewer than half labelled, and at least LABEL_MIN_UNLABELLED molecules without a label), so a
+    small region the check never flags gets no line."""
+    out = []
+    for r, d in label_counts.items():
+        shares, _low, bad = label_check({m: tuple(v) for m, v in d.items() if v is not None})
+        out += [f"labels: only {shares[m]:.1%} of the molecules of region {r} carry a label of {m}; the run went on "
+                f"because of {option}" for m in bad]
+    return out
+
+
+# ---------------------------------------------------------------- how the molecules inside regions are counted
+
+TABLE_RULE = ("inside a region: corners and molecules on a 0.1 µm grid, the outline included, the outer outline "
+              "only (the molecules inside a hole are counted too)")
+
+
+def route_text(how, reason=None, inside=None):
+    """The words for the route a script counted the molecules inside regions by (printed as one line and kept in
+    its settings file). how: 'tiles2rois' (one punkst tiles2rois call, punkst v0.1.6 or newer), 'python' (no
+    punkst: the molecules read with Python and summed by the same inside rule), 'molecules' (the molecule table of
+    each region, read with punkst export-pmtiles) or 'python-table' (the same table read with Python). reason: why
+    this route, added at the end. inside: the inside rule, when the script decides it itself."""
+    from cartoagent_lite import roi_sums as rs
+    text = {"tiles2rois": "one punkst tiles2rois call (punkst v0.1.6 or newer); " + (inside or rs.INSIDE_RULE),
+            "python": "molecules read with Python (no punkst could run), summed by the rule of punkst tiles2rois; "
+                      + (inside or rs.INSIDE_RULE),
+            "molecules": "the molecule table, read with punkst export-pmtiles (" + (inside or TABLE_RULE)
+                         + ")",
+            "python-table": "the molecule table, read with Python (" + (inside or TABLE_RULE) + ")"
+            }[how]
+    return text + (f"; {reason}" if reason else "")
+
+
+def checked_sums(binary, src, plan, decodes, n_factors, prefix, pool_id=None, genes=None, check=True, allow=False,
+                 option=None, note=_quiet, log=None, say=None, threads=4):
+    """roi_sums.sums of a region plan ([(region name, [(title, feature)])]) over the molecule file `src` for the
+    models `decodes` {model name: decode id} with `n_factors` {model name: factors}, then the label check of every
+    region (check_export_labels: the check, stop and option of the molecule table's route). The one helper of the
+    scripts that sum per region: region_sums (a Catalog), roi_annotate.py and conditional.py (the registry).
+    check=False: no label check. genes: sum only these genes (the label check then sees only their molecules; a
+    script that checks labels sums every gene). RegionsError for a stop of the sums (a punkst v0.1.5: ask
+    roi_sums.route first) and for a failed read of the Python reader (no punkst)."""
+    from cartoagent_lite import molecules as M
+    from cartoagent_lite import roi_sums as rs
+    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+    try:
+        s = rs.sums(binary, src, plan, dict(decodes), dict(n_factors), prefix, pool_id=pool_id, genes=genes,
+                    log=log, say=say, threads=threads)
+    except (rs.SumsError, M.MoleculesError) as e:
+        raise RegionsError(str(e)) from None
+    if check and decodes:
+        for region in s.regions:
+            check_export_labels(sums_label_shares(s, region, decodes), f"region {region}", allow=allow, note=note,
+                                option=option)
+    return s
 
 
 # ---------------------------------------------------------------- regions
@@ -242,35 +346,21 @@ def _n_factors(catalog, model):
 
 
 def region_sums(binary, catalog, models, plan, work, pool_id=None, genes=None, note=_quiet, log=None, say=None,
-                tag="sums", n_factors=None):
+                tag="sums", n_factors=None, allow=False, option=None):
     """The roi_sums.Sums of a region plan ([(region name, [(title, feature)])]) over the Catalog's genes_all.pmtiles
     for the pixel models `models` (may be empty: gene counts only): one `punkst tiles2rois` call (binary: a punkst
     v0.1.6 or newer), or the same sums from molecules read with Python (binary None), into
     <work>/regions/<catalog id>/. pool_id: one region of that name for the union. n_factors: {model: number of
-    factors} where the caller knows it (default: the Catalog's). The label check stops when a
-    model's labels came back empty. RegionsError when binary is a punkst v0.1.5 (roi_sums.route says which)."""
+    factors} where the caller knows it (default: the Catalog's). The label check (checked_sums) stops when most
+    molecules of a region carry no label of a model, unless allow (the script's `option`). RegionsError when binary
+    is a punkst v0.1.5 (roi_sums.route says which)."""
     from cartoagent_lite import regions as R
-    from cartoagent_lite import roi_sums as rs
     src = R.molecules_source(catalog)
     decodes = {str(m): label_column(catalog.factor(m), m)[:-3] for m in models}
     ks = {str(m): int((n_factors or {}).get(str(m)) or _n_factors(catalog, m)) for m in models}
     base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
-    base.mkdir(parents=True, exist_ok=True)
-    try:
-        s = rs.sums(binary, src, plan, decodes, ks, base / tag, pool_id=pool_id, genes=genes, log=log,
-                    say=say)
-    except rs.SumsError as e:
-        raise RegionsError(str(e)) from None
-    for region in s.regions:
-        f = s.factors[s.factors["roi"] == region]
-        shares = {}
-        for m in decodes:
-            g = f[f["model"] == m]
-            if len(g):
-                tot, un = float(g["total_count"].iloc[0]), float(g["unassigned_count"].iloc[0])
-                shares[decodes[m]] = (tot - un, tot)
-        check_export_labels(shares, f"region {region}", note=note)
-    return s
+    return checked_sums(binary, src, plan, decodes, ks, base / tag, pool_id=pool_id, genes=genes, allow=allow,
+                        option=option, note=note, log=log, say=say)
 
 
 def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=None, note=_quiet, log=None):
@@ -281,7 +371,8 @@ def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=N
     With a punkst v0.1.6 or newer the sums come from one `punkst tiles2rois` call (region_sums: no molecule table
     is downloaded); without any punkst (binary None) from molecules read with Python by the same inside rule. With
     a punkst v0.1.5 the molecules are read with `punkst export-pmtiles`, one read per region, as before (one note
-    says so; a few molecules on an outline can differ). Files go into <work>/regions/<catalog id>/. The label check
+    says so; the molecules inside a hole are counted too, and one more note names such regions). Files go into
+    <work>/regions/<catalog id>/. The label check
     stops when the model's label column came back empty. Returns (tables, plan, exports); exports {region:
     <prefix>.tsv} names the molecule tables and is empty when none was read."""
     from cartoagent_lite import molecules as M
@@ -307,7 +398,7 @@ def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=N
                 raise RegionsError(f"There is no molecule inside region {name}.")
             tables[name] = s.gene_table(name, str(model), "hard_count", n_labels)
         return tables, plan, exports
-    note("%s", rs.OLD_PUNKST_LINE)
+    rs.old_punkst_notes(plan, note)
     for name, feats in plan:
         geo = _region_file(feats, base / f"{_safe(name)}.geojson")
         prefix = base / _safe(name)
@@ -316,7 +407,7 @@ def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=N
         if Path(path).stat().st_size == 0:
             raise RegionsError(f"There is no molecule inside region {name}.")
         df = read_export(path, ["gene", "count", col])
-        check_export_labels(label_shares(df, [decode]), path, note=note)
+        check_export_labels(label_shares(df, [decode]), f"region {name}", note=note)
         tables[name] = counts(df, col, n_labels, note=note)
         exports[name] = path
     return tables, plan, exports
@@ -332,7 +423,7 @@ def region_gene_counts(binary, catalog, roi_files, work, note=_quiet, log=None):
     if rs.route(binary) != "molecules":
         s = region_sums(binary, catalog, [], plan, work, note=note, log=log, tag="genes")
         return {name: {g: c for g, c in s.genes.get(name, {}).items() if c > 0} for name, _ in plan}
-    note("%s", rs.OLD_PUNKST_LINE)
+    rs.old_punkst_notes(plan, note)
     src = R.molecules_source(catalog)
     base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
     out = {}

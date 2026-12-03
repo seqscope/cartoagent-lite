@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: the groups table (its reading, writing and rules), the mapping of a layer's labels to groups, the
 #   remapping of a molecule table's label slots and the group columns of composition and crosstab tables are moved
-#   from seqscope/cartoagent cartoagent/groups.py (Rule, Groups, load_groups, write_groups, remap_slots,
+#   from cartoagent cartoagent/groups.py (Rule, Groups, load_groups, write_groups, remap_slots,
 #   remap_table, group_layer, annotate_composition, annotate_crosstab, members_by_group, explicit_members) and
 #   cartoagent/commands/groups.py (resolve_table), MIT, at 5aa9141. Transform: adapt (errors are GroupsError, notes
 #   go to a `note` callback, a layer is composition.Layer; annotate_crosstab also writes the background columns and

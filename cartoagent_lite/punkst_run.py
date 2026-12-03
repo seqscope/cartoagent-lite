@@ -1,6 +1,6 @@
 # Provenance: authored for cartoagent-lite 2026-11-29 (regions in lite). `run`, `export_pmtiles_args` and
 #   `de_chisq_args` are moved from cartoagent/tools.py `run`, cartoagent/molecules.py `export_pmtiles` and
-#   cartoagent/commands/markers.py `run_dechisq` (seqscope/cartoagent, Apache-2.0) at
+#   cartoagent/commands/markers.py `run_dechisq` (cartoagent, Apache-2.0) at
 #   c6a0d46de81908530b2244cc23dc1ce94d5c6cb2; the finder and the release download are new. See PROVENANCE.tsv.
 """punkst_run — find punkst, or download the punkst release build for this machine (RELEASE_URL), and run it.
 
@@ -634,10 +634,21 @@ def ensure(work, given=None, note=_note, system=None, machine=None, downloader=N
 
 # ---------------------------------------------------------------- running
 
+# punkst's own words when an argument does not fit the file it read, and what they mean. A failure with one of these
+# is not about reading the remote file, so run() says this instead of the sentence about proxies and certificates.
+ARGUMENT_ERRORS = (
+    ("exceeds --K", "punkst read the file: the number of factors given for a model (--K) is smaller than the largest "
+                    "factor id the file holds for it."),
+    ("Unknown PMTiles factor prefix", "punkst read the file: the decode id given for a model (--pmtiles-factor-"
+                                      "prefix) is not a layer of the file."),
+)
+
+
 def run(binary, args, log=None):
     """Run punkst with a list of arguments. Returns the CompletedProcess when it exits 0; otherwise PunkstError
-    with the command and the last 15 lines punkst printed on stderr (on stdout when stderr is empty), followed,
-    when punkst read a remote file, by what to check. log: a path that receives stdout and stderr.
+    with the command and the last 15 lines punkst printed on stderr (on stdout when stderr is empty), followed by
+    what they mean when they say that an argument does not fit the file (ARGUMENT_ERRORS), else, when punkst read
+    a remote file, by what to check. log: a path that receives stdout and stderr.
 
     punkst gets this process's environment unchanged: the certificate bundle (SSL_CERT_FILE, CURL_CA_BUNDLE) and
     the proxy (HTTPS_PROXY, NO_PROXY) of the session are its own settings for https reads."""
@@ -654,7 +665,10 @@ def run(binary, args, log=None):
         said = (res.stderr or "").strip() or (res.stdout or "").strip()
         tail = "\n".join(said.splitlines()[-15:])
         msg = f"punkst failed (exit {res.returncode}): {' '.join(cmd)}\n{tail}"
-        if any(a.startswith(REMOTE) for a in cmd[1:]):
+        own = [why for words, why in ARGUMENT_ERRORS if words in tail]
+        if own:          # punkst read the file and found that an argument does not fit it: not a network matter
+            msg += "\n" + own[0]
+        elif any(a.startswith(REMOTE) for a in cmd[1:]):
             msg += ("\nThe lines above are punkst's own message about reading the remote file. punkst reads it "
                     "over https with this session's settings: behind a proxy that uses its own certificate, set "
                     "SSL_CERT_FILE (or CURL_CA_BUNDLE) to that certificate bundle and HTTPS_PROXY to the proxy.")

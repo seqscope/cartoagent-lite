@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Provenance: the functions (factor_columns .. gene_hosts) are moved 2026-12-02 from seqscope/cartoagent
-#   cartoagent/hosts.py (MIT) at 4659b1c, which adapted carto-ops-custom scripts/ms_hosts.py,
+# Provenance: the functions (factor_columns .. gene_hosts) are moved 2026-12-02 from cartoagent
+#   cartoagent/hosts.py (MIT) at 4659b1c, which adapted an earlier private project, scripts/ms_hosts.py,
 #   ms_hex_compartments.py and ms_gene_hosts.py. Transform: adapt (errors are HostsError). cartoagent now takes this
 #   code from here through cartoagent/lite.py. The reading of a deployed Dataset (hexagon_posteriors,
 #   published_counts), the settings file and the script are new. See PROVENANCE.tsv.

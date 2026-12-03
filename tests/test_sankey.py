@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-01 (Sankey flows of a crosstab table); the checks of the layout
-#   follow cartoagent's tests/test_plotting.py (seqscope/cartoagent, MIT). Transform: author. Offline: made-up tables.
+#   follow cartoagent's tests/test_plotting.py (cartoagent, MIT). Transform: author. Offline: made-up tables.
 """cartoagent_lite.sankey: the lumping and order of the nodes, the layout of nodes and bands, the Sankey of one
 region's crosstab rows (with the rows of molecules in no cell as nodes of their own, both columns on one scale), its
 tables, the figure with no caption text in it, the caption and the script.

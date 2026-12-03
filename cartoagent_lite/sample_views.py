@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Provenance: window_bins, box_sum and pick_windows are moved 2026-12-02 from seqscope/cartoagent cartoagent/roi.py
-#   (MIT) at 4659b1c (its `roi detect --shape window`, which adapted carto-ops-custom scripts/ms_hex_pick.py).
+# Provenance: window_bins, box_sum and pick_windows are moved 2026-12-02 from cartoagent cartoagent/roi.py
+#   (MIT) at 4659b1c (its `roi detect --shape window`, which adapted an earlier private project, scripts/ms_hex_pick.py).
 #   Transform: adapt (errors are SampleViewsError); cartoagent takes box_sum and pick_windows from here through
 #   cartoagent/lite.py. The window of one Sample (best_window), the grid of Samples, the whole-section overview,
 #   the captions, the settings files and the script are new and draw with overlay.py. See PROVENANCE.tsv.
