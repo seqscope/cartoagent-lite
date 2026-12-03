@@ -4,7 +4,7 @@ No install is needed: the scripts run with `python3`. They need the Python packa
 matplotlib for the figures (when one is missing they stop and say so; install them with `python3 -m pip install
 numpy pandas matplotlib`). `programs.py` and `hosts.py` read only small tables and the hexagon file the Dataset
 publishes. `coloc.py`, the maps, the composition and the crosstab read the molecules inside regions with the
-program punkst. The scripts write plain files into one results folder and keep no record of how a result was made.
+program punkst. `shell_surface.py` has punkst itself measure what lies around a factor. The scripts write plain files into one results folder and keep no record of how a result was made.
 
 What the scripts do not do yet is listed under *Not done by the scripts yet*.
 
@@ -194,6 +194,47 @@ options the installed command writes the same rows and numbers; its tables also 
 
 A region with no molecule, with fewer than four labels or with no usable window is left out with a note. The shell
 figure is the same command with `--band ring:15-30` and another `--name`.
+
+## 5 · Around a factor, and between two factors
+
+```bash
+python3 "$LITE/cartoagent_lite/shell_surface.py" --dataset s3://<bucket>/<path>/catalog.yaml --model <model> \
+    --focal <K>,<K> --pair <A>,<B> --radii 10,20,50 --max-distance 100 \
+    --out-dir results/shell_surface --work work
+```
+
+It runs `punkst tile-op --shell-surface` on the Dataset's molecule file over https and counts nothing itself: it
+turns µm into punkst's pixels, reads punkst's two tables, adds factor names and shares, and draws. The whole Sample
+is read unless `--box` or `--roi` is given; a Sample of a few million molecules takes well under a minute. punkst is
+needed (v0.1.5 or newer); there is no Python stand-in for this measurement, and the script stops with one sentence
+when no punkst can be had.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--model MODEL` | | a factor model decoded per pixel |
+| `--focal K,K` | | focal factors: one shell figure each. The table holds every factor either way |
+| `--pair A,B` | | two factors: the figure of the distance between their outlines (repeatable) |
+| `--radii UM,UM` | `10,20,50` | the shell radii in µm |
+| `--max-distance UM` | 100 | the longest distance of the outline histogram, µm |
+| `--pixel UM` | 5 | the raster pixel punkst measures on. Radii and distances are rounded to whole pixels; a note and the settings file say which lengths were used. A finer pixel leaves more pixels without a molecule |
+| `--min-patch PIXELS` | 1 | the smallest patch of a factor whose outline counts (punkst's default: every patch) |
+| `--box xmin,ymin,xmax,ymax`, `--roi FILE` | the whole Sample | only the molecules in a box (µm), or inside the ROIs of a file |
+| `--top N` | 12 | other factors drawn per focal factor; the table holds all |
+| `--label-mode` | `K:name` | labels of the figures: `K:name`, `name` or `K` |
+| `--no-plot`, `--font-size`, `--dpi` | | no figure; font size in pt (6.5); PNG resolution (300) |
+| `--threads N` | 4 | threads punkst uses |
+| `--out-dir DIR`, `--work DIR`, `--name NAME`, `--punkst PATH` | `results/shell_surface`, `work`, the model | folders, first part of the file names, the punkst program |
+
+| File | What |
+|---|---|
+| `<name>.shell.tsv` | per focal factor, other factor and radius: `focal focal_name other other_name radius_um radius_px n_within n_other_total share_in_shell share_overall enrichment fraction_of_other`. `n_within` = pixels of the other factor within the radius of an outline of the focal factor; `share_in_shell` = its share of those pixels over all other factors; `share_overall` = its share of all pixels with another factor; `enrichment` = their ratio; `fraction_of_other` = `n_within` / `n_other_total` |
+| `<name>.surface.tsv` | per pair, direction and distance: `from from_name to to_name distance_um distance_px count share cumulative`. `count` = outline pixels of `from` whose nearest outline pixel of `to` is at that distance; `share` and `cumulative` are of the pixels counted for that pair and direction |
+| `<name>.shell.F<K>.png`, `.pdf`, `.caption.md` | per `--focal` factor: the plain figure (no caption text in it) and its caption |
+| `<name>.surface.<A>_<B>.png`, `.pdf`, `.caption.md` | per `--pair`: the two histograms and the caption |
+| `<name>.shell_surface.settings.txt` | every value used, the lengths in µm and in pixels, the punkst command |
+
+A row whose other factor is `(no molecule)` counts the pixels without a molecule: it keeps its counts and has no
+share, and such pixels are left out of every share. punkst's own tables stay in the working folder.
 
 ## Not done by the scripts yet
 

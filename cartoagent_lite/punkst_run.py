@@ -772,6 +772,25 @@ def multi_conditional_de_args(inputs, source_flags, out_prefix, grid_size=20, mi
     return args + ["--out", str(out_prefix)]
 
 
+def shell_surface_args(source, out_prefix, radii_px, dmax_px, pixel_um, roi_file=None, min_patch=1,
+                       min_pix_per_tile=0, threads=1):
+    """The arguments of `punkst tile-op --shell-surface` on a Dataset's molecule file (no program name). source:
+    the arguments that name the input (the first six items of pixel_source_args work too: `--pmtiles URL
+    --pmtiles-factor-prefix DECODE_ID --K N`). punkst lays the molecules on a raster of `pixel_um` µm pixels (each
+    pixel takes its most probable factor) and measures in those pixels: radii_px (the shell radii) and dmax_px (the
+    longest distance of the surface histogram) are whole numbers of pixels. roi_file: a GeoJSON polygon file that
+    limits the read (None: the whole Sample). min_patch: the smallest connected patch, in pixels, whose outline
+    counts (--cc-min-size); min_pix_per_tile: --spatial-min-pix-per-tile-label. punkst writes
+    <out_prefix>.shell.tsv, .surface.tsv and .raster_mass.tsv."""
+    args = ["tile-op", "--shell-surface", *source, "--pmtiles-point-kind", "molecule", "--raster-pixel-res",
+            pixel_um, "--shell-radii", *[int(r) for r in radii_px], "--surface-dmax", int(dmax_px),
+            "--cc-min-size", int(min_patch), "--spatial-min-pix-per-tile-label", int(min_pix_per_tile),
+            "--threads", int(threads)]
+    if roi_file is not None:
+        args += ["--pmtiles-roi", str(roi_file)]
+    return args + ["--out", str(out_prefix)]
+
+
 def de_chisq(binary, counts, out_prefix, log=None):
     """`punkst de-chisq` on a count table with cartoagent's settings (DECHISQ) -> <out_prefix>.tsv (an empty file
     when no gene passed)."""

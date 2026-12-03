@@ -3,7 +3,10 @@
 #   _icc_many) are moved from seqscope/cartoagent cartoagent/stats.py, MIT, at 5aa9141; unchanged. Their own
 #   sources: bh from carto-ops cartoops/home_check.py bh (ChangHee Lee); bh_from_log10p from cartoagent
 #   commands/de.py bh_fdr; perm_ranksum from carto-ops-custom scripts/ms_condition_shift.py ranksum_p; icc_oneway
-#   from carto-ops-custom scripts/ms_replicates.py icc. See PROVENANCE.tsv.
+#   from carto-ops-custom scripts/ms_replicates.py icc. poisson_trend_score and empirical_p are moved 2026-12-02
+#   from cartoagent/stats.py (their own source: carto-ops-custom scripts/islet_distance.py score_test, run_stats);
+#   they take dense or sparse counts and need no scipy: the normal tail is normal_p / normal_log10p, written here.
+#   See PROVENANCE.tsv.
 """stat_tests — the statistical tests written in Python that cartoagent-lite and cartoagent both need.
 
 A statistical test comes from punkst when punkst has it. A test written in Python lives in one file: this one
@@ -18,6 +21,12 @@ below). Every function here needs numpy only, reads no file and no network, and 
     icc_oneway       one-way ICC(1) by unit (for example by donor) with a permutation p, also on the residuals of
                      a covariate.
 
+  A trend of counts along a covariate (units as observations)
+    poisson_trend_score  per gene, a Poisson score test of a log-linear trend of the rate along x (for example the
+                     log distance to a structure), quasi-Poisson scaled.
+    empirical_p      two-sided p of a z value against null draws.
+    normal_p, normal_log10p   the two-sided normal tail and its -log10, finite far in the tail.
+
 The exact tail of a gene-set overlap is `catalog.hyper_tail` (it stays beside the catalog code that uses it).
 
 Direction, as in punkst: a contrast is A_vs_B, and a fold change above 0 on a log scale means higher in B.
@@ -25,6 +34,7 @@ Direction, as in punkst: a contrast is A_vs_B, and a fold change above 0 on a lo
 
 from __future__ import annotations
 
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -175,3 +185,90 @@ def icc_oneway(values, units, n_perm=5000, seed=0, covariate=None):
         null = _icc_many(y, codes[perms[i:i + 2000]], ns, n0)
         ge += int((null >= obs - 1e-12 * max(1.0, abs(obs))).sum())
     return ICCResult(obs, (1 + ge) / (1 + int(n_perm)), r_cov)
+
+
+# ---------------------------------------------------------------- a trend of counts along a covariate
+
+_ERFC = np.frompyfunc(math.erfc, 1, 1)
+_LN10 = math.log(10.0)
+_FAR = 30.0          # beyond this |z| the tail is taken from its asymptotic series (erfc underflows near 38)
+
+
+def normal_p(z):
+    """Two-sided normal p of z (erfc(|z| / sqrt 2)); NaN where z is NaN."""
+    z = np.asarray(z, float)
+    a = np.abs(np.where(np.isnan(z), 0.0, z))
+    p = np.asarray(_ERFC(a / math.sqrt(2.0)), float)
+    return np.where(np.isnan(z), np.nan, np.minimum(1.0, p))
+
+
+def normal_log10p(z):
+    """-log10 of the two-sided normal p of z, finite far in the tail (where p itself is 0 in floating point): the
+    asymptotic series of the tail beyond |z| = 30. NaN where z is NaN."""
+    z = np.asarray(z, float)
+    a = np.abs(np.where(np.isnan(z), 0.0, z))
+    near = np.minimum(a, _FAR)
+    with np.errstate(divide="ignore"):
+        ln_p = np.log(np.asarray(_ERFC(near / math.sqrt(2.0)), float))
+    f = np.maximum(a, _FAR)
+    far = (-0.5 * f * f - np.log(f) + 0.5 * math.log(2.0 / math.pi)
+           + np.log1p(-1.0 / f ** 2 + 3.0 / f ** 4 - 15.0 / f ** 6 + 105.0 / f ** 8))
+    lp = -np.where(a > _FAR, far, ln_p) / _LN10
+    return np.where(np.isnan(z), np.nan, np.maximum(lp, 0.0))
+
+
+def _col(v):
+    return np.asarray(v, float).ravel()
+
+
+def poisson_trend_score(counts, exposure, x, quasi_poisson_scale=True, min_count=20):
+    """Per gene, a Poisson score test of a log-linear trend of the rate along covariate x:
+    log E[y_u] = log exposure_u + alpha + beta x_u, tested at beta = 0.
+
+    counts: units x genes, a dense array or a scipy sparse matrix (1-D = one gene); exposure: per-unit totals; x:
+    the covariate (for example a log distance). Under H0 rate = total / sum(exposure); U = sum x (y - mu),
+    V = rate (sum x^2 t - (sum x t)^2 / sum t); beta = U / V is the one-step slope, se = sqrt(phi / V) with phi the
+    Pearson dispersion, never below 1 (quasi_poisson_scale; phi = 1 when it is False). Returns a dict of arrays, one
+    value per gene: beta, se, z (NaN where the gene total < min_count), p, log10p, phi, total.
+    Units next to each other are not independent, so z can be too large: compare it with a null that moves the
+    covariate (distance_profile.shuffle_null)."""
+    X = counts
+    if not hasattr(X, "multiply"):                 # dense
+        X = np.asarray(X, float)
+        if X.ndim == 1:
+            X = X[:, None]
+    t = _col(exposure)
+    xcov = _col(x)
+    if not (len(t) == len(xcov) == X.shape[0]):
+        raise ValueError(f"poisson_trend_score: {X.shape[0]} units, {len(t)} exposures, {len(xcov)} covariate values")
+    T = _col(X.sum(axis=0))
+    tt = float(t.sum())
+    rate = T / tt if tt > 0 else np.zeros_like(T)
+    xt = xcov * t
+    sx = float(xt.sum())
+    sxx = float((xcov * xt).sum())
+    U = _col(X.T @ xcov) - rate * sx
+    V = rate * sxx - rate * sx ** 2 / tt if tt > 0 else np.zeros_like(T)
+    n = X.shape[0]
+    if quasi_poisson_scale:
+        Y2 = X.multiply(X) if hasattr(X, "multiply") else X * X
+        s_y2_over_t = _col(Y2.T @ (1.0 / np.maximum(t, 1e-9)))
+        chi2 = s_y2_over_t / np.maximum(rate, 1e-300) - T
+        phi = np.maximum(chi2 / max(n - 1, 1), 1.0)
+    else:
+        phi = np.ones(len(T))
+    beta = np.where(V > 0, U / np.maximum(V, 1e-300), 0.0)
+    se = np.sqrt(phi / np.maximum(V, 1e-300))
+    z = np.where(T >= min_count, beta / se, np.nan)
+    return {"beta": beta, "se": se, "z": z, "p": normal_p(z), "log10p": normal_log10p(z), "phi": phi, "total": T}
+
+
+def empirical_p(null_z, z):
+    """Two-sided empirical p of z against null draws (draws x genes): (1 + #{|null| >= |z|}) / (1 + draws); NaN
+    where z is NaN."""
+    Zn = np.asarray(null_z, float)
+    z = np.asarray(z, float)
+    with np.errstate(invalid="ignore"):
+        ge = np.sum(np.abs(Zn) >= np.abs(z)[None, :], axis=0)
+    p = (ge + 1) / (Zn.shape[0] + 1)
+    return np.where(np.isnan(z), np.nan, p)

@@ -16,7 +16,8 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
 - The skills: `find-datasets`, `define-regions`, `spatial-maps`, `marker-dotplot`, `compare-models`,
   `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`,
   `spatial-annotation`, `tissue-domains`, `section-identification`, `visium-hd`, `cartoscope-bookmark`,
-  `cartoscope-roi-geojson`, `cartoscope-annotate-roi`, `cartoscope-burst-draw`, `cartoscope-xr-segmentation`.
+  `cartoscope-roi-geojson`, `cartoscope-annotate-roi`, `cartoscope-burst-draw`, `cartoscope-xr-segmentation`,
+  `catalog-survey`, `cross-platform-benchmark`.
   Start with `find-datasets` when the user names a Dataset.
 
 ## How to run a script

@@ -1,0 +1,2 @@
+kind	key	factor	source
+platform	Seq-Scope-X	3	Seq-Scope-X expands the tissue about 3x (PMID 39975076); neither the CartoStore index nor the catalog.yaml states a factor, so 3 is used (2026-10-15)

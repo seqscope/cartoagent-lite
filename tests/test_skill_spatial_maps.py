@@ -67,7 +67,14 @@ def check_skill_md():
     table = [ln for ln in text.splitlines() if ln.startswith("| ") and ln.count("|") == 4]
     yes = [ln for ln in table if re.search(r"\|\s*yes\s*\|\s*yes\s*\|$", ln)]
     not_yet = [ln for ln in table if re.search(r"\|\s*not yet\s*\|", ln)]
-    assert len(yes) == 6 and len(not_yet) >= 5, (len(yes), len(not_yet))
+    assert len(yes) == 8 and len(not_yet) >= 5, (len(yes), len(not_yet))
+    assert any("every Sample of a Multi-sample dataset" in ln for ln in yes)
+    assert any("whole section of one Sample at a coarse scale" in ln for ln in yes)
+    views = text.split("## 7 · Views across Samples, and a whole section", 1)[1].split("\n## ", 1)[0]
+    for words in ("all of one size and one scale", "its Sample at its strongest, not a typical field",
+                  "it does not show that a group has more of it", "Say how the windows were chosen",
+                  "No molecule is read", "the figures hold no caption text"):
+        assert words in " ".join(views.split()), words
     for kind in ("whole Sample", "hexagons", "panel", "molecules as points"):
         assert any(kind in ln for ln in not_yet), f"{kind} is not drawn by the scripts yet: the table must say so"
     for kind in ("DAPI, H&E", "several layers in one picture"):
@@ -101,6 +108,7 @@ def check_options():
     gen = options("maps.py", "genes")
     det = options("regions.py", "detect")
     ovl = options("overlay.py")
+    win, ovw = options("sample_views.py", "windows"), options("sample_views.py", "overview")
     lite = read("reference", "lite.md")
     calls = [line for line in code_blocks(lite) if re.search(r"python3?\s+\S*\.py", line)]
     assert sum("maps.py\" factors" in c for c in calls) >= 2 and sum("maps.py\" genes" in c for c in calls) >= 1
@@ -110,13 +118,17 @@ def check_options():
             if not re.search(r"python3?\s+\S*\.py", cmd):
                 continue
             have = det if "regions.py" in cmd else ovl if "overlay.py" in cmd else gen if " genes " in cmd else fac
+            if "sample_views.py" in cmd:
+                have = win if " windows " in cmd else ovw
             bad = sorted(set(OPT.findall(cmd.split("#")[0])) - have)
             assert not bad, f"no option {bad}: {cmd.strip()}"
     assert any("overlay.py" in c and c.count("--layer") == 2 for c in calls), "one command that stacks two layers"
-    bad = sorted(set(OPT.findall(lite)) - fac - gen - det - ovl)
+    assert any("sample_views.py\" windows" in c for c in calls) and any("sample_views.py\" overview" in c
+                                                                        for c in calls)
+    bad = sorted(set(OPT.findall(lite)) - fac - gen - det - ovl - win - ovw)
     assert not bad, f"reference/lite.md names options that no script has: {bad}"
     # every option of the scripts is in the options table (the punkst and catalog-dir lines are prose)
-    missing = sorted((fac | gen | ovl) - set(OPT.findall(lite)) - {"--help"})
+    missing = sorted((fac | gen | ovl | win | ovw) - set(OPT.findall(lite)) - {"--help"})
     assert not missing, f"reference/lite.md does not explain {missing}"
     # every layer setting the page names is one overlay.py takes, and every one it takes is named
     sys.path.insert(0, REPO_ROOT)

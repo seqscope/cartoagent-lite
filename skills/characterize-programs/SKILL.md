@@ -23,7 +23,9 @@ Each step below names what to do; the commands page gives the command for it.
 **Where it runs.** Anywhere that can read the Dataset over https. The genes, the size of each label, the factors
 that carry a gene and the hosts of a factor come from small tables and the hexagon file the Dataset publishes: no
 punkst. Maps, the composition and crosstab of regions and the neighbours read the molecules inside regions with
-punkst: a region of a few hundred micrometres takes seconds to a minute. Whole Samples are not read by the scripts.
+punkst: a region of a few hundred micrometres takes seconds to a minute. Whole Samples are not read by the scripts,
+with one exception: what lies around a factor and the distance between two factors are measured by punkst itself,
+on a whole Sample in seconds to a minute.
 
 A label means something only inside one model of one Dataset: label 7 of one model has nothing to do with label 7
 of a model with another number of factors. The names a Dataset publishes are often written by an AI, one label at a
@@ -41,6 +43,7 @@ time, and are often wrong. Read the genes, and call every name a DRAFT until the
 | which cell clusters carry it in regions, or how another model splits it (skill `compare-annotations`) | yes | yes |
 | hosts: which factors lead the hexagons that hold a factor's signal | yes | yes |
 | neighbours: do two labels sit next to each other, region by region, with soft and hard labels, disk and ring, calls for one label and a plain figure of all labels | yes | yes |
+| what lies within given distances of a factor's patches, and how far apart the outlines of two factors are, on a whole Sample or a region (measured by punkst) | yes | yes, with the same script |
 | the map, composition or crosstab of a whole Sample | not yet | yes |
 | a label against its most similar labels; stand-in markers for a gene the panel lacks | not yet | yes |
 | the grid figure of the calls, and the other forms of the neighbours figure | not yet | yes |
@@ -127,6 +130,31 @@ over pairs expected), a 95% interval from resampling the windows, the windows us
   read the calls for that label. Show a map of the two labels in one region next to it (skill `spatial-maps`).
 - The gates and the call rules were chosen in earlier analyses; the settings file states the values used.
 
+### What lies around a factor, and how far apart two factors are
+
+For "what lies within 20 µm of this factor", "what surrounds its patches", "how far is A from B". punkst measures
+this itself, on a whole Sample, a box or ROIs. The neighbours above are a test inside regions; this is a
+description of the whole area, with no null.
+
+- punkst lays the molecules on a raster of small square pixels. Each pixel takes its most probable factor, so the
+  factors do not overlap; a pixel with no molecule has no factor.
+- **Shell.** The outline of every patch of the focal factor is found. The shell of a radius is every pixel within
+  that distance of an outline. Per other factor and radius the table gives its share of the shell, its share of
+  all pixels, and their ratio: above 1 means more of it near the focal factor than elsewhere. Give the radii in
+  micrometres; they are rounded to whole pixels, and the table says which lengths were used.
+- **Distance between outlines.** For two factors, each outline pixel of one is counted by the distance to the
+  nearest outline pixel of the other, in both directions. An outline pixel with no partner within the longest
+  distance is not counted, so the shares are of the pixels counted, not of the whole outline.
+- The figure of a focal factor shows, for the largest other factors, one bar per radius and a tick at the factor's
+  share of all pixels. The figure of a pair shows the two histograms. Neither holds a caption: give the text of
+  the caption file with it.
+- A common factor fills every shell: read the ratio, not the share alone. A ratio that falls as the radius grows
+  says the factor sits right at the focal factor's edge.
+- A factor scattered as single pixels has many tiny patches, and each has an outline. Say the pixel size and the
+  radii with every number; the smallest patch that counts can be raised.
+- Before you claim that two labels sit together, run the neighbours test in regions as well, and show a map.
+- Do not measure which factors lie near which with code of your own: punkst's measurement is the one to use.
+
 ## 6 · Cell type or program? The shared-core test
 
 Decide the kind of name from the **genes the label keeps in every context where it appears** (its shared core: the
@@ -161,6 +189,7 @@ Rules for the draft name:
 Per label: the top genes with their source (published, or which region) and the markers the panel lacks; its size;
 where it lies (the map, its share inside the structures against the whole Sample); which clusters carry it (with
 the coverage); how other models split it; its hosts and neighbours when measured (soft and hard, disk and ring);
+what lies around it when measured (the pixel size and the radii);
 the shared-core call with the genes it rests on; the DRAFT name with your confidence; questions for the user. Keep
 every hedge and every negative call as found: a label read as noise or "unclear" stays so in the summary. Quote
 every number from a table.

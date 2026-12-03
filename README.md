@@ -27,18 +27,20 @@ One line per skill (the skill folders are in `skills/`):
 | `cartoscope-annotate-roi` | Reads an ROI's factor composition and gene enrichment from a live CartoScope session (one ROI or a batch). |
 | `find-datasets` | Finds a Dataset in CartoStore by words, tissue, platform, organism or disease, opens one by id, address or CartoScope link, and lists its Samples, its models with family, K and layers, and whether given genes are on the panel. Shared with cartoagent. |
 | `define-regions` | Finds compact structures or hot spots where chosen factors dominate (immune infiltrates, follicles, glomeruli), writes them as CartoScope ROI files with a table and a review figure, and the settings of a Bookmark file to explore them. |
-| `spatial-maps` | Draws a pixel map of the factors of one model, or of up to 4 genes, for an ROI or a box of a deployed Dataset, with the ROI outline, a scale bar and a legend; and stacks several layers in one picture (DAPI or H&E, factors, genes, cell boundaries, ROI outlines). Shared with cartoagent, which draws more kinds of map. |
+| `spatial-maps` | Draws a pixel map of the factors of one model, or of up to 4 genes, for an ROI or a box of a deployed Dataset, with the ROI outline, a scale bar and a legend; and stacks several layers in one picture (DAPI or H&E, factors, genes, cell boundaries, ROI outlines). Shared with cartoagent, which draws more kinds of map. Also one program in every Sample of a Multi-sample dataset (one window per Sample, one scale, one grid) and the whole section of a Sample at a coarse scale with boxes as locators (`sample_views.py`). |
 | `marker-dotplot` | Draws the marker-gene dot plot of one model of a deployed Dataset (labels in rows, genes in columns), for the whole Sample from the small tables the Dataset publishes or inside ROIs from the molecules punkst reads, with its table and caption. |
 | `compare-models` | Finds which factors of one model match those of another (models of one Dataset or of two), from the model tables the Datasets publish: every pair's similarity, the one-to-one pairs, a heatmap with its caption, and a colour table that gives the second model the first one's colours; for two models of one Dataset also where their factors lie on the same molecules; and a report on the published models for choosing K (near-empty factors first). Shared with cartoagent, which also judges a larger K on segmented cells. |
 | `compare-conditions` | Says what regions are made of: the share of molecules each factor of one or several pixel models, or each cluster of segmented cells, has inside each ROI or box of a deployed Dataset, with the counts each share rests on, a bar figure and its caption. Tests which genes differ between two regions within each factor (punkst), with a volcano figure, and runs a quick screen of region A against region B. Shared with cartoagent, which also compares Samples. |
 | `compare-annotations` | Puts two layers of one Sample side by side on the same molecules of the same regions (a pixel model against the clusters of segmented cells, or two pixel models): the crosstab, the agreement of the two layers, how much lies in no cell, a heatmap per region with its caption; label groups (the labels of both layers merged into a few named groups), marker shares (where the molecules of marker genes go) and Sankey flows between two layers. Shared with cartoagent, which also has the test and the marker ceiling. |
-| `characterize-programs` | Works out what one or a few labels of a model are, or which label carries a named biology: every label with its size and published marker genes, the labels that carry a gene, the factors that host a factor's signal (hexagons), and whether two labels sit next to each other region by region (soft and hard labels, disk and ring, calls for one label, a plain figure with its caption). Every name is a draft. Shared with cartoagent, which also keeps approved names. |
-| `gradient-profiles` | Shows how labels (programs, cell clusters) and genes change along an axis drawn through the tissue: the shares per bin along the axis, where each label's mass sits, gene curves, zones along the axis as ROI files for tests between them, and candidate axes traced through the hexagons of chosen factors. A plain figure with its caption. Shared with cartoagent, which also has curved bands and the distance to structures. |
+| `characterize-programs` | Works out what one or a few labels of a model are, or which label carries a named biology: every label with its size and published marker genes, the labels that carry a gene, the factors that host a factor's signal (hexagons), and whether two labels sit next to each other region by region (soft and hard labels, disk and ring, calls for one label, a plain figure with its caption). Every name is a draft. Shared with cartoagent, which also keeps approved names. Also what lies within given distances of a factor's patches and how far apart the outlines of two factors are, measured by punkst on a whole Sample or a region (`shell_surface.py`). |
+| `gradient-profiles` | Shows how labels (programs, cell clusters) and genes change along an axis drawn through the tissue: the shares per bin along the axis, where each label's mass sits, gene curves, zones along the axis as ROI files for tests between them, and candidate axes traced through the hexagons of chosen factors. A plain figure with its caption. Shared with cartoagent, which also has curved bands and the distance to structures. Also genes by the distance to many small structures of one region (islets, glomeruli, follicles), with distance bands, a trend test and the null of moved structures (`distance_profile.py`). |
 | `annotate-factors` | Names every label of one model at once (factors, cell clusters, external labels): the evidence per label from the published tables, one prompt the agent answers (cartloader's joint scheme), checks of the answer, and a names table whose rows are drafts until the user approves them. Shared with cartoagent, which also has spatial evidence, vetting, an adversarial check and a review page. |
 | `visium-hd` | What is different on a Visium HD / SpaceRanger Dataset: a row of the molecule file is one gene in one 2 µm bin; SpaceRanger's square bins and cells are layers placed on the records by position (for composition, crosstabs, Sankey flows and marker shares); maps at the bin size; the H&E under other layers; two decodes of one fit; coverage. Shared with cartoagent, which also draws jittered molecule maps, crops the H&E and writes square pseudo-cells. |
 | `cartoscope-bookmark` | Keeps a CartoScope view as a Bookmark file: writes one from a settings file with no browser, checks one against the analysis, reads one back into ROI files and settings, and uploads or downloads it in CartoScope with no account. |
 | `cartoscope-burst-draw` | Turns each polygon you draw in CartoScope into a named, numbered ROI, checks the positions with reference ROIs and corrects a drift afterwards. Shared with cartoagent. |
 | `cartoscope-xr-segmentation` | Turns Xenium Ranger cell boundaries into CartoScope ROIs, keeping only cells inside a chosen ROI. |
+| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, what makes two technologies, the minimum of two, the ranking. Each run writes the settings it used and, for every Dataset, whether it was included and why. |
+| `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file and a settings file. Drawn from the data, with no browser. |
 
 The factor-analysis work the skills support (fit sweeps, factor annotation, validation, export to a collaborator):
 
@@ -96,7 +98,7 @@ python3 -m pip install numpy scipy pandas matplotlib
 codex
 ```
 
-Type `/skills` to see the 19 skills, or ask "Which cartoagent-lite skills do you have?". Codex shows them as
+Type `/skills` to see the 21 skills, or ask "Which cartoagent-lite skills do you have?". Codex shows them as
 `cartoagent-lite:<skill>`. Write your results into `local/` of the clone (git ignores it) or start Codex in a project
 folder of your own with way 2 or 4.
 
@@ -148,10 +150,10 @@ copied with its ignored files.
 
 What was checked, and what was not (2026-12-02, Codex CLI 0.173.0 on macOS, without signing in):
 
-- checked: in a copy of this repository Codex lists the 19 skills from `.agents/skills/` and puts `AGENTS.md` into
+- checked: in a copy of this repository Codex lists the 21 skills from `.agents/skills/` and puts `AGENTS.md` into
   its instructions; with links in `$HOME/.agents/skills` it lists them in an empty folder; `codex plugin marketplace
   add <a local copy>` followed by `codex plugin add cartoagent-lite@cartoagent-lite` installs the plugin, and the
-  19 skills are then listed in an empty folder. These checks read what Codex would send to the model
+  21 skills are then listed in an empty folder. These checks read what Codex would send to the model
   (`codex debug prompt-input`); no session was run.
 - not checked: a real session (whether the model picks the right skill and runs the scripts), the install from
   GitHub (`codex plugin marketplace add seqscope/cartoagent-lite`), the plugin browser of the ChatGPT desktop app,
@@ -164,7 +166,7 @@ What was checked, and what was not (2026-12-02, Codex CLI 0.173.0 on macOS, with
 
 | Runs | Skills |
 |---|---|
-| Anywhere: a laptop, a server or a hosted chat box | `find-datasets` (it reads the CartoStore index and the Dataset's `catalog.yaml` over https, with Python alone); `section-identification` (the input is a count raster or a hexagon file; no model fit is needed); `cartoscope-bookmark` to write, check and read Bookmark files (it reads the Dataset's public `catalog.yaml` over https); `marker-dotplot` (it reads a few published tables of the Dataset over https; inside ROIs also the regions' molecules with punkst); `compare-models` (it reads the published model tables over https, no punkst); `define-regions`, `spatial-maps`, `compare-conditions` and `compare-annotations` (punkst reads the molecules of the Sample, of the box or of the regions over https: a Linux x86_64 session downloads the checked punkst release by itself, elsewhere punkst must be installed; section *punkst* below); `characterize-programs` (the labels, the genes and the hosts with Python alone; maps, regions and neighbours read the molecules of regions with punkst); `gradient-profiles` (punkst reads the molecules of the box around the axis; candidate axes read the hexagon file with Python and scipy); `annotate-factors` (it reads two published tables of the model over https, with Python alone); `visium-hd` (the scripts of the skills above, on a Visium HD Dataset) |
+| Anywhere: a laptop, a server or a hosted chat box | `find-datasets` (it reads the CartoStore index and the Dataset's `catalog.yaml` over https, with Python alone); `section-identification` (the input is a count raster or a hexagon file; no model fit is needed); `cartoscope-bookmark` to write, check and read Bookmark files (it reads the Dataset's public `catalog.yaml` over https); `marker-dotplot` (it reads a few published tables of the Dataset over https; inside ROIs also the regions' molecules with punkst); `compare-models` (it reads the published model tables over https, no punkst); `define-regions`, `spatial-maps`, `compare-conditions` and `compare-annotations` (punkst reads the molecules of the Sample, of the box or of the regions over https: a Linux x86_64 session downloads the checked punkst release by itself, elsewhere punkst must be installed; section *punkst* below); `characterize-programs` (the labels, the genes and the hosts with Python alone; maps, regions and neighbours read the molecules of regions with punkst); `gradient-profiles` (punkst reads the molecules of the box around the axis; candidate axes read the hexagon file with Python and scipy); `annotate-factors` (it reads two published tables of the model over https, with Python alone); `catalog-survey` (it reads the CartoStore index and each Dataset's gene count file over https, with Python alone); `cross-platform-benchmark` (punkst reads the molecules of each field, or Python where no punkst can run); `visium-hd` (the scripts of the skills above, on a Visium HD Dataset) |
 | In a browser on the user's machine with CartoScope open, driven with Playwright or Claude in Chrome (not in a hosted session) | `cartoscope-roi-geojson`, `cartoscope-annotate-roi`, `cartoscope-bookmark` (to upload or download a file, no account), `cartoscope-burst-draw`; `cartoscope-xr-segmentation` needs the browser only to read the parent ROI and to upload the result (the extraction reads the cell outlines over https with Python) |
 | On a server, with the data as local files | `tissue-domains`, full route (its quick route, `partition.py`, runs anywhere; compute nodes, never a login node; SLURM templates in `scripts/tissue_domains/`; a `punkst` binary); the fit harness (`scripts/fit_harness/`); `spatial-annotation` (needs the punkst fits of the slide as local files; its short route for a deployed Dataset, `region_names.py` on a quick partition, runs anywhere) |
 
@@ -224,7 +226,7 @@ Each row's full record is in this repository.
 | Path | What |
 |---|---|
 | `skills/` | The skills: thin procedures over `js/` and `cartoagent_lite/`. `section-identification`, `cartoscope-bookmark`, `marker-dotplot`, `define-regions`, `spatial-maps`, `find-datasets`, `compare-models`, `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`, `spatial-annotation` and `visium-hd` keep their commands in `reference/lite.md`; cartoagent copies these skill folders and adds its own commands page |
-| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) |
+| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). |
 | `js/` | CartoScope browser modules injected through Playwright: one fiber walk, one data-grid reader, ROI input and output, UI helpers, multi-step flows, burst draw, and the Bookmark file upload and download scripts |
 | `scripts/` | Runnable drivers: `parity_conditional.py`, `compare_roi_annotation.py` (today's per-ROI counts against pmpoint's, where a pmpoint is given), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), factor-vetting scripts, and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
 | `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, factor annotation stages, SLURM sweeps, collaborator export, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop, public dataset downloads |
@@ -299,6 +301,41 @@ of cells or pixels that express the gene. It writes the figure (PNG, PDF), the t
 chosen and a caption into `results/marker-dotplot/`. cartoagent draws its dot plots with this same code. The skill
 is `marker-dotplot`. With `--rois FILE ...` it draws the same plot from the molecules inside ROIs, read with punkst
 (sizes and colours computed inside the regions).
+
+## Which tissues have two or more technologies, and the same structure in every platform
+
+`cartoagent_lite/catalog_survey.py` reads the CartoStore index and every Dataset's gene count file and lists the
+tissues that have comparable Datasets on two or more technologies:
+
+```bash
+python3 cartoagent_lite/catalog_survey.py --out-dir results/catalog-survey --work work
+```
+
+Every rule is a setting of `data/catalog_survey.yaml` (the words that mean cancer, the protein platforms, the
+organism groups, the tissue names that are merged, what makes two technologies, the minimum of two, the ranking);
+`--settings` gives your own file. It writes `survey.tsv` (every Dataset, included or excluded, with the reason),
+`survey_sets.tsv`, `SURVEY.md` and the settings used. The rules, one sentence each:
+`skills/catalog-survey/reference/rules.md`. The skill is `catalog-survey`.
+
+`cartoagent_lite/platform_panels.py` then compares the platforms of one tissue on one structure:
+
+```bash
+python3 cartoagent_lite/platform_panels.py genes --tissue kidney --genes NPHS2,UMOD,AQP2 --datasets \
+    s3://cartostore/data/batch=2026_01/visiumhd-public-dataset-collection/visium-hd-human-kidney-ffpe-20260102/catalog.yaml \
+    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml
+python3 cartoagent_lite/platform_panels.py overview --genes UMOD,AQP2 --dataset \
+    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml
+python3 cartoagent_lite/platform_panels.py draw --spec results/cross-platform/panels.yaml
+```
+
+`genes` writes which candidate genes each Dataset has and how many molecules, and starts `SELECTION.md` and the
+spec `panels.yaml`. `overview` draws a working picture to find the field. `draw` reads the molecules of each field
+from the gene tiles (punkst, or Python where no punkst can run) and draws one panel per Dataset: the same field
+size in µm of tissue, at most 5 genes with one colour, dot radius and opacity each, a scale bar on every panel; it
+writes the panels, `figure.png`, `figure_preview.png` (2000 px wide), `coverage.tsv`, the caption as
+`figure.caption.md` and `settings.json`. An expansion assay is drawn over the same tissue area
+(`data/expansion.tsv`). Which Datasets, genes and fields to use is the user's and the agent's choice from
+references; the script offers no score for it. The skill is `cross-platform-benchmark`.
 
 ## Compare models
 
@@ -421,6 +458,12 @@ writes the tables, a plain dot figure of all labels with its caption file, a set
 and, with `--focus`, the calls for one label. cartoagent's `coloc`, `coloc calls`, `plot neighbours`, `hosts` and
 `markers` (published table) use this same code. The skill is `characterize-programs`.
 
+`cartoagent_lite/shell_surface.py --dataset ... --model <model> --focal K,K --pair A,B --radii 10,20,50` answers
+"what lies around this factor, and how far apart are these two" with punkst's own measurement (`punkst tile-op
+--shell-surface`, read from the Dataset's molecule file over https, for the whole Sample or a box or ROIs). The
+script counts nothing itself: it gives lengths in µm, turns punkst's pixels back into µm, adds factor names and
+shares, and draws a plain figure per focal factor and per pair, each with a caption file, and a settings file.
+
 ## Gradients along an axis
 
 `cartoagent_lite/axis_profile.py --dataset ... --models <model>[,<cell model>-cell] --axis-file <axis>.geojson`
@@ -432,6 +475,15 @@ caption file and a settings file. The band and zone outlines are drawn with nump
 `cartoagent_lite/axis_trace.py options | pick` traces candidate axes through the hexagons of chosen factors and
 writes the picked one as an axis file. cartoagent's `profile axis`, `profile axis-options`, `profile axis-pick` and
 `plot profile` (its table helpers) use this same code. The skill is `gradient-profiles`.
+
+`cartoagent_lite/distance_profile.py --dataset ... --genes G,G --structure-genes S,S --box ...` asks whether genes
+of a host tissue change with the distance to many small structures of one region (acinar genes by the distance to
+islets). The structures come from genes, from factors or from a file of outlines; the tissue around them is cut
+into square bins; each gene is summed by distance band and tested for a trend, with a null that moves the
+structures. It writes the band table with the counts behind it, the trend table, a map of the structures, a plain
+figure, caption files and a settings file with every threshold (their defaults were tuned on pancreas islets). No
+scipy: the image steps are numpy and the test is in `stat_tests.py`. cartoagent's `profile distance` uses this same
+code. Whole Samples, cells as units and the meta-analysis across Samples stay in cartoagent.
 
 ## Naming all labels of a model
 
@@ -454,6 +506,15 @@ ROI file, a table per hexagon, the classes, the groups under the floor, a plain 
 settings file. The steps are those of `domains.py`; cartoagent's `domains partition` and `domains subfloor` use
 this same code. The classes are not tested for stability: the three-layer map with its checks is the pipeline
 (`tissue_domains.py`, on a server). The skill is `tissue-domains`.
+
+## Views across Samples, and a whole section
+
+`cartoagent_lite/sample_views.py windows --dataset <multi-sample dataset> --model <model> --factors K,K` finds, in
+each Sample, the window where a program is strongest (on the model's hexagon file, no punkst), draws every window
+at one scale with the layers of `overlay.py`, and puts them in one grid with the Sample names, one scale bar and one
+legend, with a table of the windows. `sample_views.py overview` draws the whole section of one Sample at a coarse
+scale from the factor picture or an image the Dataset publishes, with boxes as locators. The skill is
+`spatial-maps`.
 
 ## The Samples of a Multi-sample dataset
 

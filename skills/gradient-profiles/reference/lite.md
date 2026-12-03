@@ -10,6 +10,8 @@ results folder and keep no record of how a result was made.
   with its caption file and a settings file.
 - `axis_trace.py options` and `axis_trace.py pick`: candidate axes through the hexagons of chosen factors, and the
   picked one as an axis file.
+- `distance_profile.py`: genes by the distance to many small structures of one region, with the band table, the
+  trend tests, the null of moved structures, a map of the structures, a plain figure and a settings file.
 
 What the scripts do not do yet is listed under *Not done by the scripts yet*.
 
@@ -152,6 +154,68 @@ python3 "$LITE/cartoagent_lite/region_de.py" --dataset s3://<bucket>/<path>/cata
 
 Read them as that skill says (direction, false discovery rate, the low-count flag). The mask is not in the zone files.
 
+## 5 · Genes by the distance to structures
+
+```bash
+python3 "$LITE/cartoagent_lite/distance_profile.py" --dataset s3://<bucket>/<path>/catalog.yaml \
+    --genes <G1>,<G2>,<G3> --structure-genes <S1>,<S2> --model <model> --host-factors <K>,<K> \
+    --box <xmin>,<ymin>,<xmax>,<ymax> --null 200 --out-dir results/distance --work work --name <name>
+```
+
+It reads the molecules of the region with punkst (or with Python where no punkst can run), finds the structures,
+cuts the tissue around them into square bins, and sums and tests each gene by the distance to the nearest structure.
+It needs no scipy. Look at `<name>.distance.map.png` before any number.
+
+The structures, one of:
+
+- `--structure-genes G,G`: genes whose molecules mark the structures;
+- `--structure-factors K,K` (with `--model`): the molecules whose most probable factor is one of these;
+- `--structure-file FILE`: polygons of a GeoJSON file taken as the structures as they are (ROI files, for example
+  from skill `define-regions`; or the outlines punkst writes with `tile-op --hard-factor-mask`, one feature per
+  factor: `--structure-file-factors K,K` keeps the features of these factors). Holes are not read.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--genes G,G` | | the genes to profile; a gene with no molecule in the region is named and left out |
+| `--model MODEL` | | the factor model of `--structure-factors` and `--host-factors` |
+| `--host-factors K,K` | every molecule | only molecules whose most probable factor is one of these are counted |
+| `--box xmin,ymin,xmax,ymax`, `--rois FILE` | | the region: a box in µm, or the ROIs of a file taken together. One of them is needed; a whole Sample is the installed command's |
+| `--bands 0,D1,D2` | `0,20,40,60,80,100,150,200,300,500` | the distance bands in µm, starting at 0; the last is open |
+| `--bin UM` | 20 | side of the square bins |
+| `--null N`, `--seed` | 0, 0 | move the structures N times and repeat the tests; the seed of the moves |
+| `--structure-sigma UM` | 8 | smoothing of the structure signal |
+| `--structure-min-fraction F` | 0.2 | least share of the signal among the local molecules |
+| `--structure-min-density PER_UM2` | 0.02 | least smoothed signal per µm² |
+| `--structure-min-area UM2`, `--structure-min-count N` | 500, 20 | the smallest structure and the signal molecules it needs; smaller pieces are set aside |
+| `--min-unit-count N` | 30 | host molecules a bin needs |
+| `--host-min-fraction F` | 0.75 | least host share of a bin's molecules (with `--host-factors`) |
+| `--min-units N` | 50 | fewer kept bins than this stop the run |
+| `--value` | `per10k` | what the figure shows: `per10k` (per 10,000 host molecules) or `per_unit` (molecules per bin) |
+| `--no-plot`, `--font-size`, `--dpi` | | no figure; font size in pt (6.5); PNG resolution (300) |
+| `--allow-partial-labels` | | go on when most molecules came back without a label (say so) |
+| `--out-dir DIR`, `--work DIR`, `--name NAME`, `--punkst PATH` | `results/distance`, `work`, `distance` | folders, first part of the file names, the punkst program |
+
+The seven values from `--structure-sigma` to `--host-min-fraction` were tuned on pancreas islets. They are defaults,
+not truths: the settings file writes each value used with its option, and the map shows whether they fit.
+
+| File | What |
+|---|---|
+| `<name>.distance.map.png`, `.map.caption.md` | the structures (orange), smaller pieces (dark red), tissue (grey), the kept bins (dots) and the lines at 50, 100 and 200 µm; y up |
+| `<name>.distance.bands.tsv` | per gene and band: `gene band d_start d_end count exposure units per10k per_unit`. `exposure` = the host molecules of the band's bins; `units` = its bins |
+| `<name>.distance.stats.tsv` | per gene: `total phi frac_beta frac_se frac_z frac_p dens_beta dens_se dens_z dens_p n_units`, and with `--null` `frac_null_sd frac_p_perm dens_null_sd dens_p_perm n_perm`. `frac`: the share (exposure = host molecules); `dens`: the count per bin. `beta` = log change per doubling of the distance + 20 µm |
+| `<name>.distance.structures.tsv` | per structure: `structure x_um y_um area_um2 diameter_um signal_count` and the count of each structure gene or factor |
+| `<name>.distance.units.tsv` | per bin: centre, molecules, host molecules, the distances, `keep` |
+| `<name>.distance.png`, `.pdf`, `.caption.md` | the plain figure, one panel per gene (no caption text in it), and its caption |
+| `<name>.distance.settings.txt` | every value used |
+
+For the same region, structures, host and values the installed command writes the same rows and numbers in its band
+table and the same `frac` and `dens` columns in its stats table.
+
+This script does not say which factors lie near which, or how far apart two factors are: that is
+`shell_surface.py` (skill `characterize-programs`), which has punkst measure it. punkst's shell and surface tables
+hold sums per pair of factors and no distance per molecule, so they cannot place a gene's molecules; that is why
+the distance to the structures is computed here.
+
 ## Not done by the scripts yet
 
 - The heatmap of one label by position and distance (the table `<name>.profile2d.tsv` is written), label groups and
@@ -159,8 +223,9 @@ Read them as that skill says (direction, false discovery rate, the low-count fla
 - Zone files cut to the ROIs given, and candidate axes for several tissue sections in one run (give one section's
   ROI instead).
 - A curved band around a centre (relative depth, position along the arc).
-- Genes and the distance to many small structures, their trend tests and shuffled null, and the meta-analysis across
-  Samples and donors.
+- The distance to many small structures on a whole Sample, with segmented cells as units, covariate structures, the
+  adjusted and subset trends, shape fits and the contrast per structure; and the meta-analysis across Samples and
+  donors. They read gigabytes or several Samples and stay with the installed command.
 - Keeping the axis and the choices in a Runbook with a Record of each run.
 
 These need the installed command. Do not compute them with code of your own.

@@ -2,7 +2,8 @@
 # Provenance: authored for cartoagent-lite 2026-12-02 (one SKILL.md shared with cartoagent, ADR 0022 of cartoagent).
 #   Transform: author. Offline (the --help check needs numpy, pandas and matplotlib).
 """The characterize-programs skill: SKILL.md names no command of either tool, says which commands page to follow,
-where it runs, what the scripts do (every label with its genes, the factors that carry a gene, hosts, neighbours)
+where it runs, what the scripts do (every label with its genes, the factors that carry a gene, hosts, neighbours,
+what lies around a factor)
 and do not do yet (whole Samples, vetting, the Names table), and that every name is a draft; reference/lite.md
 names only options the scripts have and explains every option of programs.py, hosts.py and coloc.py; the skill stays
 generic; cartoagent's own pages are not in lite.
@@ -23,7 +24,7 @@ LITE = os.path.join(REPO_ROOT, "cartoagent_lite")
 FOLLOW = "If `reference/cartoagent.md` is in this folder, follow it. Otherwise follow `reference/lite.md`."
 FILES = ("SKILL.md", os.path.join("reference", "lite.md"))
 OPT = re.compile(r"(?<![\w-])(--[a-z][\w-]*)(?![\w-])")
-OWN = ("programs", "hosts", "coloc")
+OWN = ("programs", "hosts", "coloc", "shell_surface")
 OTHERS = ("datasets", "dotplot", "maps", "composition", "crosstab")
 
 from test_skill_marker_dotplot import GENERIC  # noqa: E402
@@ -70,6 +71,13 @@ def check_skill_md():
     for kind in ("whole Sample", "most similar labels", "grid figure", "vetting row"):
         assert any(kind in ln for ln in later), f"{kind} is not done by the scripts: the table must say so"
     assert len(never) == 1 and "Names table" in never[0]
+    shell = [ln for ln in table if "measured by punkst" in ln]
+    assert len(shell) == 1 and re.search(r"\|\s*yes\s*\|\s*yes, with the same script\s*\|$", shell[0]), shell
+    part = text.split("### What lies around a factor, and how far apart two factors are", 1)[1].split("\n## ", 1)[0]
+    for words in ("punkst measures\nthis itself", "with no null", "read the ratio, not the share alone",
+                  "not of the whole outline", "caption file", "run the neighbours test in regions as well",
+                  "Do not measure which factors lie near which with code of your own"):
+        assert words in part, words
     for words in ("call every name a DRAFT until the user approves it", "never by name", "could a different lineage run this",
                   "co-location, never \"the same cells\"", "the same pixel is never counted", "Keep every label\n  apart",
                   "do not call a pair the hard run contradicts", "does not use partner B", "caption file",
@@ -112,6 +120,9 @@ def check_options():
     for words in ("whole Sample", "most similar labels", "grid figure", "vetting row", "Names table",
                   "code of your own"):
         assert words in tail[1], words
+    for words in ("punkst tile-op --shell-surface", "counts nothing itself", "share_in_shell", "(no molecule)",
+                  "there is no Python stand-in"):
+        assert words in lite, words
     for words in ("Keep `all`", "no caption text in it", "installed command writes the same rows and numbers",
                   "share_of_gene", "enrichment_vs_other", "replication.tsv"):
         assert words in lite, words

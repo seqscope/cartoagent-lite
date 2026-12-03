@@ -23,7 +23,8 @@ SKILLS = os.path.join(REPO, "skills")
 LINKS = os.path.join(REPO, ".agents", "skills")
 MAX_INSTRUCTIONS_BYTES = 8_000       # Codex reads up to 32 KiB of AGENTS.md files in all; this one stays far below
 MAX_DESCRIPTION_CHARS = 1024         # one skill
-MAX_DESCRIPTIONS_TOTAL = 8_000       # all skills: the budget Codex gives its list when it does not know the model
+MAX_DESCRIPTIONS_TOTAL = 16_000      # all skills: about what Codex (2% of the context window) gives its list on a
+                                     # 200,000-token window; 8,000 characters only when it does not know the window
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 INSTRUCTION_NAMES = {"agents.md", "claude.md", "gemini.md"}
 SKIP_DIRS = {".git", ".venv", "local", "work", "node_modules", "__pycache__"}

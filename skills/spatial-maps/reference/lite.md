@@ -7,7 +7,9 @@ them (below). It writes plain files into one results folder and keeps no record 
 
 `maps.py` draws two kinds of map: the factor map of one model, and a map of up to 4 genes, each for an ROI or a
 box. `overlay.py` stacks several layers in one picture: images (DAPI, H&E), factors, genes, cell boundaries and ROI
-outlines (section 4). What is not drawn yet is listed under *Not drawn yet*.
+outlines (section 4). `sample_views.py` draws one program in every Sample of a Multi-sample dataset as one grid,
+and the whole section of one Sample at a coarse scale (section 5). What is not drawn yet is listed under *Not drawn
+yet*.
 
 ## Where the script is
 
@@ -162,6 +164,59 @@ Files written in `--out-dir`:
 
 After drawing, open the figure, read the caption file, change one setting, and draw again.
 
+## 5 · Views across Samples, and a whole section
+
+One program in every Sample of a Multi-sample dataset, one window each, in one grid:
+
+```bash
+python3 "$LITE/cartoagent_lite/sample_views.py" windows --dataset s3://<bucket>/<path>/multi-catalog.yaml \
+    --model <model> --factors <K>,<K> --samples <key>,<key>,<key> --size 500 \
+    --out-dir results/views --work work --name <name>
+```
+
+- `--dataset` is the Multi-sample dataset (its `multi-catalog.yaml`, or its CartoStore id); `--model` a model fitted
+  on all Samples; `--samples` the Samples in the order of the panels (default: all of them).
+- The program: `--factors K,K`, or `--genes G,G` (the factors that carry those genes in the model's published table
+  are taken, and printed).
+- The window: `--size UM` (or `UM,UM` for width and height; default 500). In each Sample it is found on the model's
+  hexagon file, with no punkst: windows slide on a grid of `--step` µm (default 25), each gets the mean, over its
+  hexagons, of the summed probability of the program's factors, and the best is taken. `--min-tissue F` (default
+  0.8) leaves out windows with fewer hexagons than that share of the fullest window, so no window is picked at the
+  tissue edge.
+- `--boxes TABLE` gives the windows instead: a tab-separated table with the columns `sample xmin ymin xmax ymax`
+  (µm), all boxes of one size. The windows table of an earlier run is such a table: edit a row and run again.
+- `--layer` (once per layer, bottom first) sets what a panel shows, exactly as in section 4. Default: the program's
+  factors in their colours and all others in one muted colour (`factors:<model>,only=<K>+<K>`), drawn by punkst
+  from the molecules of each window. `--layer dapi --layer factors:<model>,only=<K>` puts DAPI under it;
+  `--layer hexagons:<model>,only=<K>` needs no punkst. `--auto off` as in section 4.
+- `--scale` (µm per pixel; default chosen for the window size, the same for every panel), `--ncol` (panels per row,
+  default 3), `--scalebar UM` or `--no-scalebar`.
+
+It writes `<name>.windows.png` (the grid: the Sample name above each panel, one scale bar on the last panel, one
+legend; no caption text), `<name>.windows.caption.md`, `<name>.windows.tsv` (`sample xmin ymin xmax ymax cx cy score
+sample_mean hexagons source`; `score` = the mean probability of the program in the window, `sample_mean` = the same
+over the whole Sample), one picture per Sample in `<name>.windows.panels/`, and `<name>.windows.settings.txt`.
+
+The whole section of one Sample:
+
+```bash
+python3 "$LITE/cartoagent_lite/sample_views.py" overview --dataset s3://<bucket>/<path>/multi-catalog.yaml \
+    --sample <key> --model <model> --boxes results/views/<name>.windows.tsv \
+    --box "<label>=<xmin>,<ymin>,<xmax>,<ymax>" --out-dir results/views --work work --name <name>
+```
+
+- `--dataset` with `--sample KEY` is one Sample of a Multi-sample dataset; without `--sample` it is the Catalog
+  address of a Dataset with one Sample.
+- `--model MODEL` shows the ready-made factor picture the Catalog publishes for the model (its hexagons when there
+  is none). `--layer` gives the layers instead: an image name, `hexagons:<model>`, `factors:<model>,source=ready`,
+  `cells`. A layer drawn from the molecules is refused here: a whole section is not read molecule by molecule.
+- `--box NAME=xmin,ymin,xmax,ymax` (repeatable) draws a named box; `--boxes TABLE` draws this Sample's row of a
+  windows table.
+- `--max-side PX` (default 1600) sets the longer side of the picture when `--scale` is not given.
+
+It writes `<name>.overview.png` (with a scale bar and the legend), `<name>.overview.caption.md` and
+`<name>.overview.settings.txt`. `--catalog-dir`, `--out-dir`, `--work` and `--punkst` are as for the other scripts.
+
 ## Options
 
 These are the options of `maps.py`. `overlay.py` takes `--dataset`, `--roi`, `--box`, `--pad`, `--scale`,
@@ -239,13 +294,14 @@ Exit 2 and one sentence after `error: `:
 
 These need the installed `cartoagent` command today. They are planned for this script in this order:
 
-1. a whole Sample, the most frequent label of each pixel, and a map cut out by a polygon;
+1. a whole Sample drawn from its molecules, the most frequent label of each pixel, and a map cut out by a polygon;
 2. a map turned to match CartoScope (y up) or by an angle;
 3. single molecules as points;
 4. several maps as one panel;
 5. hexagons, and cells filled by cluster.
 
-Images of the tissue (DAPI, H&E) and cell boundaries are drawn as layers of one picture (section 4).
+Images of the tissue (DAPI, H&E) and cell boundaries are drawn as layers of one picture (section 4). The whole
+section of a Sample at a coarse scale, from the pictures and hexagons the Dataset publishes, is section 5.
 
 The live map with pan and zoom is for JupyterLab and stays with the installed command. One Sample per Catalog.
 For an expansion assay the scale bar is in the Catalog's units, not corrected for the expansion.

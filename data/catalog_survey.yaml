@@ -1,0 +1,290 @@
+# The rules of the catalog survey (cartoagent_lite/catalog_survey.py; skill catalog-survey).
+#
+# The survey answers: which tissues have comparable Datasets on two or more technologies?
+# Every rule the script applies is in this file. Nothing else decides. To change a rule, copy this file,
+# edit the copy and give it with --settings (a top-level key in your file replaces the same key here).
+# Each run writes the settings it used next to its tables (survey_settings.yaml).
+#
+# How words are matched, everywhere in this file (case is ignored):
+#   words        the text holds the word, also as part of a longer word ("tumor" fits "tumors");
+#   whole_words  the text holds the word standing alone ("rat" does not fit "Rattus" or "strategy");
+#   patterns     regular expressions, for forms such as "E14.5" or "GW20";
+#   id_parts     the Dataset id, cut at "-" and "_", has this as one of its parts.
+
+# ---------------------------------------------------------------- what is read
+
+# The file of each Dataset folder that lists its genes with their molecule counts.
+gene_counts_file: genes_bin_counts.json
+
+# ---------------------------------------------------------------- what is excluded
+# The rules are tried in this order; the first one that fits decides, and its sentence is the reason.
+
+exclude:
+  # 1. Cancer and tumour samples: by the disease field, or by the Dataset name.
+  cancer:
+    words: [cancer, tumor, tumour, carcinoma, glioblastoma, glioma, melanoma, leukemia, leukaemia, lymphoma, sarcoma, hnscc, nsclc, metasta, xenograft, neoplas, adenoma]
+    whole_words: [crc]
+    # Phrases that name a gene panel or a Collection, not the sample. They are taken out of the name first,
+    # so a normal heart measured with a cancer panel stays in.
+    not_the_sample: [multi-tissue cancer panel, cancer panel, pan-cancer multi-sample analysis, colorectal cancer collection, tumor benchmark dataset, immuno-oncology, cancer imaging archive]
+    # 2. The last part of the Dataset id says cancer while disease and name do not: the labels contradict
+    #    each other, so the Dataset is left out.
+    id_last_part_words: [crc, cancer, tumor, tumour, hcc, luad, lusc, coad]
+  # 3. Protein-only platforms and samples.
+  protein:
+    platforms: [CODEX]
+    name_words: [proteom]
+    # A gene name that starts with this is a protein channel. Protein channels are not counted as genes.
+    # A Dataset with RNA genes and protein channels is kept for its RNA part; one with no RNA gene is left out.
+    channel_prefix: "p-"
+
+# ---------------------------------------------------------------- which organisms are compared
+# A Dataset whose organism fits no group, or that mixes organisms (the organism field holds "+"), is left out.
+# Two groups are never compared with each other.
+
+organism_groups:
+  - group: human_primate
+    words: [homo sapiens, macaca, rhesus, cynomolgus, primate, marmoset]
+  - group: mouse_rodent
+    words: [mus musculus, rattus, rodent, hamster, peromyscus]
+    whole_words: [rat]
+mixed_organism_mark: "+"
+
+# ---------------------------------------------------------------- which tissue names are merged
+# The tissue field as given (lower case) -> the name used for grouping. A name not listed here is kept.
+
+tissue_merge:
+  hippocampus: brain
+  forebrain: brain
+  olfactory bulb: brain
+  cortex: brain
+  cerebellum: brain
+  embryo: whole embryo
+  whole pup: whole body (neonate)
+
+# ---------------------------------------------------------------- stage
+# Read from the Dataset name and id; the first stage that fits is taken, otherwise the last one (no rule).
+# Datasets of different stages are never grouped: a fetal cortex has other structures than an adult one.
+
+stages:
+  - stage: fetal
+    words: [fetal, foetal]
+    patterns: ['\bgw\d+']
+  - stage: embryonic
+    words: [embryo]
+    patterns: ['\be\d{1,2}(\.\d)?\b']
+  - stage: neonate
+    words: [neonat, postnatal day 1, 1 day]
+    whole_words: [pup]
+  - stage: adult
+
+# ---------------------------------------------------------------- what makes two Datasets different technologies
+# technology = platform + chemistry + preparation.
+
+technology:
+  # Chemistry splits one platform into two. Per platform the first rule that fits gives the label; a rule with
+  # no condition fits always. min_genes compares the number of genes the index states for the Dataset.
+  chemistry:
+    - platform: VisiumHD
+      label: "3'"
+      id_words: [3prime]
+      name_words: [3-prime, 3 prime]
+    - platform: VisiumHD
+      label: probe
+    - platform: CosMx-SMI
+      label: WTx
+      min_genes: 15000
+    - platform: CosMx-SMI
+      label: 1k
+    - platform: Seq-Scope-X
+      label: proteome
+      name_words: [proteom]
+    - platform: Seq-Scope-X
+      label: WTA
+  # Preparation, read from the Dataset name and id; the first rule that fits gives the label.
+  preparation:
+    - label: FFPE
+      name_words: [ffpe]
+      id_parts: [ffpe]
+    - label: fixed frozen
+      name_words: [fixed frozen]
+    - label: FF
+      name_words: [fresh frozen]
+      name_whole_words: [ff]
+      id_parts: [ff]
+  # Two preparations of one platform (FF against FFPE) count as two technologies. A Dataset whose preparation
+  # is not stated adds no technology next to Datasets of the same platform whose preparation is stated.
+  unstated_preparation_counts: false
+
+# ---------------------------------------------------------------- which sets qualify
+# A set is one merged tissue x stage x organism group. It qualifies with at least this many technologies
+# among its included Datasets.
+
+minimum_technologies: 2
+
+# ---------------------------------------------------------------- how the qualifying sets are ranked
+# The criteria are compared in this order; a later one only breaks ties of the earlier ones.
+
+ranking:
+  order: [technologies, same_region, whole_transcriptome_reference, clear_structures, technologies_with_normal_sample]
+  # A whole-transcriptome reference is an included Dataset with at least this many RNA genes.
+  whole_transcriptome_min_genes: 10000
+  # Points for the same_region judgement below; a set with no judgement gets 0.
+  same_region_points: {same: 2, partly: 1}
+  # The disease values that count as a normal sample (lower case, exact).
+  normal_disease: [normal]
+
+# Known clear structures per merged tissue: what a comparison can show, and how clear it is
+# (2 clear, 1 only at organ level or rare, 0 weak). A tissue not listed gets 0.
+known_structures:
+  brain:
+    clear: 2
+    structures: "layers and nuclei (dentate gyrus, cortex layers, white matter)"
+  kidney:
+    clear: 2
+    structures: "glomeruli, cortex / medulla, tubule segments"
+  colon:
+    clear: 2
+    structures: "crypts, epithelium vs lamina propria vs muscularis"
+  small intestine:
+    clear: 2
+    structures: "villi / crypts (crypt-villus axis)"
+  liver:
+    clear: 2
+    structures: "lobule zonation (pericentral vs periportal), portal tracts"
+  pancreas:
+    clear: 2
+    structures: "islets of Langerhans, acini, ducts"
+  lymph node:
+    clear: 2
+    structures: "B-cell follicles / germinal centres, T-cell paracortex, sinuses"
+  tonsil:
+    clear: 2
+    structures: "germinal centres, mantle zones, crypt epithelium"
+  testis:
+    clear: 2
+    structures: "seminiferous tubules (stage-dependent spermatogenic layers)"
+  skin:
+    clear: 2
+    structures: "epidermal layers (basal, spinous, granular), hair follicles, glands"
+  ovary:
+    clear: 2
+    structures: "follicles (granulosa, theca), corpus luteum"
+  spleen:
+    clear: 2
+    structures: "white pulp / red pulp"
+  whole body (neonate):
+    clear: 2
+    structures: "organs (brain, liver, kidney, gut, bone)"
+  lung:
+    clear: 1
+    structures: "airways (club / ciliated cells), alveoli (AT1 / AT2), vessels"
+  whole embryo:
+    clear: 1
+    structures: "organs at one stage (brain, liver, heart, cartilage)"
+  limb:
+    clear: 1
+    structures: "cartilage condensations, muscle, skin"
+  heart:
+    clear: 0
+    structures: "myocardium, vessels, epicardium (weak structure)"
+
+# Same anatomical region: a judgement made by a person who looked at the sections of a set, one line per set
+# (same, partly, or no line when nobody looked). These lines were made on the CartoStore catalog of 2026-10;
+# check them again when a set gains Datasets.
+same_region:
+  - tissue: brain
+    stage: adult
+    group: mouse_rodent
+    value: same
+    note: "the hippocampus is in most coronal and half-brain sections"
+  - tissue: kidney
+    stage: adult
+    group: mouse_rodent
+    value: same
+    note: "cortex with glomeruli"
+  - tissue: kidney
+    stage: adult
+    group: human_primate
+    value: same
+    note: "cortex with glomeruli"
+  - tissue: pancreas
+    stage: adult
+    group: human_primate
+    value: same
+    note: "parenchyma everywhere; islets in every section"
+  - tissue: lymph node
+    stage: adult
+    group: human_primate
+    value: same
+    note: "whole or partial nodes; follicles in every section"
+  - tissue: tonsil
+    stage: adult
+    group: human_primate
+    value: same
+    note: "germinal centres and crypt epithelium"
+  - tissue: colon
+    stage: adult
+    group: human_primate
+    value: same
+    note: "mucosa with crypts in every section"
+  - tissue: whole embryo
+    stage: embryonic
+    group: mouse_rodent
+    value: partly
+    note: "embryonic days differ between platforms; organ-level structures only"
+  - tissue: liver
+    stage: adult
+    group: mouse_rodent
+    value: same
+    note: "lobule zonation; mouse and rat"
+  - tissue: testis
+    stage: adult
+    group: mouse_rodent
+    value: same
+    note: "seminiferous tubules in every section"
+  - tissue: colon
+    stage: adult
+    group: mouse_rodent
+    value: partly
+    note: "one platform has only injured colon"
+  - tissue: lung
+    stage: adult
+    group: human_primate
+    value: partly
+    note: "mostly tissue-microarray cores; airways are rare in cores"
+  - tissue: heart
+    stage: adult
+    group: human_primate
+    value: partly
+    note: "myocardium without a sharp layered structure"
+  - tissue: limb
+    stage: embryonic
+    group: mouse_rodent
+    value: partly
+    note: "embryonic limbs; stages may differ"
+  - tissue: liver
+    stage: adult
+    group: human_primate
+    value: same
+    note: "lobule zonation; human and rhesus"
+  - tissue: ovary
+    stage: adult
+    group: mouse_rodent
+    value: partly
+    note: "one section labelled ovary holds oviduct, not ovary"
+  - tissue: skin
+    stage: adult
+    group: human_primate
+    value: partly
+    note: "one platform has only small diseased samples"
+  - tissue: small intestine
+    stage: adult
+    group: mouse_rodent
+    value: same
+    note: "villi and crypts"
+  - tissue: whole body (neonate)
+    stage: neonate
+    group: mouse_rodent
+    value: same
+    note: "sagittal sections of a day-1 pup"

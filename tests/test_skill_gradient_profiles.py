@@ -64,8 +64,9 @@ def check_skill_md():
     yes = [ln for ln in table if re.search(r"\|\s*yes\s*\|\s*yes\s*\|$", ln)]
     later = [ln for ln in table if re.search(r"\|\s*not yet\s*\|\s*yes\s*\|$", ln)]
     never = [ln for ln in table if re.search(r"\|\s*no\s*\|\s*yes\s*\|$", ln)]
-    assert len(yes) == 7 and "drawn by hand" in yes[0] and "candidate axes" in yes[6], yes
-    for kind in ("heatmap", "cut to the ROIs", "curved band", "distance to many small structures"):
+    assert len(yes) == 8 and "drawn by hand" in yes[0] and "candidate axes" in yes[6], yes
+    assert "distance to many small structures" in yes[7] and "null of moved structures" in yes[7]
+    for kind in ("heatmap", "cut to the ROIs", "curved band", "distance to structures on a whole Sample"):
         assert any(kind in ln for ln in later), f"{kind} is not done by the scripts: the table must say so"
     assert len(never) == 1 and "Runbook" in never[0]
     for words in ("A profile only sums", "It does not test", "look at it", "d > 0 is on the left of the direction of "
@@ -73,6 +74,11 @@ def check_skill_md():
                   "DRAFT until the user approves", "Do not compute a missing part with code of your own",
                   "caption goes in the markdown file beside the image"):
         assert words in text, words
+    part = text.split("## 6 · Genes by the distance to structures", 1)[1].split("\n## ", 1)[0]
+    for words in ("Look at the map of the structures first", "tuned on pancreas islets", "do not compute it twice",
+                  "Bins next to each other are not independent", "One region of one Sample is one observation",
+                  "With the installed command only", "the donor is the unit"):
+        assert words in part, words
 
 
 def check_generic():
@@ -87,6 +93,7 @@ def check_generic():
 def check_options():
     have = {"axis_profile": options("axis_profile.py"),
             "axis_trace": options("axis_trace.py", "options") | options("axis_trace.py", "pick"),
+            "distance_profile": options("distance_profile.py"),
             "composition": options("composition.py"), "region_de": options("region_de.py"),
             "maps": options("maps.py", "factors")}
     lite = read("reference", "lite.md")
@@ -99,17 +106,20 @@ def check_options():
                 seen.add(m.group(1))
                 bad = sorted(set(OPT.findall(cmd)) - have[m.group(1)])
                 assert not bad, f"no option {bad}: {cmd.strip()}"
-    assert {"axis_profile", "axis_trace"} <= seen, "the page shows a command for each of the skill's own scripts"
+    assert {"axis_profile", "axis_trace", "distance_profile"} <= seen, "the page shows a command for each of the skill's own scripts"
     bad = sorted(set(OPT.findall(lite)) - set().union(*have.values()))
     assert not bad, f"reference/lite.md names options that no script has: {bad}"
-    for n in ("axis_profile", "axis_trace"):
+    for n in ("axis_profile", "axis_trace", "distance_profile"):
         missing = sorted(have[n] - set(OPT.findall(lite)) - {"--help"})
         assert not missing, f"reference/lite.md does not explain {missing} of {n}.py"
     tail = lite.split("## Not done by the scripts yet", 1)
     assert len(tail) == 2
-    for words in ("heatmap", "cut to the ROIs", "curved band", "distance to many small structures", "Runbook",
-                  "code of your own"):
+    for words in ("heatmap", "cut to the ROIs", "curved band", "distance to many small structures on a whole "
+                  "Sample", "Runbook", "code of your own"):
         assert words in tail[1], words
+    for words in ("tuned on pancreas islets", "It needs no scipy", "tile-op --hard-factor-mask", "frac_null_sd",
+                  "no distance per molecule", "Look at `<name>.distance.map.png` before any number"):
+        assert words in lite, words
     for words in ("no caption text in it", "installed command writes the same rows and numbers", "settings.txt",
                   "--depth-range=-50,100", "have no default"):
         assert words in lite, words

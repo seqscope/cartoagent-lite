@@ -56,14 +56,17 @@ def write_molecules(path, seed=7):
 
 
 STAND_IN = r'''#!{python}
-"""A stand-in for punkst in tests: export-pmtiles, draw-pixel-factors, draw-pixel-features, de-chisq."""
+"""A stand-in for punkst in tests: export-pmtiles, draw-pixel-factors, draw-pixel-features, de-chisq, the
+conditional tests and tile-op --shell-surface."""
 import json, os, sys
 sys.path.insert(0, {repo!r})
 args = sys.argv[1:]
 if "--help" in args:      # the sub-command check of punkst_run.require; not written to the log
     known = ("export-pmtiles", "draw-pixel-factors", "draw-pixel-features", "de-chisq",
-             "conditional-de-region-pixel", "multi-conditional-de-pixel")
+             "conditional-de-region-pixel", "multi-conditional-de-pixel", "tile-op")
     lacks = os.environ.get("FAKE_PUNKST_LACKS", "").split(",")
+    if args[0] == "tile-op" and not os.environ.get("FAKE_PUNKST_NO_SHELL"):
+        print("  --shell-surface : x\n  --pmtiles : x\n  --pmtiles-roi : x\n  --raster-pixel-res : x")
     sys.exit(0 if args[0] in known and args[0] not in lacks else 1)
 if any(a.endswith("punkst-label-probe.pmtiles") for a in args):
     # the version check of punkst_run.require (keeps_labels); not written to the log. FAKE_PUNKST_OLD=1: the
@@ -217,6 +220,33 @@ elif cmd == "multi-conditional-de-pixel":
             for i, g in enumerate(genes):
                 fh.write(f"0\t{r[2]}\t{g}\t{0.0 if (i == 0 and r[3] == '-1') else 30 + i}\n")
                 fh.write(f"1\t{r[2]}\t{g}\t{10 + i}\n")
+elif cmd == "tile-op" and "--shell-surface" in args:
+    # made-up shell and surface tables: label K is a pixel with no molecule; factor 1 lies around factor 0
+    K, out = int(opt("--K")), opt("--out")
+    radii = []
+    for a in args[args.index("--shell-radii") + 1:]:
+        if a.startswith("--"):
+            break
+        radii.append(int(a))
+    dmax = int(opt("--surface-dmax"))
+    with open(out + ".shell.tsv", "w") as fh:
+        fh.write("#K_focal\tK2\tr\tn_within\tn_K2_total\n")
+        for f in range(K):
+            for k2 in range(K + 1):
+                if k2 == f:
+                    continue
+                total = 5000 if k2 == K else 100 * (k2 + 1)
+                for r in radii:
+                    near = 3 if (f, k2) in ((0, 1), (1, 0)) else 1
+                    fh.write(f"{f}\t{k2}\t{r}\t{min(total, near * 10 * r)}\t{total}\n")
+    with open(out + ".surface.tsv", "w") as fh:
+        fh.write("#from_K1\tto_K2\td\tcount\n")
+        for a in range(K):
+            for b in range(K):
+                if a != b:
+                    for d in range(dmax + 1):
+                        fh.write(f"{a}\t{b}\t{d}\t{max(0, 40 - 10 * d) if (a + b) == 1 else 5}\n")
+    open(out + ".raster_mass.tsv", "w").close()
 else:
     print("Unknown command: " + cmd, file=sys.stderr)
     sys.exit(1)

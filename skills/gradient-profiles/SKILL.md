@@ -25,7 +25,9 @@ distance, the ends of the band, bends, zones) is in [reference/axis-geometry.md]
 
 **Where it runs.** Anywhere that can read the Dataset over https. The profile reads the molecules of the box around
 the axis's band with punkst: a band a millimetre long takes seconds to a minute. Tracing candidate axes through the
-hexagons of chosen factors reads the hexagon file the Dataset publishes, with Python alone.
+hexagons of chosen factors reads the hexagon file the Dataset publishes, with Python alone. The distance to
+structures reads the molecules of one region (a box or ROIs of a few millimetres) with punkst; a whole Sample of
+gigabytes, and several Samples pooled, need the installed command on a server.
 
 A profile only sums: shares, densities and where a label's mass sits along the axis. It does not test. A difference
 between two parts of the axis is tested on the zones, with the tests of skill `compare-conditions`.
@@ -44,7 +46,8 @@ between two parts of the axis is tested on the zones, with the tests of skill `c
 | the heatmap of one label by position and distance; label groups and colour tables in the profile figure | not yet | yes |
 | zones cut to the ROIs given; candidate axes for several tissue sections in one run | not yet | yes |
 | a curved band (cornea, epidermis, cortex): relative depth and position along the arc from a centre | not yet | yes |
-| genes and the distance to many small structures (islets, glomeruli, follicles), with trend tests and a shuffled null; their meta-analysis across Samples and donors | not yet | yes |
+| genes by the distance to many small structures (islets, glomeruli, follicles) in one region: structures from genes, from factors or given as outlines; host factors; distance bands; the trend of the share and of the density; the null of moved structures | yes | yes |
+| the distance to structures on a whole Sample, with segmented cells as units, with covariate structures, the adjusted and subset trends, shape fits and the contrast per structure; the meta-analysis across Samples and donors | not yet | yes |
 | keeping the axis, the choices and a Record of each run in a Runbook | no | yes |
 
 When the user asks for a "not yet" row and only the scripts are there, say so in one sentence and offer what the
@@ -58,7 +61,8 @@ scripts do. Do not compute a missing part with code of your own.
 | Is a label layered (basal against surface), and does that change along the structure? | the table by position and distance from the axis |
 | Which genes rise or fall along the axis? | gene curves |
 | Layers of a curved band seen from a centre | a curved band (installed command) |
-| Does a gene in the surrounding tissue change with the distance to many small structures? | the distance to structures (installed command) |
+| Does a gene in the surrounding tissue change with the distance to many small structures? | the distance to structures (section 6) |
+| Which factors lie around a factor, and how far apart are two factors? | not a profile: skill `characterize-programs` (punkst measures it) |
 | Is part A different from part B, and in which genes? | zones along the axis, then the tests of skill `compare-conditions` (section 5) |
 | Two separate regions with no path between them | not a profile: skill `compare-conditions` |
 
@@ -128,13 +132,39 @@ per zone, and a table of the zones (position range, area, molecules). Then use s
   say whether the zone result matches the masked profile.
 - Zone tests compare two pieces of one tissue section; they say nothing about other Samples.
 
-## 6 · Distance to structures, curved bands, many Samples (installed command)
+## 6 · Genes by the distance to structures
 
-- **Distance to structures** asks whether a gene in a host tissue changes with the distance to many small
-  structures of one Sample at once (islets in acinar tissue, glomeruli in cortex, follicles in lymph node). Its
-  structure thresholds have no default: ask the user, and look at the map of the structures first, since wrong
-  structures make every test wrong. The trend is per doubling of the distance; a shuffled-structure null shows when
-  neighbouring units are not independent.
+Asks whether a gene of a host tissue changes with the distance to many small structures of one region at once
+(islets in acinar tissue, glomeruli in cortex, follicles in lymph node). It is about the expression of genes.
+Which factors lie near which, and how far apart two factors are, is another question with its own command, run by
+punkst (skill `characterize-programs`); do not answer it from here, and do not compute it twice.
+
+1. **Structures.** Three ways to define them: by genes whose molecules mark them (hormone genes for islets), by
+   factors (the molecules whose most probable factor is one of them), or as outlines given in a file (ROI files,
+   or the factor outlines punkst writes). From genes or factors, a structure is a place where the signal is dense
+   and makes up a large share of the local molecules, and that is large enough; smaller pieces are set aside.
+2. **Look at the map of the structures first.** Wrong structures make every number wrong. The thresholds have
+   defaults that were tuned on pancreas islets: for another tissue, look at the map and change them. The settings
+   file states every value used.
+3. **Host.** Optionally only the molecules of chosen host factors are counted (the acinar factors around islets),
+   and a bin needs a share of its molecules there. Without host factors every molecule counts.
+4. **Bins and bands.** The tissue outside the structures is cut into square bins. Each bin has a distance to the
+   nearest structure. The profile table gives, per gene and distance band, the count, the host molecules, the
+   bins, the count per 10,000 host molecules (the share) and per bin (the density).
+5. **Trend.** Per gene, a test of a trend of the bin counts with the logarithm of the distance, for the share and
+   for the density. It is per doubling of the distance; below 0 means lower farther from the structures.
+6. **The null of moved structures.** Bins next to each other are not independent, so the trend's z is too large.
+   The structures are moved at random many times and the test repeated: the spread of the null z says by how much
+   (well above 1 is usual), and the p against the moved structures is the one to quote.
+7. **Share and density can disagree.** A gene's share falls when another gene rises. Read both, and say which one
+   a claim rests on.
+
+One region of one Sample is one observation. Never call a profile a result across Samples.
+
+**With the installed command only:** a whole Sample, segmented cells as units, covariate structures (ducts,
+vessels) with adjusted and "clean" trends, subsets by structure size and by host factor, shape fits (step,
+exponential), the contrast per structure, and the meta-analysis:
+
 - **Across Samples and donors**, the donor is the unit: a claim across donors needs the meta-analysis table, and a
   gene significant in one donor only is a single-donor result.
 - **A curved band** gives a relative depth (0 = outer surface, 1 = inner) and a position along the arc from a
@@ -145,7 +175,8 @@ per zone, and a table of the zones (position range, area, molecules). Then use s
 - Which structure the axis follows, where it starts (the reference end), and the band or window.
 - Which link distance and which chains to pick after tracing candidate axes.
 - Whether to mask to a compartment, and with which labels; where the zone positions go.
-- Every tuned value of the distance to structures, and which Samples belong to which donor.
+- How the structures are defined, which factors are the host, and, after the map of the structures, whether the
+  thresholds fit; which Samples belong to which donor.
 
 ## Pitfalls
 
@@ -154,3 +185,4 @@ per zone, and a table of the zones (position range, area, molecules). Then use s
   mass; quote coverage next to them.
 - A profile that crosses a fold, a tear or the tissue edge shows the gap, not biology: look at the band on the map.
 - Smoothing makes curves look cleaner than the data: state it in the caption.
+- By the distance to structures, a large z without the null of moved structures is not a finding.

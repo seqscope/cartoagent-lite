@@ -24,7 +24,8 @@ Each step below names what to do; the commands page gives the command for it.
 **Where it runs.** A factor map or a gene map of a region runs anywhere that can read the Dataset over https and
 run punkst: punkst reads the molecules of the box and draws them. A Linux x86_64 session (glibc 2.28 or newer)
 fetches the punkst release by itself; elsewhere punkst must be installed. Only the tiles the box needs are read:
-a field of a few hundred micrometres takes seconds.
+a field of a few hundred micrometres takes seconds. A whole section at a coarse scale and the choice of one
+window per Sample read only the pictures and hexagons the Dataset publishes: no punkst.
 
 ## What can be drawn
 
@@ -36,7 +37,9 @@ a field of a few hundred micrometres takes seconds.
 | ROI outline, scale bar, legend table, the map with its legend as one picture | yes | yes |
 | an image of the tissue (DAPI, H&E) and cell boundaries, as layers of one picture | yes | yes |
 | several layers in one picture: image, factors, genes, cell boundaries, ROI outline | yes | yes |
-| a whole Sample | not yet | yes |
+| one program in every Sample of a Multi-sample dataset: one window per Sample, all at one scale, in one grid | yes | yes |
+| the whole section of one Sample at a coarse scale (the factor picture or an image), with boxes as locators | yes | yes |
+| a whole Sample drawn from its molecules, at any scale | not yet | yes |
 | the most frequent label of each pixel, a region cut out by a polygon | not yet | yes |
 | a map turned to match CartoScope (y up) or by an angle | not yet | yes |
 | single molecules as points | not yet | yes |
@@ -55,6 +58,8 @@ what can be drawn (a factor or gene map of the same region). Do not draw the mis
 | "where is this factor / cell type" | that factor in its colour, every other factor in one muted dark colour |
 | "where is this gene", "draw these genes" | a gene map, with every molecule in grey under it so the tissue shows |
 | "over DAPI", "on the H&E", "with the cell boundaries", two things in one picture | several layers in one picture (section 6) |
+| "show this program in every Sample", "the same view across the Samples" | one window per Sample in one grid (section 7) |
+| "the whole section", "where on the section is this field" | the whole section at a coarse scale, with boxes (section 7) |
 | a structure they name but no region | first find or define the region: skill `define-regions` |
 | "which Dataset", "which model" | skill `find-datasets` |
 
@@ -149,6 +154,34 @@ After drawing: open the figure, read the caption file, change one setting, draw 
 
 Give the caption file's text with the figure when you show it; do not write the caption into the image.
 
+## 7 · Views across Samples, and a whole section
+
+**One program in every Sample.** For a Multi-sample dataset and a program (factors of a model fitted on all
+Samples, or genes), one window per Sample is drawn, all of one size and one scale, and put in one grid: the Sample
+name above each panel, one scale bar, one legend.
+
+- **Which window.** In each Sample the window is the place where the program is strongest: a grid is laid over the
+  Sample's hexagons, and the window with the largest mean probability of the program's factors is taken. Windows
+  with few hexagons (the tissue edge, a hole) are left out. No molecule is read for this step.
+- A program given as genes is first turned into the factors that carry those genes in the model's published
+  table. The run says which factors were taken: check them.
+- The user may give the windows instead, as a table with one box per Sample, all of one size.
+- The panels take the same layers as section 6. The default shows the program's factors in their colours and
+  every other factor in one muted colour; an image under it (DAPI, H&E) is one more layer.
+- **Read it honestly.** Each window is its Sample at its strongest, not a typical field. The grid shows what the
+  program looks like in each Sample; it does not show that a group has more of it. For that, compare the shares
+  of the program per Sample (skill `compare-conditions`). Say how the windows were chosen.
+- The table of the windows gives, per Sample, the box, the mean probability in the window and in the whole Sample.
+  A Sample whose window is barely above its own mean has no focus of the program.
+
+**A whole section.** The whole section of one Sample at a coarse scale: the ready-made factor picture the Dataset
+publishes for a model (its hexagons where there is none), or an image of the tissue. Boxes are drawn on it with
+their names, to show where the fields of other figures lie. No molecule is read. At this scale one pixel covers
+many cells: the picture shows where things lie, not fine structure, and a factor map of a whole Sample drawn from
+its molecules stays with the installed command.
+
+Both come with a caption file and a settings file; the figures hold no caption text.
+
 ## Report back
 
 - each image with its path and one line on what it shows;
@@ -156,7 +189,8 @@ Give the caption file's text with the figure when you show it; do not write the 
 - which factors or genes were drawn and in which colours, and whether the names are drafts;
 - the scale-bar length;
 - for a gene map with the grey background: that the grey is transcript density, not a stain;
-- for several layers in one picture: the layers bottom to top and the notes of the caption file.
+- for several layers in one picture: the layers bottom to top and the notes of the caption file;
+- for a grid of Samples: how each window was chosen, and that it is the Sample at its strongest.
 
 To find or define the region first, use the skill `define-regions`; for the marker genes of the factors on the
 map, the skill `marker-dotplot`; to explore the region in CartoScope, the skill `cartoscope-bookmark`.
