@@ -22,9 +22,9 @@ within each factor, with one region per Sample.
 **Commands.** If `reference/cartoagent.md` is in this folder, follow it. Otherwise follow `reference/lite.md`.
 Each step below names what to do; the commands page gives the command for it.
 
-**Where it runs.** Anywhere that can read the Dataset over https and run punkst: the molecules inside each region
-are read with punkst from the Dataset's molecule file. A region of a few hundred micrometres takes seconds to a
-minute; the test within factors reads both regions and takes a minute or more. Reading a whole Sample is not done by
+**Where it runs.** Anywhere that can read the Dataset over https and run punkst: punkst sums the molecules inside
+each region from the Dataset's molecule file (or reads them, for a layer of cell clusters). A region of a few
+hundred micrometres takes seconds; the test within factors reads both regions and takes a minute or more. Reading a whole Sample is not done by
 the scripts. The shares of factors across Samples need no punkst: they come from small published tables, in seconds.
 
 ## What can be done

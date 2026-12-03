@@ -281,6 +281,42 @@ def run(main, argv):
     return code, out.getvalue(), err.getvalue()
 
 
+def check_prob_dot():
+    """punkst's own joint table of two pixel models (made-up files in punkst's layout): the rows of `crosstab`, joint,
+    log10p and log2or from punkst, both_coverage from its coverage file; the same rows for compare_models."""
+    import types
+    fix = os.path.join(TESTS_DIR, "fixtures", "punkst016", "pd")
+    cross, cov = X.read_prob_dot(fix)
+    assert list(cross.columns) == ["K_a", "K_b", "joint", "log10p", "log2or"] and len(cross) == 3
+    assert cov == {"total": 20.0, "both": 16.0}
+    la, lb = C.Layer("A", 2, {0: "a0"}, {}), C.Layer("B", 3, {1: "b1"}, {})
+    ct, summ = X.crosstab_from_prob_dot({"r": (cross, cov), "none": (cross.iloc[:0], {"total": 0.0, "both": 0.0})},
+                                        la, lb)
+    assert list(ct.columns)[:14] == X.CROSSTAB_COLS and "log2or" in X.CROSSTAB_COLS
+    assert set(ct["roi"]) == {"r"} and len(ct) == 2 * 2, "every pair of the labels with mass; no rows for an empty region"
+    m = ct.set_index(["K_a", "K_b"])
+    assert m.loc[(0, 0), "joint"] == 6 and m.loc[(0, 0), "log10p"] == 2.5 and m.loc[(1, 1), "log2or"] == 3
+    assert m.loc[(1, 0), "joint"] == 0 and np.isnan(m.loc[(1, 0), "log10p"]), "a pair punkst does not list: no test"
+    assert np.isclose(m.loc[(0, 1), "expected"], 8 * 10 / 16) and np.isclose(m.loc[(0, 0), "frac_of_a"], 6 / 8)
+    assert (ct["total"] == 16).all() and np.isclose(ct["both_coverage"].iloc[0], 0.8)
+    assert m.loc[(0, 0), "name_a"] == "a0" and m.loc[(0, 1), "name_b"] == "b1" and m.loc[(1, 0), "name_b"] == "0"
+    assert list(summ["molecules"]) == [20.0] and np.isclose(summ["labelled_in_both"].iloc[0], 0.8)
+    assert np.isfinite(summ["nmi"].iloc[0]) and np.isnan(summ["no_cell"].iloc[0])
+    # the molecule route leaves both columns empty
+    assert "log2or" in X.block(np.ones((2, 2)), "r", "A", "B", str, str, 1.0).columns
+    side = lambda label, k: types.SimpleNamespace(ks=list(range(k)), names={}, label=label, sample="s",  # noqa: E731
+                                                  dataset="d")
+    sp = M.spatial_crosstab_punkst(side("A", 2), side("B", 3), {"r": (cross, cov)})
+    assert len(sp) == 4 and sp.set_index(["K_a", "K_b"]).loc[(1, 1), "log10p"] == 4.0
+    assert (sp["sample"] == "s|s").all() and np.isclose(sp["both_coverage"].iloc[0], 0.8)
+    try:
+        X.read_prob_dot(os.path.join(TMP, "nothing"))
+    except X.CrosstabError as e:
+        assert "could not be read" in str(e)
+    else:
+        raise AssertionError("missing files must stop")
+
+
 def check_script():
     folder, mol, ctab = toy_dataset()
     punkst = toy.stand_in(TMP)
@@ -319,7 +355,7 @@ def check_script():
     assert set(ct.loc[ct.roi == "patch", "K_a"]) >= {-1, -2} and (ct.loc[ct.K_a == -1, "name_a"] == "no cell").all()
     assert -2 not in set(ct.loc[ct.roi == "control", "K_a"]), "the control box holds no cell without a cluster"
     settings = open(os.path.join(out_dir, f"{stem}.crosstab.settings.txt")).read()
-    for words in ("weights: weighted", "column topK", "joined on cell_id", "in no cell", "NMI", "log10p: not computed",
+    for words in ("weights: weighted", "column topK", "joined on cell_id", "in no cell", "NMI", "log10p, log2or: not computed",
                   "one kidney study", "--min-share"):
         assert words in settings, words
     cap = open(os.path.join(out_dir, f"{stem}.patch.crosstab.caption.md")).read()
@@ -423,7 +459,7 @@ def check_spatial_script(folder, common):
 
 
 CHECKS = [check_joint, check_table, check_agreement, check_cells, check_outside, check_select, check_figure,
-          check_spatial]
+          check_spatial, check_prob_dot]
 
 
 def main():

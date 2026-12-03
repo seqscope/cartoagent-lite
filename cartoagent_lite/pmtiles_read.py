@@ -1147,6 +1147,87 @@ def _inside_snapped(px, py, ring, scale=REGION_SCALE):
     return (inside | on) & reached
 
 
+ROIS_SCALE = 100                 # punkst tiles2rois --geojson-scale: its regions are cut on a 0.01 µm grid
+ROIS_WORLD = 20037508.3428       # half the world's width as punkst writes it (src/pmtiles_utils.cpp)
+RULES = ("export", "rois")       # whose rule decides which molecules are inside: export-pmtiles, or tiles2rois
+
+
+def load_roi_polygons(path):
+    """The polygons of a GeoJSON file of regions for the tiles2rois rule: a list of polygons, each a list of rings
+    ((n, 2) float arrays; the first is the outline, the others are holes). Every Polygon of every Feature is one
+    polygon; a point inside any of them is inside the file's regions."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as e:
+        raise TilesError(f"{path} could not be read as GeoJSON ({getattr(e, 'strerror', None) or e}).") from None
+    bad = TilesError(f"{path} is not a GeoJSON file of Polygon or MultiPolygon regions.")
+    if isinstance(doc, dict) and "type" not in doc and "geometry" in doc:
+        doc = doc["geometry"]
+    if not isinstance(doc, dict) or doc.get("type") not in ("FeatureCollection", "Feature"):
+        raise bad
+    out = []
+    try:
+        for f in (doc.get("features") if doc["type"] == "FeatureCollection" else [doc]):
+            g = f["geometry"]
+            if g["type"] not in ("Polygon", "MultiPolygon"):
+                raise bad
+            for poly in ([g["coordinates"]] if g["type"] == "Polygon" else g["coordinates"]):
+                rings = [np.array([[float(q[0]), float(q[1])] for q in ring], dtype=np.float64) for ring in poly]
+                if not rings or any(r.shape[0] < 4 for r in rings):
+                    raise bad
+                out.append(rings)
+    except (KeyError, TypeError, ValueError, IndexError):
+        raise bad from None
+    if not out:
+        raise TilesError(f"{path} holds no region.")
+    return out
+
+
+def _ring_state(qx, qy, ring, scale):
+    """(inside, on the outline) of points already on the grid, for one ring placed on the same grid."""
+    xs, ys = _snap(ring[:, 0], scale).tolist(), _snap(ring[:, 1], scale).tolist()
+    inside = np.zeros(qx.shape, dtype=bool)
+    on = np.zeros(qx.shape, dtype=bool)
+    j = len(xs) - 1
+    for i in range(len(xs)):
+        xi, yi, xj, yj = xs[i], ys[i], xs[j], ys[j]
+        j = i
+        if xi == xj and yi == yj:
+            continue
+        cross = (qx - xi) * (yj - yi) - (xj - xi) * (qy - yi)      # whole numbers below 2**53: exact
+        on |= ((cross == 0) & (qx >= min(xi, xj)) & (qx <= max(xi, xj)) & (qy >= min(yi, yj))
+               & (qy <= max(yi, yj)))
+        if yi != yj:
+            inside ^= ((yi > qy) != (yj > qy)) & ((cross < 0) if yj > yi else (cross > 0))
+    return inside & ~on, on
+
+
+def inside_rois(px, py, polygons, scale=ROIS_SCALE):
+    """Which points lie inside the polygons (load_roi_polygons) by the rule of `punkst tiles2rois`
+    (src/pmtiles_points.cpp region_contains, src/pmtiles_roi.hpp inside): the corners and the points are placed on
+    a grid of 1 / scale µm (0.01 µm), a point on an outline, also the outline of a hole, is inside, a point in a
+    hole is outside, and a point outside the box of the placed corners is outside even when the grid would move it
+    onto the outline."""
+    px, py = np.asarray(px, dtype=np.float64), np.asarray(py, dtype=np.float64)
+    qx, qy = _snap(px, scale), _snap(py, scale)
+    out = np.zeros(px.shape, dtype=bool)
+    for rings in polygons:
+        ext = rings[0]
+        ex, ey = _snap(ext[:, 0], scale) / scale, _snap(ext[:, 1], scale) / scale
+        near = np.flatnonzero((px >= ex.min()) & (px <= ex.max()) & (py >= ey.min()) & (py <= ey.max()))
+        if not len(near):
+            continue
+        x, y = qx[near], qy[near]
+        strict, on = _ring_state(x, y, ext, scale)
+        for hole in rings[1:]:
+            h_in, h_on = _ring_state(x, y, hole, scale)
+            strict &= ~h_in & ~h_on
+            on |= h_on
+        out[near] |= strict | on
+    return out
+
+
 def _points(geom):
     """The points of one point geometry as a flat list [u0, v0, u1, v1, ...] of whole tile units."""
     out = []
@@ -1193,7 +1274,7 @@ def _molecule_text(column, value):
     return pmpoint_text(value)
 
 
-def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None):
+def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None, rule="export"):
     """Write the points of a point PMTiles file (the molecules of a Dataset's genes_all.pmtiles, or the cells of a
     cell model's file) as the table `punkst export-pmtiles` writes, tile by tile (a name ending in .gz is written
     with gzip): `#x`, `y` in µm (three decimals), then one column per attribute (molecule_columns). This is the
@@ -1206,12 +1287,24 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None):
     holds. Neither: every point. The header is always written. Rows follow the tiles from west to east and, in a
     column, from south to north.
 
+    rule="rois" (with roi_file; regions may have holes): the molecules `punkst tiles2rois` counts for the union of
+    the file's regions (inside_rois: a 0.01 µm grid, holes left out), with punkst's own arithmetic for a point's
+    place. The scripts that sum per region use it, so that the sums do not depend on whether punkst could run.
+
     Returns {"rows", "tiles", "columns", "zoom", "requests", "bytes_read"}."""
     archive = open_archive(archive)
     if archive.tile_type != "mvt":
         raise TilesError(f"{archive.address} holds {archive.tile_type} tiles, not molecules.")
     if boxes is not None and roi_file is not None:
         raise TilesError("Give boxes or a region file, not both.")
+    if rule not in RULES or (rule == "rois" and roi_file is None):
+        raise TilesError("The rule is export or rois, and rois needs a region file.")
+    polygons = None
+    if rule == "rois":
+        polygons = load_roi_polygons(roi_file)
+        roi_file = None
+        boxes = [(r[0][:, 0].min(), r[0][:, 1].min(), r[0][:, 0].max(), r[0][:, 1].max()) for r in polygons]
+        upper_edge = archive.metadata().get("generator") == "pmpoint build-point-pmtiles"
     z = archive.zoom(zoom)
     if not archive.fields():
         raise TilesError(f"{archive.address} does not list its attributes (no vector_layers in its metadata).")
@@ -1223,7 +1316,7 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None):
         if not len(boxes):
             raise TilesError("Give at least one box.")
         rings = [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], dtype=np.float64)
-                 for x0, y0, x1, y1 in (_check_box(b) for b in boxes)]
+                 for x0, y0, x1, y1 in ((boxes if polygons is not None else [_check_box(b) for b in boxes]))]
     if rings is not None:
         pad = 1.0 / REGION_SCALE             # a point this far outside a ring can still be kept
         bx = np.array([(r[:, 0].min() - pad, r[:, 1].min() - pad, r[:, 0].max() + pad, r[:, 1].max() + pad)
@@ -1268,7 +1361,17 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None):
                         continue
                     a = np.array(uv, dtype=np.float64).reshape(-1, 2)
                     px, py = ox + step * a[:, 0], oy - step * a[:, 1]
-                    if bx is None:
+                    if polygons is not None:      # punkst's arithmetic, and only the points this tile owns
+                        n_t = float(2 ** z)
+                        unit = 256.0 / layer["extent"]
+                        px = (x * (2.0 * ROIS_WORLD / n_t) - ROIS_WORLD) + (a[:, 0] * unit) * (
+                            2.0 * ROIS_WORLD / (n_t * 256.0))
+                        py = (ROIS_WORLD - y * (2.0 * ROIS_WORLD / n_t)) - (a[:, 1] * unit) * (
+                            2.0 * ROIS_WORLD / (n_t * 256.0))
+                        top = layer["extent"] + (1 if upper_edge else 0)
+                        home = (a[:, 0] >= 0) & (a[:, 1] >= 0) & (a[:, 0] < top) & (a[:, 1] < top)
+                        keep = np.flatnonzero(home & inside_rois(px, py, polygons)).tolist()
+                    elif bx is None:
                         keep = range(len(px))
                     else:
                         inside = np.zeros(len(px), dtype=bool)

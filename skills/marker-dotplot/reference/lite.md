@@ -66,8 +66,10 @@ python3 "$LITE/cartoagent_lite/dotplot.py" --dataset s3://<bucket>/<path>/catalo
     --rois results/<what>/<name>.rois.geojson --out-dir results/<what> --work work
 ```
 
-It reads the same small tables, then the molecules inside the ROIs with punkst (one export of the regions' union,
-each molecule once), counts each molecule once for its top label, runs the punkst marker test (de-chisq, one
+It reads the same small tables, then has punkst sum the molecules inside the ROIs by gene and label (one `punkst
+tiles2rois` call; the regions' union, each molecule once, counted for its top label; punkst decides which
+molecules are inside: a 0.01 µm grid, the outline included, holes left out; a punkst v0.1.5 reads the molecule
+table first and says so in one line), runs the punkst marker test (de-chisq, one
 against the rest) on that count table for the colours, and draws one block: every ROI pooled. It finds punkst as
 the skill `define-regions` says (`--punkst PATH`, `CARTOAGENT_PUNKST`, an earlier download in `--work`, `PATH`,
 else the checked release build for this machine is downloaded) and stops with one sentence when there is none.
@@ -75,7 +77,7 @@ else the checked release build for this machine is downloaded) and stops with on
 | Option | Default | Meaning |
 |---|---|---|
 | `--rois FILE [FILE ...]` | | ROI files (CartoScope GeoJSON, µm): one file of several ROIs, or one file per ROI |
-| `--each` | one pooled block | one block per ROI instead (each ROI is read on its own) |
+| `--each` | one pooled block | one block per ROI instead (still one punkst call; a molecule inside two ROIs counts in both) |
 | `--min-share S` | 0.02 | without `--rows`: the labels that hold at least this share of the regions' molecules, largest first, and one row for all the others |
 | `--work DIR` | `work` | punkst's region exports and marker tests (keep it out of the results) |
 | `--punkst PATH` | see above | the punkst program |

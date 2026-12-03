@@ -81,7 +81,7 @@ python3 "$LITE/cartoagent_lite/compare_models.py" \
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--spatial` | | also read the molecules inside the regions, with both models' labels on each molecule |
+| `--spatial` | | also sum, inside the regions, the molecules by the factors of both models. With punkst v0.1.6 or newer punkst joins the two models itself (its sub-command `tile-op`, one call per region, no molecule table) and tests each pair; with punkst v0.1.5 the molecule table is read and there is no test |
 | `--rois FILE ..` | | ROI files (CartoScope GeoJSON, µm); every ROI is one region |
 | `--box NAME=x0,y0,x1,y1` | | a box in µm as one more region; repeatable |
 | `--allow-partial-labels` | | go on when most molecules of a region came back without a label; say so in the report |
@@ -93,7 +93,7 @@ probable factors of each model, as in the installed command. It adds to the resu
 
 | File | What |
 |---|---|
-| `<name>.spatial.crosstab.tsv` | per region and pair of factors: `joint expected log2oe frac_of_a frac_of_b total` (the layout of the crosstab of the skill `compare-annotations`) |
+| `<name>.spatial.crosstab.tsv` | per region and pair of factors: `joint expected log2oe frac_of_a frac_of_b log10p log2or total` (the layout of the crosstab of the skill `compare-annotations`, which says what punkst's `log10p` and `log2or` are and how to read them) |
 | `<name>.compare-models.tsv` | gains, summed over the regions: `spatial_joint`, `spatial_frac_of_a` (the share of A's factor that lies on molecules of B's factor), `spatial_frac_of_b`, `spatial_log2oe`, `spatial_mass_a`, `spatial_mass_b` |
 | `<name>.compare-models.matched.tsv` | gains the same columns and `spatial_best_b` (the B factor that shares most of A's mass), `spatial_best_frac_of_a`, `spatial_agrees` (the gene-profile partner is that factor), `empty_factor` (a factor with no mass in the regions) |
 | `<name>.spatial.png`, `.pdf`, `<name>.spatial.caption.md` | a heatmap of `spatial_frac_of_a`, with its caption |

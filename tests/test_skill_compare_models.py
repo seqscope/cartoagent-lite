@@ -62,7 +62,7 @@ def check_skill_md():
     table = [ln for ln in text.splitlines() if ln.startswith("| ") and ln.count("|") == 4]
     yes = [ln for ln in table if re.search(r"\|\s*yes\s*\|\s*yes\s*\|$", ln)]
     later = [ln for ln in table if re.search(r"\|\s*(not yet|no)\s*\|\s*yes\s*\|$", ln)]
-    assert len(yes) == 5 and any("agreement in space" in ln for ln in yes), yes
+    assert len(yes) == 6 and any("agreement in space" in ln for ln in yes), yes
     assert any("choosing K among the published models" in ln for ln in yes), yes
     thumb, rules = text.index("**Rule of thumb first.**"), text.index("**Then the two rules.**")
     assert text.index("## 4 · Which K") < thumb < rules, "the rule of thumb comes before the rules"

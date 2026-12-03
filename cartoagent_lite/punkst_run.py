@@ -18,7 +18,7 @@ Where the program comes from (`find`, in this order):
 When none is there, `download` fetches the release's SHA256SUMS, picks the build it lists for this machine (system
 and CPU from `machine_key`, on Linux also the CPU tier and glibc; `pick_asset`), fetches it, checks it against
 SHA256SUMS, unpacks it into <work>/punkst/, runs it once and writes <work>/punkst/RELEASE.txt. A release that lists
-no build for this machine stops the script with one sentence (PunkstError). The release of today (v0.1.5) has
+no build for this machine stops the script with one sentence (PunkstError). The release of today (v0.1.6) has
 builds for Linux x86_64 and for macOS (arm64 and x86_64); a release that gains Windows files
 (punkst-<version>-windows-x86_64.zip) needs no change here.
 
@@ -52,8 +52,11 @@ import zipfile
 from pathlib import Path
 
 # The punkst release downloaded when no punkst is found: the web folder that holds its files.
-# punkst v0.1.5 (https://github.com/Yichen-Si/punkst/releases, 2026-12-02) is the oldest punkst the scripts accept
-# (`require`, `keeps_labels`). v0.1.4 was the first
+# The download is punkst v0.1.6 (https://github.com/Yichen-Si/punkst/releases, 2026-12-03). punkst v0.1.5
+# (2026-12-02) is the oldest punkst the scripts accept (`require`, `keeps_labels`). Three things need v0.1.6
+# (`has_v016`): the sums per region in one call (tiles2rois), the test of two models (tile-op --prob-dot-paired) and
+# gene neighbours (cooccurrence --radii).
+# v0.1.4 was the first
 # release with the https fix (punkst reads SSL_CERT_FILE / CURL_CA_BUNDLE and says why a remote read failed) and with
 # macOS builds. A newer release is a change of this one line, and $CARTOAGENT_LITE_PUNKST_RELEASE (RELEASE_ENV)
 # overrides it without a code change.
@@ -61,7 +64,7 @@ from pathlib import Path
 # glibc of each build come from the file names in the release's SHA256SUMS
 # (punkst-<version>-linux-<tier>-glibc<min>.tar.gz, as punkst's script/package_linux_release.sh names them), so
 # they need no setting of their own.
-RELEASE_URL = "https://github.com/Yichen-Si/punkst/releases/download/v0.1.5"
+RELEASE_URL = "https://github.com/Yichen-Si/punkst/releases/download/v0.1.6"
 RELEASE_ENV = "CARTOAGENT_LITE_PUNKST_RELEASE"
 SUMS = "SHA256SUMS"
 RELEASE_FILE = "RELEASE.txt"       # <work>/punkst/RELEASE.txt: which release, file and sha256 a download was
@@ -227,7 +230,7 @@ def release_url(env=None):
 
 
 def release_tag(url=None):
-    """The last part of the release folder (its tag, such as v0.1.5), for messages."""
+    """The last part of the release folder (its tag, such as v0.1.6), for messages."""
     return (url or release_url()).rsplit("/", 1)[-1]
 
 
@@ -788,6 +791,92 @@ def shell_surface_args(source, out_prefix, radii_px, dmax_px, pixel_um, roi_file
             "--threads", int(threads)]
     if roi_file is not None:
         args += ["--pmtiles-roi", str(roi_file)]
+    return args + ["--out", str(out_prefix)]
+
+
+# ---------------------------------------------------------------- options of punkst v0.1.6
+
+# One option per sub-command that only punkst v0.1.6 or newer lists in its --help: how a script tells v0.1.5 from
+# v0.1.6 (one --help per sub-command and process, about 0.01 s, no network).
+V016_OPTION = {"tiles2rois": "--roi-top-rank", "tile-op": "--prob-dot-paired", "cooccurrence": "--radii"}
+V016 = "v0.1.6"
+
+
+def has_v016(binary, subcommand):
+    """True when the punkst at `binary` has the v0.1.6 form of `subcommand` (V016_OPTION names the option looked
+    for in its --help)."""
+    return bool(binary) and V016_OPTION[subcommand] in options(binary, subcommand)
+
+
+def v016_sentence(binary, subcommand):
+    return (f"The punkst at {binary} is older than {V016}: its {subcommand} has no {V016_OPTION[subcommand]}; "
+            f"update punkst to {V016} or newer.")
+
+
+def require_v016(binary, subcommand):
+    """`binary`, or PunkstError with one sentence when its `subcommand` is older than v0.1.6."""
+    if not has_v016(binary, subcommand):
+        raise PunkstError(v016_sentence(binary, subcommand))
+    return binary
+
+
+ROI_MAX_RANK = 3        # the probability-weighted sums run over a molecule's three most probable factors
+
+
+def tiles2rois_args(pmtiles, roi_file, out_prefix, decode_ids=(), n_factors=(), max_rank=ROI_MAX_RANK, pool_id=None,
+                    features=None, threads=1):
+    """The arguments of `punkst tiles2rois` on a Dataset's molecule file (no program name; punkst v0.1.6): the
+    molecules of every ROI of `roi_file` (GeoJSON, named by the property `title`; a molecule inside two ROIs counts
+    in both) summed by gene and, per model of `decode_ids` (the prefixes of the models' label columns, with their
+    numbers of factors in `n_factors`), by factor. pool_id: one region of that name for the union of the ROIs, each
+    molecule once. features: a file of gene names, one per line, to count only those. max_rank: the ranks the
+    probability-weighted sum (soft_mass) runs over. An ROI without molecules is still a row (--min-count 0).
+    punkst writes <out_prefix>.tsv (per ROI the count of each gene), .json (the gene names),
+    .count_hist.tsv and, with models, .factor_counts.tsv and .gene_factor_counts.tsv (roi_sums.read)."""
+    decode_ids, n_factors = [str(d) for d in decode_ids], [int(k) for k in n_factors]
+    if len(decode_ids) != len(n_factors):
+        raise ValueError("tiles2rois_args: one number of factors per model")
+    args = ["tiles2rois", "--pmtiles", str(pmtiles), "--geojson", str(roi_file), "--geojson-id-prop", "title",
+            "--min-count", 0]
+    if decode_ids:
+        args += ["--pmtiles-factor-prefix", *decode_ids, "--K", *n_factors, "--roi-top-rank", "--roi-max-rank",
+                 int(max_rank)]
+    if pool_id:
+        args += ["--roi-pool-id", str(pool_id)]
+    if features:
+        args += ["--feature-dict", str(features)]
+    return args + ["--threads", int(threads), "--out", str(out_prefix)]
+
+
+def prob_dot_paired_args(pmtiles, decode_a, decode_b, n_a, n_b, out_prefix, roi_file=None, threads=1,
+                         prob_digits=8):
+    """The arguments of `punkst tile-op --prob-dot --prob-dot-paired` on a Dataset's molecule file (no program
+    name; punkst v0.1.6): the joint mass of two pixel models over the molecules that carry a label of both, inside
+    the ROIs of `roi_file` (their union; None: the whole Sample). punkst writes <out_prefix>.0v1.cross.tsv (K1 of
+    model A, K2 of model B, Joint, log10pval, log2OR), .coverage.tsv (total_count, both_count), and per model
+    .0. / .1. joint.tsv and marginal.tsv (crosstab.read_prob_dot)."""
+    args = ["tile-op", "--prob-dot", "--prob-dot-paired", "--pmtiles", str(pmtiles), "--pmtiles-factor-prefix",
+            str(decode_a), str(decode_b), "--K", int(n_a), int(n_b), "--prob-digits", int(prob_digits),
+            "--threads", int(threads)]
+    if roi_file is not None:
+        args += ["--geojson", str(roi_file)]
+    return args + ["--out", str(out_prefix)]
+
+
+def cooccurrence_args(pmtiles, out_prefix, radii, window_size, roi_file=None, window_origin=(0.0, 0.0), threads=1,
+                      temp_dir=None):
+    """The arguments of `punkst cooccurrence --radii` on a Dataset's molecule file (no program name; punkst
+    v0.1.6): ordered pairs of molecules by gene pair and distance ring, counted inside square windows of
+    `window_size` µm (the grid starts at `window_origin`) and inside the ROIs of `roi_file` (their union); each
+    pair is weighted by the product of the two molecule counts. Both molecules of a pair lie in the same window.
+    punkst writes <out_prefix>.window_pairs.tsv, .window_marginals.tsv and .windows.json (gene_neighbours.read)."""
+    args = ["cooccurrence", "--pmtiles", str(pmtiles), "--radii", *[float(r) for r in radii], "--window-size",
+            float(window_size), "--window-origin", float(window_origin[0]), float(window_origin[1]),
+            "--weight-by-count", "--threads", int(threads)]
+    if roi_file is not None:
+        args += ["--geojson", str(roi_file)]
+    if temp_dir:
+        args += ["--temp-dir", str(temp_dir)]
     return args + ["--out", str(out_prefix)]
 
 

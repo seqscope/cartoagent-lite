@@ -4,7 +4,9 @@ export layout (two dense patches of the target factors over background and noise
 answers export-pmtiles (rows of the toy table inside the region or box), draw-pixel-factors and draw-pixel-features
 (a plain PNG of the right size), de-chisq (the top gene of each label; with two count tables the genes whose share
 differs), conditional-de-region-pixel and multi-conditional-de-pixel (made-up tables in punkst's layout) and
-`<sub-command> --help` (exit 0 for these six, as punkst does), so no test needs punkst or the network. An export of a
+`<sub-command> --help` (exit 0 for these six, as punkst does), so no test needs punkst or the network. With
+FAKE_PUNKST_V016 set to a folder of made-up output files it answers as punkst v0.1.6: tiles2rois, tile-op --prob-dot
+--prob-dot-paired and cooccurrence copy the folder's t2r.*, pd.* and co.* files to --out. An export of a
 file whose name holds `cells` reads the table named by FAKE_PUNKST_CELLS when that is set (a cell model's file of
 cells). toy_multi writes a toy Multi-sample dataset: a multi-catalog.yaml and one Catalog folder per Sample."""
 
@@ -65,6 +67,11 @@ if "--help" in args:      # the sub-command check of punkst_run.require; not wri
     known = ("export-pmtiles", "draw-pixel-factors", "draw-pixel-features", "de-chisq",
              "conditional-de-region-pixel", "multi-conditional-de-pixel", "tile-op")
     lacks = os.environ.get("FAKE_PUNKST_LACKS", "").split(",")
+    if os.environ.get("FAKE_PUNKST_V016"):     # answer as punkst v0.1.6 does (punkst_run.has_v016)
+        new = {"tiles2rois": "--roi-top-rank", "tile-op": "--prob-dot-paired", "cooccurrence": "--radii"}
+        if args[0] in new:
+            print("  " + new[args[0]] + " : x")
+            known += ("tiles2rois", "cooccurrence")
     if args[0] == "tile-op" and not os.environ.get("FAKE_PUNKST_NO_SHELL"):
         print("  --shell-surface : x\n  --pmtiles : x\n  --pmtiles-roi : x\n  --raster-pixel-res : x")
     sys.exit(0 if args[0] in known and args[0] not in lacks else 1)
@@ -79,6 +86,15 @@ log = os.environ.get("FAKE_PUNKST_LOG")
 if log:
     with open(log, "a") as fh:
         fh.write(" ".join(args) + "\n")
+v016 = os.environ.get("FAKE_PUNKST_V016")     # a folder of made-up punkst v0.1.6 output files: t2r.*, pd.*, co.*
+if v016 and (args[0] in ("tiles2rois", "cooccurrence") or "--prob-dot-paired" in args):
+    import shutil
+    stem = "t2r." if args[0] == "tiles2rois" else "co." if args[0] == "cooccurrence" else "pd."
+    out = args[args.index("--out") + 1]
+    for name in sorted(os.listdir(v016)):
+        if name.startswith(stem):
+            shutil.copyfile(os.path.join(v016, name), out + name[len(stem) - 1:])
+    sys.exit(0)
 
 
 def opt(name, default=None):

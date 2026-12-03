@@ -1,0 +1,8 @@
+roi_id	model	factor_id	gene	hard_count	soft_mass	p1_mass	hard_records
+patch	toyR-pixel	1	GA	7	6.5	6	7
+patch	toyR-pixel	1	GB	2	2	2	2
+patch	toyR-pixel	1	GC	0	0	0	0
+patch	toyR-pixel	2	GA	0	0.3	0	0
+patch	toyR-pixel	3	GA	3	3.2	2.5	3
+patch	toyR-pixel	3	GB	3	3	3	3
+left	toyR-pixel	0	GA	4	3.6	3.6	4

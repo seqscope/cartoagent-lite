@@ -2,9 +2,9 @@
 name: characterize-programs
 description: >
   Work out what one or a few labels of a layer are (a factor, a cell cluster, an external label), or which label
-  carries a named biology: marker genes, size and location, which cells carry it, its neighbours, and a DRAFT
-  name. Use for "what is factor K", "what is cluster X", "is this name right", "which factor is the immune / X
-  program", "where is factor K", "top genes of K", "is A next to B". A whole layer: annotate-factors.
+  carries a named biology: marker genes, size, location, which cells carry it, neighbours, and a DRAFT name. Use
+  for "what is factor K", "what is cluster X", "is this name right", "which factor is the X program", "where is
+  factor K", "top genes of K", "is A next to B", "genes near G". A whole layer: annotate-factors.
 ---
 
 <!-- This file is kept in cartoagent-lite (skills/characterize-programs/; lite/skills/characterize-programs/ in a
@@ -44,6 +44,7 @@ time, and are often wrong. Read the genes, and call every name a DRAFT until the
 | hosts: which factors lead the hexagons that hold a factor's signal | yes | yes |
 | neighbours: do two labels sit next to each other, region by region, with soft and hard labels, disk and ring, calls for one label and a plain figure of all labels | yes | yes |
 | what lies within given distances of a factor's patches, and how far apart the outlines of two factors are, on a whole Sample or a region (measured by punkst) | yes | yes, with the same script |
+| which genes are found near a gene more often than expected, within a few radii, in a region (the pairs are counted by punkst) | yes | yes, with the same script |
 | the map, composition or crosstab of a whole Sample | not yet | yes |
 | a label against its most similar labels; stand-in markers for a gene the panel lacks | not yet | yes |
 | the grid figure of the calls, and the other forms of the neighbours figure | not yet | yes |
@@ -154,6 +155,35 @@ description of the whole area, with no null.
   radii with every number; the smallest patch that counts can be raised.
 - Before you claim that two labels sit together, run the neighbours test in regions as well, and show a map.
 - Do not measure which factors lie near which with code of your own: punkst's measurement is the one to use.
+
+### Which genes are found near a gene
+
+For "what is near gene G", "which genes sit with G", "is gene A found next to gene B". punkst counts pairs of
+molecules in a region; the script adds what would be expected and the ratio.
+
+- **What a pair is.** Two molecules of the region, taken in order: one of the focal gene and one of a partner
+  gene, at most the radius apart (the radius itself counts). A molecule is never paired with itself. punkst counts
+  pairs inside square windows only; the grid starts at the corner of the region's box, so a region no wider than
+  one window loses no pair. In a wider region the pairs that cross a window edge are not counted, in the observed
+  and in the expected counts alike.
+- **Expected.** The molecules found around the focal gene are taken as a random draw from all molecules of the
+  region: each gene gets its share of the region. `fold` = observed pairs / expected pairs. Above 1: the partner
+  is found near the focal gene more often than its share of the region.
+- **Radii.** Give a few (the default is 5, 10 and 20 µm: within a cell, the next cell, a small neighbourhood). A
+  radius holds every pair up to it. A fold that is high at the smallest radius and falls quickly says "the same
+  cells"; one that stays says "the same neighbourhood".
+- **No test is run**, and none is to be added: molecules of one cell lie together, so a p-value from pair counts
+  would be far too small. Read the fold with its two counts. Partners with few pairs or few molecules are left out
+  of the figure by two thresholds; say their values.
+- A high fold says the two genes lie in the same or in neighbouring cells of this region. It does not say why, and
+  one region is an anecdote: run a second region before you generalize.
+- The figure of a focal gene has one panel per radius with the partners of highest fold and their counts. It holds
+  no caption: give the text of its caption file with it.
+
+**Which script answers which question.** Neighbours (above): do two *labels* sit next to each other, tested
+against a null, region by region. Around a factor: what lies around the patches of a *factor*, a description by
+punkst. Genes near a gene: which *genes* are found near a gene, a description from punkst's pair counts. Use the
+one that fits the question, never one in place of another, and never a count of your own.
 
 ## 6 · Cell type or program? The shared-core test
 

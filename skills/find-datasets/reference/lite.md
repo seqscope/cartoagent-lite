@@ -101,6 +101,19 @@ The id of a Multi-sample dataset or of a Collection stops them with the ids to c
 (`roi_annotate.py`, `conditional.py`, `domains.py`) take a name of `data/catalogs.json`, which also holds the zoom and
 the decode ids they need; the variable `CARTOAGENT_LITE_CATALOGS` names a file of your own.
 
+## When this is the first step of several
+
+Keep the results in order, for this skill and every one after it. `"$LITE"/docs/presenting_results.md` says how,
+and `"$LITE"/AGENTS.md` has the short form:
+
+- Add `--out-dir results --step NAME` (and `--title TEXT`) to the command of each step, here to `show` with the
+  name `dataset`. The files of the run then go to `results/<NN>-<NAME>/` (here the printed text, in
+  `results/01-dataset/`), and the run gets a line in `results/results.log.jsonl`. These options are described in
+  `docs/presenting_results.md`, not in the `--help` of each script.
+- Show each figure as soon as it is made, one at a time, with its number and title.
+- At the end run `python3 "$LITE"/cartoagent_lite/report.py results` and give the full path of
+  `results/index.html` first.
+
 ## Not here
 
 Opening a folder of results on this machine, the checks of a public copy, an Alias for a Dataset in a kept

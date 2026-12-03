@@ -91,7 +91,7 @@ Result files in `--out-dir`:
 
 | File | What |
 |---|---|
-| `<name>.crosstab.tsv` | one row per region and pair of labels: `roi layer_a K_a name_a layer_b K_b name_b joint expected log2oe frac_of_a frac_of_b log10p total both_coverage color_a color_b` |
+| `<name>.crosstab.tsv` | one row per region and pair of labels: `roi layer_a K_a name_a layer_b K_b name_b joint expected log2oe frac_of_a frac_of_b log10p log2or total both_coverage color_a color_b` |
 | `<name>.crosstab.summary.tsv` | one row per region: `molecules`, `labelled_in_both`, `no_cell`, `cell_without_cluster` (shares of the region's molecules), `nmi`, `ari` |
 | `<name>.<region>.crosstab.png`, `.pdf` | the heatmap of one region, with no caption text in the figure |
 | `<name>.<region>.crosstab.caption.md` | the caption: what a cell is, the order, what was left out, the molecules in no cell, the agreement, and whether the names are drafts |
@@ -100,7 +100,14 @@ Result files in `--out-dir`:
 `joint` is the summed weight of the molecules labelled in both layers. `expected` = row sum × column sum / `total`;
 `log2oe` = log2((`joint` + 0.5) / (`expected` + 0.5)); `frac_of_a` = `joint` / row sum; `frac_of_b` = `joint` /
 column sum. For the same regions and layers the installed command writes the same numbers in these columns.
-`log10p` is empty: the test is punkst's and is run by the installed command only.
+`log10p` and `log2or` are punkst's test of each pair of labels. They are filled for two pixel models (no `-cell`
+layer, no `--groups`, not `--hard`) with punkst v0.1.6 or newer: punkst then joins the two models itself (its sub-command
+`tile-op`, one call per region, no molecule table), `joint` is punkst's sum, `log10p` is
+-log10 of the p-value of its two-sided chi-square test with one degree of freedom (the pair against all other
+pairs) and `log2or` the log2 odds ratio of the same 2 × 2 table. Which molecules are inside a region is then
+punkst's decision (a 0.01 µm grid, the outline included, holes left out). In every other case the two columns are
+empty. The p-values rank the pairs: molecules are not independent observations, so they are far too small to be
+read as probabilities. Report `log2oe` or `log2or` with the counts, and never a p-value alone.
 
 **Rows for molecules with no cell cluster.** With a `-cell` layer the table also holds, after each region's rows,
 the molecules that have a label of the other layer and none of the cell layer: `K` = -1, `no cell` (outside every
@@ -236,7 +243,8 @@ with `--hard`.
 
 ## Not done by the scripts yet
 
-The test of each pair of labels (p-values); the marker ceiling; drafting a groups table from rules; Sankey flows
+The test of each pair of labels (p-values) when one layer is a layer of cell clusters, or with `--groups` or
+`--hard`; the marker ceiling; drafting a groups table from rules; Sankey flows
 across three layers, and groups shown by colour in one Sankey; the dot-style crosstab; several regions put together
 as one; whole Samples; cell counts and cells per mm²; one colour table for all layers; gene sets fetched from outside
 sources; square-bin models and Datasets whose molecules carry no cell ids. They are done by the installed command

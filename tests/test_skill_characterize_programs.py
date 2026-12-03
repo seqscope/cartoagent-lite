@@ -24,7 +24,7 @@ LITE = os.path.join(REPO_ROOT, "cartoagent_lite")
 FOLLOW = "If `reference/cartoagent.md` is in this folder, follow it. Otherwise follow `reference/lite.md`."
 FILES = ("SKILL.md", os.path.join("reference", "lite.md"))
 OPT = re.compile(r"(?<![\w-])(--[a-z][\w-]*)(?![\w-])")
-OWN = ("programs", "hosts", "coloc", "shell_surface")
+OWN = ("programs", "hosts", "coloc", "shell_surface", "gene_neighbours")
 OTHERS = ("datasets", "dotplot", "maps", "composition", "crosstab")
 
 from test_skill_marker_dotplot import GENERIC  # noqa: E402

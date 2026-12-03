@@ -64,7 +64,7 @@ def check_skill_md():
     table = [ln for ln in text.splitlines() if ln.startswith("| ") and ln.count("|") == 4]
     yes = [ln for ln in table if re.search(r"\|\s*yes\s*\|\s*yes\s*\|$", ln)]
     later = [ln for ln in table if re.search(r"\|\s*not yet\s*\|\s*yes\s*\|$", ln)]
-    assert len(yes) == 6 and "crosstab of two layers" in yes[0] and "in no cell" in yes[1], yes
+    assert len(yes) == 7 and "crosstab of two layers" in yes[0] and "in no cell" in yes[1], yes
     assert "label groups" in yes[3] and "marker shares" in yes[4] and "Sankey" in yes[5], yes
     for kind in ("p-values", "marker ceiling", "three layers", "whole Samples"):
         assert any(kind in ln for ln in later), f"{kind} is not done by the scripts: the table must say so"

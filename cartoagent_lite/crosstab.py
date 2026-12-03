@@ -16,14 +16,23 @@ clusters of segmented cells (each molecule takes the cluster of its cell). The m
 read with punkst, with both layers on every molecule (composition.molecule_table).
 
 Table <name>.crosstab.tsv, one row per region and pair of labels (the labels with mass in the region):
-roi layer_a K_a name_a layer_b K_b name_b joint expected log2oe frac_of_a frac_of_b log10p total both_coverage
-color_a color_b. The numbers are those of cartoagent's `crosstab`:
+roi layer_a K_a name_a layer_b K_b name_b joint expected log2oe frac_of_a frac_of_b log10p log2or total
+both_coverage color_a color_b. The numbers are those of cartoagent's `crosstab`:
 - joint = the summed weight of the molecules labelled in both layers: count x P_a x P_b over the up to three most
   probable labels of each layer (--hard: count, for the most probable label of each);
 - expected = row sum x column sum / total; log2oe = log2((joint + 0.5) / (expected + 0.5));
 - frac_of_a = joint / row sum; frac_of_b = joint / column sum; total = the sum of joint;
 - both_coverage = the share of the region's molecules labelled in both layers;
-- log10p is empty: the test is punkst's and is run by the installed command only.
+- log10p and log2or are punkst's test of each pair of labels (below); empty where punkst did not join the layers.
+
+Two pixel models (no `-cell` layer, no --groups, not --hard) with punkst v0.1.6 or newer: punkst joins the two
+models itself, one `punkst tile-op --prob-dot --prob-dot-paired` call per region on the Dataset's molecule file, and
+no molecule table is downloaded. joint is then punkst's sum (the same definition), log10p is -log10 of the p-value
+of punkst's two-sided chi-square test (one degree of freedom) of the pair against all other pairs, and log2or the
+log2 odds ratio of that 2 x 2 table. Which molecules are inside a region is punkst's decision (a 0.01 µm grid, the
+outline included, holes left out). The p-values rank the pairs; molecules are not independent observations, so
+they are far too small to be read as probabilities. Every other case is summed here from the molecule table
+(a `-cell` layer, --groups, --hard, a punkst v0.1.5, or no punkst), with log10p and log2or empty.
 
 With a `-cell` layer, the molecules that have a label of the other layer but none of the cell layer follow as rows
 of their own (K = -1 `no cell`: outside every cell; K = -2 `cell without a cluster`: in a cell that has no cluster):
@@ -69,7 +78,7 @@ else:                                  # the script stops in main(); keep the mo
 
 PSEUDO = 0.5                      # log2oe pseudocount
 CROSSTAB_COLS = ["roi", "layer_a", "K_a", "name_a", "layer_b", "K_b", "name_b", "joint", "expected",
-                 "log2oe", "frac_of_a", "frac_of_b", "log10p"]
+                 "log2oe", "frac_of_a", "frac_of_b", "log10p", "log2or"]
 SUMMARY_COLS = ["roi", "layer_a", "layer_b", "molecules", "labelled_in_both", "no_cell", "cell_without_cluster",
                 "nmi", "ari"]
 MISSING_HEX = "#808080"
@@ -129,7 +138,7 @@ def block(J, roi, la, lb, names_a, names_b, total_cov, identity=None):
         "roi": roi, "layer_a": la, "K_a": KA, "name_a": [names_a(k) for k in KA],
         "layer_b": lb, "K_b": KB, "name_b": [names_b(k) for k in KB], "joint": joint,
         "expected": exp, "log2oe": np.log2((joint + PSEUDO) / (exp + PSEUDO)),
-        "frac_of_a": joint / rs[KA], "frac_of_b": joint / cs[KB], "log10p": np.nan,
+        "frac_of_a": joint / rs[KA], "frac_of_b": joint / cs[KB], "log10p": np.nan, "log2or": np.nan,
         "total": tot, "both_coverage": total_cov, **(identity or {})})
 
 
@@ -155,6 +164,87 @@ def crosstab(table, la, lb, hard=False, identity=None, note=_quiet):
         out.append(block(J, roi_name, la.id, lb.id, names_a.__getitem__, names_b.__getitem__,
                          cnt[both].sum() / cnt.sum() if cnt.sum() else np.nan, identity))
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=CROSSTAB_COLS)
+
+
+# ---------------------------------------------------------------- two pixel models: punkst's own table and test
+
+PROB_DOT_NOTE = ("joint, log10p and log2or are punkst's (tile-op --prob-dot --prob-dot-paired on the Dataset's "
+                 "molecule file): log10p is -log10 of the p-value of punkst's two-sided chi-square test with one "
+                 "degree of freedom for the pair of labels against all other pairs, and log2or the log2 odds ratio "
+                 "of the same 2 x 2 table. Molecules of one region are not independent observations, so the "
+                 "p-values rank the pairs; they are far too small to be read as probabilities.")
+
+
+def read_prob_dot(prefix):
+    """(cross table K_a K_b joint log10p log2or, {total, both}) of the files `punkst tile-op --prob-dot
+    --prob-dot-paired` wrote at <prefix>: <prefix>.0v1.cross.tsv (the pairs with mass) and <prefix>.coverage.tsv
+    (all molecules of the region, and those with a label of both models). An empty region gives an empty table."""
+    cols = ["K_a", "K_b", "joint", "log10p", "log2or"]
+    try:
+        t = pd.read_csv(f"{prefix}.0v1.cross.tsv", sep="\t")
+        t.columns = [c.lstrip("#") for c in t.columns]
+        t = t.rename(columns={"K1": "K_a", "K2": "K_b", "Joint": "joint", "log10pval": "log10p", "log2OR": "log2or"})
+        t = t[cols].astype({"K_a": int, "K_b": int, "joint": float, "log10p": float, "log2or": float})
+        cov = pd.read_csv(f"{prefix}.coverage.tsv", sep="\t")
+        coverage = {"total": float(cov["total_count"].iloc[0]), "both": float(cov["both_count"].iloc[0])}
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        raise CrosstabError(f"punkst's joint table at {prefix} could not be read ({e}).") from None
+    return t, coverage
+
+
+def crosstab_from_prob_dot(tables, la, lb, identity=None, note=_quiet):
+    """(crosstab table, summary table) from punkst's joint tables {region: read_prob_dot(...)}: the same rows and
+    columns as `crosstab` (every pair of the labels with mass in the region), joint from punkst, log10p and log2or
+    filled for the pairs punkst lists (the pairs with mass). A region without molecules has no rows."""
+    nam_a, nam_b = la.names or {}, lb.names or {}
+    parts, summ = [], []
+    for roi, (cross, cov) in tables.items():
+        if cov["total"] <= 0 or not len(cross):
+            continue
+        na = C.n_labels(la, [cross["K_a"].to_numpy()], note)
+        nb = C.n_labels(lb, [cross["K_b"].to_numpy()], note)
+        J = np.zeros((na, nb))
+        J[cross["K_a"].to_numpy(), cross["K_b"].to_numpy()] = cross["joint"].to_numpy()
+        d = block(J, roi, la.id, lb.id, lambda k: nam_a.get(int(k), str(k)), lambda k: nam_b.get(int(k), str(k)),
+                  cov["both"] / cov["total"], identity)
+        key = pd.MultiIndex.from_arrays([d["K_a"], d["K_b"]])
+        at = cross.set_index(["K_a", "K_b"])
+        d["log10p"] = at["log10p"].reindex(key).to_numpy()
+        d["log2or"] = at["log2or"].reindex(key).to_numpy()
+        parts.append(d)
+        agree = agreement(J)
+        summ.append({"roi": roi, "layer_a": la.id, "layer_b": lb.id, "molecules": cov["total"],
+                     "labelled_in_both": cov["both"] / cov["total"], "no_cell": math.nan,
+                     "cell_without_cluster": math.nan, "nmi": agree["nmi"], "ari": agree["ari"]})
+    ct = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame(columns=CROSSTAB_COLS)
+    return ct, pd.DataFrame(summ, columns=SUMMARY_COLS)
+
+
+def prob_dot_tables(binary, catalog, la, lb, regions, work, threads=4, log=None, say=None):
+    """{region: read_prob_dot(...)} for two pixel models: one `punkst tile-op --prob-dot --prob-dot-paired` call per
+    region ([(name, [(title, feature)])]) on the Catalog's molecule file, files in <work>/crosstab/<catalog id>/.
+    punkst decides which molecules are inside (as tiles2rois: a 0.01 µm grid, the outline included, holes left
+    out). binary: a punkst v0.1.6 or newer."""
+    from cartoagent_lite import punkst_run as pr
+    from cartoagent_lite import regions as R
+    from cartoagent_lite import roi_sums as rs
+    pr.require_v016(binary, "tile-op")
+    src = R.molecules_source(catalog)
+    base = Path(work) / "crosstab" / C._safe(catalog.address.catalog_id)
+    base.mkdir(parents=True, exist_ok=True)
+    da, db = C.decode_id(catalog, la.id), C.decode_id(catalog, lb.id)
+    out = {}
+    for i, (name, feats) in enumerate(regions, 1):
+        prefix = base / f"{C._safe(la.id)}_x_{C._safe(lb.id)}.region{i}"
+        geo = rs.region_file(feats, f"{prefix}.geojson")
+        for ext in (".0v1.cross.tsv", ".coverage.tsv"):
+            Path(f"{prefix}{ext}").unlink(missing_ok=True)
+        if say:
+            say(f"joint table of {la.id} and {lb.id} in {name} with punkst from {src}")
+        pr.run(binary, pr.prob_dot_paired_args(src, da, db, la.n_labels, lb.n_labels, prefix, roi_file=geo,
+                                               threads=threads), log=log)
+        out[name] = read_prob_dot(prefix)
+    return out
 
 
 def add_colors(ct, colors_a, colors_b):
@@ -235,7 +325,7 @@ def outside_rows(g, roi, la, lb, cell_side, total, both_cov, hard=False):
         t = pd.DataFrame({
             "roi": roi, "layer_a": la.id, "K_a": 0, "name_a": "", "layer_b": lb.id, "K_b": 0, "name_b": "",
             "joint": m[ks], "expected": np.nan, "log2oe": np.nan, "frac_of_a": np.nan, "frac_of_b": np.nan,
-            "log10p": np.nan, "total": total, "both_coverage": both_cov})
+            "log10p": np.nan, "log2or": np.nan, "total": total, "both_coverage": both_cov})
         t[f"K_{cell_side}"], t[f"name_{cell_side}"] = code, OUTSIDE[code][0]
         t[f"K_{other}"], t[f"name_{other}"] = ks, [names.get(int(k), str(k)) for k in ks]
         t[f"frac_of_{cell_side}"] = m[ks] / m.sum()
@@ -511,13 +601,17 @@ def settings_text(dataset, la, lb, regions, hard, table, summ, value, min_share,
                             "weighted (count x P_a x P_b over the up to three most probable labels of each layer; "
                             "the default, as in cartoagent's crosstab)"),
              f"log2oe pseudocount: {PSEUDO:g}",
-             "log10p: not computed (punkst's test is run by the installed command only)",
+             ("log10p, log2or: " + PROB_DOT_NOTE) if table.attrs.get("prob_dot") else
+             "log10p, log2or: not computed (punkst's test joins two pixel models only, weighted, with punkst "
+             "v0.1.6 or newer)",
+             f"route: {table.attrs['route']}" if table.attrs.get("route") else "route: the molecule table",
              f"punkst: {punkst}" if punkst else "punkst: not run"] + list(extra)
     for name, feats in regions:
         ex = table.attrs.get("exports", {}).get(name)
         lab = table.attrs.get("labelled", {}).get(name, {})
-        lines.append(f"region {name}: {len(feats)} outline(s); molecule table {ex}; labelled share "
-                     + (", ".join(f"{m} {v:.4f}" for m, v in lab.items() if v is not None) or "none read"))
+        lines.append(f"region {name}: {len(feats)} outline(s)" + (f"; molecule table {ex}; labelled share "
+                     + (", ".join(f"{m} {v:.4f}" for m, v in lab.items() if v is not None) or "none read")
+                     if ex else ""))
         lines += C.cell_lines(table, name)
     for r in summ.itertuples():
         lines.append(f"region {r.roi}: {r.molecules:,.0f} molecules; labelled in both {r.labelled_in_both:.4f}"
@@ -614,6 +708,7 @@ def _parser():
 def _run(args):
     from cartoagent_lite import molecules as M
     from cartoagent_lite import regions as R
+    from cartoagent_lite import roi_sums as RS
     if not 0 <= args.min_share <= 1 or args.font_size <= 0 or args.cell_mm <= 0:
         raise CrosstabError("--min-share must be between 0 and 1, and --font-size and --cell-mm above 0.")
     a, b = args.a.strip(), args.b.strip()
@@ -637,8 +732,26 @@ def _run(args):
             alias_ai.append(m)
     la, lb = layers
     binary = M.reader(args.work, args.punkst)          # None: the molecules are read with Python (slower)
-    table = C.molecule_table(binary, catalog, [a, b], regions, args.work, allow=args.allow_partial_labels,
-                             note=_note, say=lambda m: print(m, flush=True))
+    say = lambda m: print(m, flush=True)   # noqa: E731
+    how = RS.route(binary)
+    two_models = not cell_sides and groups is None and not args.hard
+    ct = summ = None
+    if two_models and how == "tiles2rois":            # punkst joins the two models itself and tests each pair
+        got = prob_dot_tables(binary, catalog, la, lb, regions, args.work, say=say)
+        ct, summ = crosstab_from_prob_dot(got, la, lb, note=_note)
+        if not len(ct):
+            raise CrosstabError("There is no molecule inside the regions given; check their coordinates (µm).")
+        table = pd.DataFrame(columns=C.BASE_COLS + ["roi"])
+        table.attrs.update(layers=[a, b], exports={}, labelled={}, cells={}, prob_dot=True,
+                           empty=[n for n, _ in regions if n not in set(ct["roi"])],
+                           route="one punkst tile-op --prob-dot --prob-dot-paired call per region; "
+                                 + RS.INSIDE_RULE)
+    else:
+        if two_models and how == "molecules":
+            _note("%s", RS.OLD_PUNKST_LINE.replace("sum per region in one call", "join two models itself"))
+        # without punkst, two pixel models are read by the inside rule punkst's own table uses
+        table = C.molecule_table(binary, catalog, [a, b], regions, args.work, allow=args.allow_partial_labels,
+                                 note=_note, say=say, rule="rois" if two_models and how == "python" else "export")
     for r in table.attrs["empty"]:
         _note("region %s holds no molecule of this Dataset: no rows for it", r)
     names_note = (f"The names of {' and '.join(alias_ai)} come from the Dataset's alias_ai table: written by an "
@@ -649,7 +762,8 @@ def _run(args):
         extra = G.settings_lines(groups, maps)
         names_note = (f"The labels are merged into the groups of {Path(args.groups).name}; the settings file lists "
                       "the labels of each group." + (" " + names_note if names_note else ""))
-    ct, summ = with_outside(table, la, lb, tuple(cell_sides), hard=args.hard, note=_note)
+    if ct is None:
+        ct, summ = with_outside(table, la, lb, tuple(cell_sides), hard=args.hard, note=_note)
     ct = add_colors(ct, la.colors, lb.colors)
     if groups is not None:
         ct = G.annotate_crosstab(ct, groups, maps)
@@ -703,4 +817,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    sys.exit(session_log.run(main, "Two layers on the same molecules"))

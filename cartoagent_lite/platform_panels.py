@@ -816,4 +816,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    sys.exit(session_log.run(
+        main, {"genes": "Candidate genes in each Dataset", "overview": "Working picture of a few genes",
+               "draw": "The same structure in every platform", None: "Cross-platform panels"}))

@@ -17,7 +17,7 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
   `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`,
   `spatial-annotation`, `tissue-domains`, `section-identification`, `visium-hd`, `cartoscope-bookmark`,
   `cartoscope-roi-geojson`, `cartoscope-annotate-roi`, `cartoscope-burst-draw`, `cartoscope-xr-segmentation`,
-  `catalog-survey`, `cross-platform-benchmark`.
+  `catalog-survey`, `cross-platform-benchmark`, `present-results`.
   Start with `find-datasets` when the user names a Dataset.
 
 ## How to run a script
@@ -41,12 +41,13 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
   for the user's yes (skill `cartoscope-roi-geojson`, *Rules for the user's browser*).
 - **Names are drafts.** A name you give a factor, a cluster or a region is a draft until the user approves it in
   their own words. Say so wherever you show it.
-- **Where files go.** Results go to one folder per request in the user's project (`--out-dir results/<what>`),
-  working files to `--work work`. When you were started inside this repository, use `local/results/<what>` and
+- **Where files go.** Results go to one folder per request in the user's project (`--out-dir results/<what>`;
+  numbered steps for an analysis of several steps, see *Results in order*), working files to `--work work`. When you were started inside this repository, use `local/results/<what>` and
   `local/work`: git ignores `local/`. Never write into `skills/`, `cartoagent_lite/` or `data/` for an analysis.
 - **punkst is found or downloaded by the scripts.** They look at `--punkst`, the variable `CARTOAGENT_PUNKST`,
   `<work>/punkst/` and `PATH`, and otherwise download the release build into `<work>/punkst/`. Do not install it
-  another way. Where no punkst can run, the scripts that count molecules in regions read them with Python and say
+  another way. The sums per region, the test of two models and gene neighbours need punkst v0.1.6 or newer (the
+  download is v0.1.6). Where no punkst can run, the scripts that count molecules in regions read them with Python and say
   so in one line; the scripts that draw maps or run tests stop with one sentence: tell the user.
 - **Use the script that makes the figure or table.** Write code of your own only for work no script does.
 - **Look at every figure you make** before you report it. If you cannot view images, say so and give the path.
@@ -54,6 +55,24 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
 - **Ask** when a choice is scientific or unclear (which Dataset, model, region or name): give the evidence and a
   recommendation, then wait.
 - **git:** never commit, push, fetch or pull unless the user asks.
+
+## Results in order
+
+Read `<root>/docs/presenting_results.md` (the skill `present-results` is the same guidance) before an analysis of
+several steps. In short:
+
+- **Number the steps.** Give every script the same `--out-dir results` and `--step NAME` (with `--title TEXT`):
+  the files go to `results/01-<name>/`, `results/02-<name>/` and so on, and each run adds a line to
+  `results/results.log.jsonl`.
+- **One figure at a time.** Show each figure as soon as it is made, with its number, its title and one or two
+  sentences on what it shows. Never send several pictures in one batch without labels.
+- **Keep the chat short.** Give the path of a long table and show the few rows that matter.
+- **Stop and ask** when a step needs the user's eye.
+- **At the end** write your summary into `results/notes.md`, run
+  `python3 <root>/cartoagent_lite/report.py results`, and give the full path of `results/index.html` first (one
+  local page with every figure and caption in order), then the numbered list of steps with one line each, then
+  what not to trust and what was not verified.
+- **Give paths in full.** In Claude Code on the web the user downloads files from the session.
 
 ## When this folder is `lite/` inside a cartoagent checkout
 

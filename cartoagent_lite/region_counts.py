@@ -4,11 +4,13 @@
 #   label_column and region_tables are new (no cache, no Dataset object). See PROVENANCE.tsv.
 """region_counts — the molecules inside ROIs, read with punkst from a deployed Dataset, counted by gene and label.
 
-`region_tables` writes one GeoJSON file per region punkst should read (a file with several ROIs is their union,
-each molecule once), runs `punkst export-pmtiles` on the Dataset's genes_all.pmtiles for it, checks that the
-model's label column came back filled (`check_export_labels`), and counts each molecule once for its top label
-(`counts`): a gene-by-label table (gene, 0 .. n-1). A gene whose molecules in the region carry no label stays as a
-row of zeros. Needs numpy and pandas.
+`region_tables` gives one gene-by-label table (gene, 0 .. n-1) per region, each molecule counted once for its top
+label; a gene whose molecules in the region carry no label stays as a row of zeros. The sums come from one `punkst
+tiles2rois` call for all regions (cartoagent_lite.roi_sums; punkst v0.1.6 or newer), which downloads no molecule
+table and decides which molecules are inside. Without punkst the molecules are read with Python by the same rule.
+With a punkst v0.1.5 it writes one GeoJSON file per region, runs `punkst export-pmtiles` for it and counts the
+table (`counts`). Either way it checks that the model's label column came back filled (`check_export_labels`).
+Needs numpy and pandas.
 """
 
 from __future__ import annotations
@@ -223,14 +225,67 @@ def plan_regions(roi_files, pool=True):
     return [(t, [(t, f)]) for t, f in feats]
 
 
+def _n_factors(catalog, model):
+    """The number of factors of a model, as punkst needs it: the Catalog entry's n_factors, else the number in the
+    model id, else the length of the model's colour table (composition.layer_of)."""
+    from cartoagent_lite import datasets as D
+    n = catalog.factor(model).get("n_factors")
+    if not (isinstance(n, int) and not isinstance(n, bool) and n > 0):
+        n = D.k_from_id(str(model))
+    if not n:
+        from cartoagent_lite import composition as C
+        n = C.layer_of(catalog, model).n_labels
+    if not n:
+        raise RegionsError(f"The Catalog does not say how many factors model {model} has, so its sums per region "
+                           "cannot be read.")
+    return int(n)
+
+
+def region_sums(binary, catalog, models, plan, work, pool_id=None, genes=None, note=_quiet, log=None, say=None,
+                tag="sums", n_factors=None):
+    """The roi_sums.Sums of a region plan ([(region name, [(title, feature)])]) over the Catalog's genes_all.pmtiles
+    for the pixel models `models` (may be empty: gene counts only): one `punkst tiles2rois` call (binary: a punkst
+    v0.1.6 or newer), or the same sums from molecules read with Python (binary None), into
+    <work>/regions/<catalog id>/. pool_id: one region of that name for the union. n_factors: {model: number of
+    factors} where the caller knows it (default: the Catalog's). The label check stops when a
+    model's labels came back empty. RegionsError when binary is a punkst v0.1.5 (roi_sums.route says which)."""
+    from cartoagent_lite import regions as R
+    from cartoagent_lite import roi_sums as rs
+    src = R.molecules_source(catalog)
+    decodes = {str(m): label_column(catalog.factor(m), m)[:-3] for m in models}
+    ks = {str(m): int((n_factors or {}).get(str(m)) or _n_factors(catalog, m)) for m in models}
+    base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
+    base.mkdir(parents=True, exist_ok=True)
+    try:
+        s = rs.sums(binary, src, plan, decodes, ks, base / tag, pool_id=pool_id, genes=genes, log=log,
+                    say=say)
+    except rs.SumsError as e:
+        raise RegionsError(str(e)) from None
+    for region in s.regions:
+        f = s.factors[s.factors["roi"] == region]
+        shares = {}
+        for m in decodes:
+            g = f[f["model"] == m]
+            if len(g):
+                tot, un = float(g["total_count"].iloc[0]), float(g["unassigned_count"].iloc[0])
+                shares[decodes[m]] = (tot - un, tot)
+        check_export_labels(shares, f"region {region}", note=note)
+    return s
+
+
 def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=None, note=_quiet, log=None):
     """{region name: gene-by-label table} of the molecules inside the ROIs: pooled ({'pooled': table}, the union of
-    every ROI of every file, each molecule once) or one table per ROI (keys: the ROI titles). One `punkst
-    export-pmtiles` per region over the Catalog's genes_all.pmtiles (binary None: the same table read with Python,
-    cartoagent_lite.molecules), into <work>/regions/<catalog id>/; the label
-    check stops when the model's label column came back empty. Also returns the region plan: (tables, plan,
-    exports) with exports {region: <prefix>.tsv}."""
+    every ROI of every file, each molecule once) or one table per ROI (keys: the ROI titles). Each molecule counts
+    once, for its most probable label.
+
+    With a punkst v0.1.6 or newer the sums come from one `punkst tiles2rois` call (region_sums: no molecule table
+    is downloaded); without any punkst (binary None) from molecules read with Python by the same inside rule. With
+    a punkst v0.1.5 the molecules are read with `punkst export-pmtiles`, one read per region, as before (one note
+    says so; a few molecules on an outline can differ). Files go into <work>/regions/<catalog id>/. The label check
+    stops when the model's label column came back empty. Returns (tables, plan, exports); exports {region:
+    <prefix>.tsv} names the molecule tables and is empty when none was read."""
     from cartoagent_lite import molecules as M
+    from cartoagent_lite import roi_sums as rs
     entry = catalog.factor(model)
     col = label_column(entry, model)
     decode = col[:-3]
@@ -242,6 +297,17 @@ def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=N
     base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
     plan = plan_regions(roi_files, pool)
     tables, exports = {}, {}
+    if rs.route(binary) != "molecules":
+        each = plan_regions(roi_files, False)
+        s = region_sums(binary, catalog, [model], each, work, pool_id="pooled" if pool else None, note=note,
+                        log=log, tag="pooled" if pool else "each",
+                        n_factors={str(model): n_labels} if n_labels else None)
+        for name, _ in plan:
+            if s.total(name) <= 0:
+                raise RegionsError(f"There is no molecule inside region {name}.")
+            tables[name] = s.gene_table(name, str(model), "hard_count", n_labels)
+        return tables, plan, exports
+    note("%s", rs.OLD_PUNKST_LINE)
     for name, feats in plan:
         geo = _region_file(feats, base / f"{_safe(name)}.geojson")
         prefix = base / _safe(name)
@@ -254,6 +320,32 @@ def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=N
         tables[name] = counts(df, col, n_labels, note=note)
         exports[name] = path
     return tables, plan, exports
+
+
+def region_gene_counts(binary, catalog, roi_files, work, note=_quiet, log=None):
+    """{ROI title: {gene: molecules}} inside each ROI of the ROI files, whatever the label: from one `punkst
+    tiles2rois` call, from Python without punkst, or (punkst v0.1.5) from one molecule read per ROI."""
+    from cartoagent_lite import molecules as M
+    from cartoagent_lite import regions as R
+    from cartoagent_lite import roi_sums as rs
+    plan = plan_regions(roi_files, False)
+    if rs.route(binary) != "molecules":
+        s = region_sums(binary, catalog, [], plan, work, note=note, log=log, tag="genes")
+        return {name: {g: c for g, c in s.genes.get(name, {}).items() if c > 0} for name, _ in plan}
+    note("%s", rs.OLD_PUNKST_LINE)
+    src = R.molecules_source(catalog)
+    base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
+    out = {}
+    for name, feats in plan:
+        prefix = base / _safe(name)
+        M.export(binary, src, prefix, roi_file=_region_file(feats, base / f"{_safe(name)}.geojson"), log=log)
+        path = f"{prefix}.tsv"
+        if Path(path).stat().st_size == 0:
+            out[name] = {}
+            continue
+        t = read_export(path, ["gene", "count"])
+        out[name] = t.groupby("gene")["count"].sum().to_dict()
+    return out
 
 
 def write_punkst_counts(table, path):

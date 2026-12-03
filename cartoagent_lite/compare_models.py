@@ -558,6 +558,8 @@ def spatial_crosstab(a, b, df, col_a="a", col_b="b", pvalue=None, coverage=None)
                 key = pd.MultiIndex.from_arrays([t.K_a, t.K_b])
                 pk = pd.MultiIndex.from_arrays([pdt.K_a.astype(int), pdt.K_b.astype(int)])
                 t["log10p"] = pd.Series(pdt["log10p"].to_numpy(), index=pk).reindex(key).to_numpy()
+                if "log2OR" in pdt.columns:       # punkst's log2 odds ratio of the same test
+                    t["log2or"] = pd.Series(pdt["log2OR"].to_numpy(), index=pk).reindex(key).to_numpy()
         out.append(t)
     return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=X.CROSSTAB_COLS)
 
@@ -595,6 +597,29 @@ def add_spatial(pairs, matched, ct):
     m["spatial_agrees"] = m.spatial_best_b == m.K_b
     m["empty_factor"] = (m.spatial_mass_a <= 0) | (m.spatial_mass_b <= 0)
     return out[0], m
+
+
+def spatial_crosstab_punkst(a, b, tables):
+    """The rows of spatial_crosstab from punkst's own joint tables {region: crosstab.read_prob_dot(...)} (`punkst
+    tile-op --prob-dot --prob-dot-paired`): joint is punkst's sum, log10p and log2or its test of each pair, and
+    both_coverage the share of the region's molecules with a label of both models."""
+    from cartoagent_lite import crosstab as X
+    na, nb = max(a.ks) + 1, max(b.ks) + 1
+    out = []
+    for roi, (cross, cov) in tables.items():
+        if cov["total"] <= 0 or not len(cross):
+            continue
+        J = np.zeros((max(na, int(cross["K_a"].max()) + 1), max(nb, int(cross["K_b"].max()) + 1)))
+        J[cross["K_a"].to_numpy(), cross["K_b"].to_numpy()] = cross["joint"].to_numpy()
+        t = X.block(J, roi, a.label, b.label, lambda k: a.names.get(int(k), str(k)),
+                    lambda k: b.names.get(int(k), str(k)), cov["both"] / cov["total"],
+                    {"sample": f"{a.sample}|{b.sample}", "dataset": f"{a.dataset}|{b.dataset}"})
+        key = pd.MultiIndex.from_arrays([t.K_a, t.K_b])
+        at = cross.set_index(["K_a", "K_b"])
+        t["log10p"] = at["log10p"].reindex(key).to_numpy()
+        t["log2or"] = at["log2or"].reindex(key).to_numpy()
+        out.append(t)
+    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=X.CROSSTAB_COLS)
 
 
 def spatial_agreement(matched):
@@ -954,24 +979,41 @@ def _spatial(args, catalog, a, b, pairs, matched):
     """The agreement in space of the script: (pairs, matched, {crosstab, agreement, regions, molecules, lines})."""
     from cartoagent_lite import composition as C
     from cartoagent_lite import punkst_run as pr
+    from cartoagent_lite import crosstab as X
+    from cartoagent_lite import roi_sums as RS
+    say = lambda m: print(m, flush=True)   # noqa: E731
     try:
         regions = C.plan(args.rois, [C.parse_box(x) for x in args.box])
-        binary = pr.require(pr.ensure(args.work, args.punkst, note=lambda m: print(m, flush=True)),
-                            ["export-pmtiles"])
-        table = C.molecule_table(binary, catalog, [a.model, b.model], regions, args.work,
-                                 allow=args.allow_partial_labels, note=_note, say=lambda m: print(m, flush=True))
-    except C.CompositionError as e:
+        binary = pr.require(pr.ensure(args.work, args.punkst, note=say), ["export-pmtiles"])
+        if RS.route(binary) == "tiles2rois":      # punkst joins the two models itself and tests each pair
+            la, lb = (C.Layer(m.model, max(m.ks) + 1) for m in (a, b))
+            got = X.prob_dot_tables(binary, catalog, la, lb, regions, args.work, say=say)
+            ct = spatial_crosstab_punkst(a, b, got)
+            if not len(ct):
+                raise CompareError("There is no molecule inside the regions given; check their coordinates (µm).")
+            names = [n for n, (c, cov) in got.items() if cov["total"] > 0 and len(c)]
+            for r in (n for n in got if n not in names):
+                _note("region %s holds no molecule of this Dataset", r)
+            counts = float(sum(cov["total"] for _c, cov in got.values()))
+            read = (f"{counts:,.0f} molecules, joined and tested by punkst (tile-op --prob-dot --prob-dot-paired, "
+                    f"{binary}); {RS.INSIDE_RULE}")
+        else:
+            _note("%s", RS.OLD_PUNKST_LINE.replace("sum per region in one call", "join two models itself"))
+            table = C.molecule_table(binary, catalog, [a.model, b.model], regions, args.work,
+                                     allow=args.allow_partial_labels, note=_note, say=say)
+            for r in table.attrs["empty"]:
+                _note("region %s holds no molecule of this Dataset", r)
+            ct = spatial_crosstab(a, b, table, col_a=a.model, col_b=b.model, coverage=1.0)
+            names = [str(r) for r in dict.fromkeys(table["roi"].astype(str))]
+            counts = float(table["count"].sum())
+            read = (f"{counts:,.0f} molecules read with punkst ({binary}), both models' labels on each molecule; no "
+                    "test (punkst's test of the pairs needs punkst v0.1.6)")
+    except (C.CompositionError, X.CrosstabError) as e:
         raise CompareError(str(e)) from None
-    for r in table.attrs["empty"]:
-        _note("region %s holds no molecule of this Dataset", r)
-    ct = spatial_crosstab(a, b, table, col_a=a.model, col_b=b.model, coverage=1.0)
     pairs, matched = add_spatial(pairs, matched, ct)
     agr = spatial_agreement(matched)
-    names = [str(r) for r in dict.fromkeys(table["roi"].astype(str))]
-    counts = float(table["count"].sum())
     empty = matched[matched["empty_factor"]]
-    lines = [f"regions {', '.join(names)}; {counts:,.0f} molecules read with punkst ({binary}), both models' labels "
-             "on each molecule",
+    lines = [f"regions {', '.join(names)}; {read}",
              "joint mass of a pair of factors = count x P_a x P_b over the up to three most probable factors of each "
              "model (as cartoagent's compare-models --spatial)",
              f"{agr['n_agree']} of {agr['n_matched']} pairs matched by gene profile are also the pair that shares "
@@ -1016,4 +1058,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    sys.exit(session_log.run(main, "Matching factors of two models"))

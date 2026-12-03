@@ -1,0 +1,6 @@
+window_x	window_y	label	n_records	molecule_count
+0	0	GA	8	8
+0	0	GB	5	5
+0	0	GC	10	10
+1	0	GA	2	2
+1	0	GB	1	1

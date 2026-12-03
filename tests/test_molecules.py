@@ -180,7 +180,8 @@ def check_python_reading():
     counts = tables["patch"]
     for k in range(4):
         assert int(counts[str(k)].sum()) == sum(1 for m in in_roi if m[3] == k), k
-    with open(exports["patch"]) as fh:
+    assert exports == {}, "the sums route keeps no molecule table under the region's name"
+    with open(table.attrs["exports"]["patch"]) as fh:
         header = fh.readline().rstrip("\n").split("\t")
     assert header[:5] == ["#x", "y", "gene", "count", "cell_id"], header
 

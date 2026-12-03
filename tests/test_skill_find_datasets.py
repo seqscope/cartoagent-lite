@@ -104,6 +104,13 @@ def check_lite_md():
         bad = sorted(set(OPT.findall(line.split("#")[0])) - have[m.group(1)])
         assert not bad, f"{m.group(1)} has no option {bad}: {line.strip()}"
     assert used == set(SUBCOMMANDS), used
+    # the options for numbered steps, which session_log adds to every script (tests/test_session_log.py checks
+    # them; they are described in docs/presenting_results.md and not listed in a script's --help)
+    with open(os.path.join(LITE, "session_log.py"), encoding="utf-8") as f:
+        text = f.read()
+    for opt in ("--out-dir", "--step", "--title"):
+        assert f'"{opt}"' in text, opt
+        others.add(opt)
     bad = sorted(set(OPT.findall(lite)) - set().union(*have.values()) - others)
     assert not bad, f"reference/lite.md names options that no script has: {bad}"
     # what the page promises about the scripts is what they do

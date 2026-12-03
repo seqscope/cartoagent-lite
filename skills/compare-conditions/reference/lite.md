@@ -45,6 +45,9 @@ found is older than v0.1.5), `composition.py` reads the molecules of the regions
 same numbers; one line of the log says so and why), and `region_de.py` and `sample_de.py`, whose tests are punkst's,
 stop with one sentence. The skill `spatial-maps` (its `reference/lite.md`, section *punkst*) has the details.
 
+**How `composition.py` sums.** With punkst v0.1.6 or newer the sums of pixel models come from one `punkst tiles2rois` call for all regions: no molecule table is downloaded, and punkst decides which molecules are inside a region (corners and molecules on a 0.01 µm grid, a molecule on the outline is inside, a hole is left out). Without any punkst the molecules are read with Python by the same rule, so the numbers are the same. With a punkst v0.1.5 the molecule table is read first, as before (one line says so; a few molecules on an outline can differ). A `-cell` layer and `--groups` always use the molecule table. The
+settings file names the route used.
+
 ## Composition of regions
 
 ```bash

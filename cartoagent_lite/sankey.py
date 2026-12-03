@@ -605,4 +605,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    sys.exit(session_log.run(main, "Flows between the labels of two layers"))

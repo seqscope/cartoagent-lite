@@ -25,7 +25,7 @@ Each step below names what to do; the commands page gives the command for it.
 
 **Where it runs.** Anywhere that can read the Datasets over https: only the small model tables they publish are
 read (the gene-by-factor table, the names and the colours). No punkst, no map file. It takes seconds. The
-agreement in space also reads the molecules inside the regions given, with punkst (seconds to a minute per region).
+agreement in space also has punkst sum the molecules inside the regions given (seconds per region).
 Choosing K also reads each model's hexagon file, without punkst (under a minute for a Sample of some ten thousand
 hexagons).
 
@@ -37,7 +37,8 @@ hexagons).
 | the similarity heatmap, with a caption file | yes | yes |
 | colour model B like model A, and draw both maps of one box | yes | yes |
 | agreement in space: where the factors of two models of one Dataset lie on the same molecules, in regions | yes | yes |
-| agreement in space for models of two Datasets of the same tissue, and with a test of each pair | not yet | yes |
+| punkst's test of each pair of factors in the agreement in space (it ranks pairs; its p-values are far too small to quote) | yes | yes |
+| agreement in space for models of two Datasets of the same tissue | not yet | yes |
 | choosing K among the published models: near-empty factors, coherence, near-duplicate pairs, the two K rules | yes | yes |
 | choosing K with repeated fits of one K, artefact genes, or each step to a larger K judged on segmented cells | not yet | yes |
 | serial sections: two Samples put in one frame | no | yes |

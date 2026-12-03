@@ -1,0 +1,14 @@
+window_x	window_y	radius_min	radius_max	label_a	label_b	count
+0	0	0	5	GA	GA	14
+0	0	0	5	GA	GB	6
+0	0	0	5	GB	GA	6
+0	0	0	5	GB	GB	5
+0	0	0	5	GC	GC	10
+0	0	5	10	GA	GB	4
+0	0	5	10	GB	GA	4
+0	0	5	10	GA	GC	2
+0	0	5	10	GC	GA	2
+1	0	0	5	GA	GA	2
+1	0	0	5	GA	GB	1
+1	0	0	5	GB	GA	1
+1	0	0	5	GB	GB	1

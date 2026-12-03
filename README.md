@@ -41,6 +41,7 @@ One line per skill (the skill folders are in `skills/`):
 | `cartoscope-xr-segmentation` | Turns Xenium Ranger cell boundaries into CartoScope ROIs, keeping only cells inside a chosen ROI. |
 | `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, what makes two technologies, the minimum of two, the ranking. Each run writes the settings it used and, for every Dataset, whether it was included and why. |
 | `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file and a settings file. Drawn from the data, with no browser. |
+| `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end one local page (`report.py`, `index.html`). Lite only: cartoagent has its own Runbooks and Reports. |
 
 The factor-analysis work the skills support (fit sweeps, factor annotation, validation, export to a collaborator):
 
@@ -205,6 +206,36 @@ Preference orders, stop at the first that works (full table: `docs/DESIGN.md` §
 
 Which CartoScope layer is which inference level, and what each one supports: `docs/inference_levels.md`.
 
+## Results in order
+
+An analysis of several steps is kept in the order it was made. Every script that writes results takes two more
+options:
+
+```bash
+python3 cartoagent_lite/overlay.py --dataset s3://<bucket>/<path>/catalog.yaml --box <x0>,<y0>,<x1>,<y1> \
+    --layer dapi --layer cells --out-dir results --work work --step overlay --title "DAPI and cell outlines"
+python3 cartoagent_lite/composition.py --dataset s3://<bucket>/<path>/catalog.yaml --models <model> \
+    --rois <regions>.geojson --out-dir results --work work --step composition
+python3 cartoagent_lite/report.py results
+```
+
+- `--step NAME` puts the files of the run into `<--out-dir>/<NN>-<NAME>/` (`results/01-overlay/`,
+  `results/02-composition/`), `NN` being the next step number, so a plain listing reads in order. `--title TEXT`
+  is one line that says what the run made. Without `--step` a script writes into `--out-dir` as before.
+- Every run adds one line to `results.log.jsonl`: step number, time, script, command line, title, the files
+  written with their kind, and the Dataset. The first run with `--step` starts the log, in `--out-dir`. A run
+  without `--step` is logged when `--out-dir` is that folder or a folder inside it; elsewhere it writes exactly
+  what it wrote before. A run that fails writes no line. A log that cannot be written never fails a script.
+- `report.py` reads the log and writes `index.html` and `index.md` into the results folder. `index.html` is one
+  local file: a contents list, then each step with its number and title, each figure inside the file with the
+  text of its caption file under it, the first rows of small tables, and the command line. It works in light and
+  dark mode, runs no script and loads nothing from the network. The agent's summary and its notes on the steps
+  come from `results/notes.md`. Run it again to build the page anew.
+
+Where a script already had an option `--step` or `--title`, the two are written `--session-step` and
+`--session-title`. `docs/presenting_results.md` has the details, and how an agent shows results in a chat: one
+figure at a time with its number and title, short tables, full paths, and the page at the end.
+
 ## Worked examples
 
 Each row's full record is in this repository.
@@ -226,7 +257,7 @@ Each row's full record is in this repository.
 | Path | What |
 |---|---|
 | `skills/` | The skills: thin procedures over `js/` and `cartoagent_lite/`. `section-identification`, `cartoscope-bookmark`, `marker-dotplot`, `define-regions`, `spatial-maps`, `find-datasets`, `compare-models`, `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`, `spatial-annotation` and `visium-hd` keep their commands in `reference/lite.md`; cartoagent copies these skill folders and adds its own commands page |
-| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). |
+| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`). |
 | `js/` | CartoScope browser modules injected through Playwright: one fiber walk, one data-grid reader, ROI input and output, UI helpers, multi-step flows, burst draw, and the Bookmark file upload and download scripts |
 | `scripts/` | Runnable drivers: `parity_conditional.py`, `compare_roi_annotation.py` (today's per-ROI counts against pmpoint's, where a pmpoint is given), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), factor-vetting scripts, and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
 | `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, factor annotation stages, SLURM sweeps, collaborator export, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop, public dataset downloads |
@@ -374,8 +405,9 @@ same molecules: a crosstab table, spatial columns in the two tables and a second
 ## Composition of regions
 
 `cartoagent_lite/composition.py` says what regions are made of: for each ROI of the ROI files and each box, the
-share of molecules each factor of a model has there. The molecules inside each region are read with punkst, with
-the labels of every model asked for:
+share of molecules each factor of a model has there. For pixel models punkst sums every region and model in one
+call (`punkst tiles2rois`, punkst v0.1.6 or newer; no molecule table is downloaded); for the clusters of cells and
+for `--groups` the molecules inside each region are read first (*Molecules inside ROIs*, below):
 
 ```bash
 python3 cartoagent_lite/composition.py --dataset s3://<bucket>/<path>/catalog.yaml --models <model> \
@@ -426,8 +458,11 @@ The molecule file gives each molecule's cell id; the cluster of each cell is rea
 file of cells (the column `topK`) and joined on the cell id. It writes the crosstab table (joint mass, expected,
 log2 observed over expected, the share of each row and column), with rows of their own for the molecules in no cell
 and in a cell without a cluster; a summary per region with the agreement of the two layers (NMI, ARI); a heatmap
-per region (PNG, PDF) with a caption file; and a settings file with the values used. The p-values of each pair are
-punkst's and are run by cartoagent only. cartoagent's `crosstab`, `plot crosstab` and its cell-label join use this
+per region (PNG, PDF) with a caption file; and a settings file with the values used. For two pixel models punkst
+joins the models itself (`punkst tile-op --prob-dot --prob-dot-paired`, punkst v0.1.6 or newer, one call per region,
+no molecule table), and the table holds punkst's test of each pair: `log10p` and the log2 odds ratio `log2or`. The
+p-values rank the pairs; molecules are not independent observations, so they are far too small to quote.
+`compare_models.py --spatial` rests on the same table. cartoagent's `crosstab`, `plot crosstab` and its cell-label join use this
 same code. The skill is `compare-annotations`.
 
 ## Label groups, marker shares and Sankey flows
@@ -463,6 +498,15 @@ and, with `--focus`, the calls for one label. cartoagent's `coloc`, `coloc calls
 --shell-surface`, read from the Dataset's molecule file over https, for the whole Sample or a box or ROIs). The
 script counts nothing itself: it gives lengths in µm, turns punkst's pixels back into µm, adds factor names and
 shares, and draws a plain figure per focal factor and per pair, each with a caption file, and a settings file.
+
+`cartoagent_lite/gene_neighbours.py --dataset ... --genes <GENE>,<GENE> --rois <regions>.geojson --radii 5 10 20`
+answers "which genes are found near this gene more often than expected". The pairs of molecules within each radius
+are counted by punkst (`punkst cooccurrence --radii`, punkst v0.1.6 or newer) on the region of the Dataset's molecule
+file; the script adds the pairs expected if the molecules around the gene were a random draw from all molecules of
+the region, and the fold. A molecule is never paired with itself, and only pairs inside one of punkst's windows
+(500 µm, starting at the corner of the region's box) are counted. It writes the table, one plain figure per focal
+gene with its caption file, and a settings file. No test is run. `coloc.py` answers the same question for labels,
+with a test; `shell_surface.py` describes what lies around a factor.
 
 ## Gradients along an axis
 
@@ -627,13 +671,27 @@ partition, `docs/domain_partition.md`) the hexagon table.
 factor accounts for inside an ROI; skill `cartoscope-annotate-roi`) read the molecules of the Dataset's
 `genes_all.pmtiles` around the ROIs with punkst and count them in Python.
 
+**Sums per region.** `composition.py` (pixel models), `dotplot.py --rois` and `region_names.py --genes molecules`
+do not read molecules into Python at all when punkst is v0.1.6 or newer: one `punkst tiles2rois` call sums every
+region by gene and by factor (`cartoagent_lite/roi_sums.py`), and `crosstab.py` and `compare_models.py --spatial`
+have punkst join two pixel models (`tile-op --prob-dot --prob-dot-paired`). punkst decides which molecules are
+inside a region: the corners and the molecules are placed on a 0.01 µm grid, a molecule on the outline is inside,
+a hole is left out, and a molecule inside two regions counts in both. This is the reference. Without any punkst
+the same scripts read the molecules with Python by this rule, so the sums are the same molecules. With a punkst
+v0.1.5 they read the molecule table as below and say so in one line. The scripts that need each molecule
+(`crosstab.py` with a layer of cell clusters, `marker_shares.py`, `coloc.py`, `axis_profile.py`, `roi_annotate.py`,
+`conditional.py`, and everything with `--groups`) read the molecule table. That reader (`punkst export-pmtiles`)
+places corners and molecules on a 0.1 µm grid and reads no holes, so its count of a region can differ from the
+sums by a few molecules on the outline (up to about 0.5 % for a small region).
+
 punkst v0.1.5 or newer is used. Where no working punkst can be had (the release has no build for this machine, the
 download fails, or the punkst found is older or does not run), the scripts that only need the molecules of a small
 region read them with Python instead (`cartoagent_lite/molecules.py`, `pmtiles_read.molecule_table`): `roi_annotate.py`,
 `conditional.py`, `composition.py`, `crosstab.py`, `marker_shares.py`, `coloc.py`, `axis_profile.py` and
 `region_names.py --genes molecules`. One line of the log says that the slower Python reader is used and why. It
-keeps the molecules punkst keeps (punkst cuts a region on a 0.1 µm grid and counts a molecule on the outline as
-inside; the Python reader follows the same rule), so the results are the same. A path given with `--punkst` that is
+keeps the molecules punkst keeps (`punkst export-pmtiles` cuts a region on a 0.1 µm grid and counts a molecule on
+the outline as inside; the Python reader follows the same rule for a molecule table, and the rule of `punkst
+tiles2rois` for the sums per region), so the results are the same. A path given with `--punkst` that is
 not a program is still a stop. The scripts that need punkst to draw a map or to run a test (`maps.py`, `overlay.py`,
 `regions.py`, `region_de.py`, `sample_de.py`, `dotplot.py --rois`) stop with one sentence, as before.
 
@@ -660,10 +718,13 @@ looks for it in this order (`cartoagent_lite/punkst_run.py`):
    sentence (install punkst and set `CARTOAGENT_PUNKST` to it), and a script that only counts the molecules of
    regions reads them with Python (*Molecules inside ROIs*, above).
 
-The download is [punkst v0.1.5](https://github.com/Yichen-Si/punkst/releases/tag/v0.1.5) (2026-12-02). It reads
+The download is [punkst v0.1.6](https://github.com/Yichen-Si/punkst/releases/tag/v0.1.6) (2026-12-03). It reads
 files over https behind a proxy (it uses the certificate bundle named by `SSL_CERT_FILE` or `CURL_CA_BUNDLE`, and
 says why a read failed; since v0.1.4). punkst v0.1.5 or newer is needed: a script stops with one sentence when the
-punkst it found is older. It has builds for Linux x86_64 (glibc 2.17 or newer) and for
+punkst it found is older. Three things need v0.1.6: the sums per region in one call (`tiles2rois`), punkst's test
+of two models (`tile-op --prob-dot --prob-dot-paired`) and gene neighbours (`cooccurrence --radii`). A script tells
+the two apart by one option of the sub-command's `--help`; with v0.1.5 the first two fall back to the molecule
+table with one line, and `gene_neighbours.py` stops with one sentence. It has builds for Linux x86_64 (glibc 2.17 or newer) and for
 macOS (arm64 and x86_64); on Windows punkst must be installed. A
 release that adds files named `punkst-<version>-macos-arm64.tar.gz` or `punkst-<version>-windows-x86_64.zip` is
 used with no change of the code. To use another release, set `CARTOAGENT_LITE_PUNKST_RELEASE` to the web folder of

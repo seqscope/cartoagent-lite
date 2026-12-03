@@ -1559,4 +1559,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    session_log.run(main, "Fine tissue-domain units")

@@ -61,10 +61,12 @@ def why(error):
 
 
 def export(binary, src, out_prefix, roi_file=None, box=None, log=None, zoom=None, coord_digits=None,
-           prob_digits=None):
+           prob_digits=None, rule="export"):
     """Write the molecules of the point PMTiles `src` inside an ROI file (regions without holes; several are
     their union) or a box (xmin, ymin, xmax, ymax in µm) to <out_prefix>.tsv. binary: the punkst to run
-    (punkst_run.export_pmtiles), or None to read with Python. Returns str(out_prefix)."""
+    (punkst_run.export_pmtiles), or None to read with Python. rule="rois" (Python only, with roi_file; holes are
+    read): the molecules `punkst tiles2rois` counts, for the scripts that sum per region (roi_sums). Returns
+    str(out_prefix)."""
     if binary:
         return pr.export_pmtiles(binary, src, out_prefix, roi_file=roi_file, box=box, log=log, zoom=zoom,
                                  coord_digits=coord_digits, prob_digits=prob_digits)
@@ -77,7 +79,7 @@ def export(binary, src, out_prefix, roi_file=None, box=None, log=None, zoom=None
     Path(out_prefix).parent.mkdir(parents=True, exist_ok=True)
     try:
         res = pmtiles_read.molecule_table(src, f"{out_prefix}.tsv", roi_file=roi_file, zoom=zoom,
-                                          boxes=None if box is None else [box])
+                                          boxes=None if box is None else [box], rule=rule)
     except pmtiles_read.TilesError as e:
         raise MoleculesError(str(e)) from None
     if log:

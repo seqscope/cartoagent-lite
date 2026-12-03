@@ -4,7 +4,7 @@ No install is needed: the scripts run with `python3`. They need the Python packa
 matplotlib for the figures (when one is missing they stop and say so; install them with `python3 -m pip install
 numpy pandas matplotlib`). `programs.py` and `hosts.py` read only small tables and the hexagon file the Dataset
 publishes. `coloc.py`, the maps, the composition and the crosstab read the molecules inside regions with the
-program punkst. `shell_surface.py` has punkst itself measure what lies around a factor. The scripts write plain files into one results folder and keep no record of how a result was made.
+program punkst. `shell_surface.py` has punkst itself measure what lies around a factor, and `gene_neighbours.py` has punkst count which genes lie near a gene. The scripts write plain files into one results folder and keep no record of how a result was made.
 
 What the scripts do not do yet is listed under *Not done by the scripts yet*.
 
@@ -235,6 +235,52 @@ when no punkst can be had.
 
 A row whose other factor is `(no molecule)` counts the pixels without a molecule: it keeps its counts and has no
 share, and such pixels are left out of every share. punkst's own tables stay in the working folder.
+
+## 6 · Genes near a gene
+
+```bash
+python3 "$LITE/cartoagent_lite/gene_neighbours.py" --dataset s3://<bucket>/<path>/catalog.yaml \
+    --genes <GENE>,<GENE> --rois <regions>.geojson --radii 5 10 20 \
+    --out-dir results/gene_neighbours --work work
+```
+
+It runs `punkst cooccurrence --radii` on the Dataset's molecule file over https, only the tiles the region needs,
+and downloads no molecule table. punkst v0.1.6 or newer is needed; there is no Python stand-in, and the script
+stops with one sentence when the punkst found is older or none can be had. A region of a few hundred micrometres
+takes a few seconds. The region is the union of every ROI of the ROI files, or one `--box`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--genes GENE[,GENE]` | | the focal genes, at most 6: one figure each |
+| `--rois FILE ..` or `--box xmin,ymin,xmax,ymax` | | the region: all ROIs of the files together, or one box in µm |
+| `--radii R R ..` | `5 10 20` | the radii in µm, increasing. A radius holds every pair up to it, the radius itself included |
+| `--window-size UM` | 500 | the width of punkst's square windows. Only pairs inside one window are counted; the grid starts at the lower left corner of the region's box. It must be at least 5 times the largest radius |
+| `--min-pairs N` | 20 | a partner with fewer observed pairs is not ranked or drawn |
+| `--min-molecules N` | 50 | a partner with fewer molecules in the region is not ranked or drawn |
+| `--top N` | 15 | partners drawn per radius |
+| `--threads N` | 4 | threads punkst uses |
+| `--no-plot`, `--font-size`, `--dpi` | | no figure; font size in pt (6.5); PNG resolution (300) |
+| `--out-dir DIR`, `--work DIR`, `--name NAME`, `--punkst PATH` | `results/gene_neighbours`, `work`, `region` | folders, first part of the file names, the punkst program |
+
+| File | What |
+|---|---|
+| `<name>.gene_neighbours.tsv` | per focal gene, partner gene and radius: `focal partner radius_um observed expected fold log2_fold per_focal_molecule focal_molecules partner_molecules focal_pairs region_molecules ranked` |
+| `<name>.<GENE>.gene_neighbours.png`, `.pdf`, `.caption.md` | per focal gene: one panel per radius with the ranked partners of highest fold, the observed and expected pairs beside each bar (no caption text in the figure), and the caption |
+| `<name>.gene_neighbours.settings.txt` | every value used, the molecules of each focal gene, the windows, the punkst command |
+
+- `observed` = the pairs from a molecule of the focal gene to a molecule of the partner within the radius. punkst
+  pairs every molecule with itself too; the script takes one such pair per molecule of the focal gene out of the
+  focal gene's own row.
+- `focal_pairs` = the pairs from a molecule of the focal gene to any molecule within the radius.
+  `expected` = `focal_pairs` × `partner_molecules` / (`region_molecules` − 1): the molecules found around the focal
+  gene taken as a random draw from all molecules of the region. `fold` = `observed` / `expected`.
+- `per_focal_molecule` = `observed` / `focal_molecules`: the mean number of partner molecules within the radius of
+  a focal molecule.
+- `ranked` is true when `observed` reaches `--min-pairs` and the partner has `--min-molecules`. The table holds
+  every gene of the region.
+- Which molecules are inside the region is punkst's decision: corners and molecules on a 0.01 µm grid, a molecule
+  on the outline is inside, a hole is left out.
+- No test is run. For labels instead of genes use `coloc.py` (section 4) or `shell_surface.py` (section 5).
 
 ## Not done by the scripts yet
 

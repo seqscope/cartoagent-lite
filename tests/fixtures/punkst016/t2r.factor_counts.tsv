@@ -1,0 +1,8 @@
+roi_id	model	factor_id	hard_count	soft_mass	total_count	unassigned_count	p1_mass	hard_records	total_records
+patch	toyR-pixel	1	9	8.5	17	2	8	9	17
+patch	toyR-pixel	2	0	0.3	17	2	0	0	17
+patch	toyR-pixel	3	6	6.2	17	2	5.5	6	17
+patch	toyR-pixel	.	2	0	17	2	0	2	17
+left	toyR-pixel	0	4	3.6	4	0	3.6	4	4
+left	toyR-pixel	.	0	0	4	0	0	0	4
+empty	toyR-pixel	.	0	0	0	0	0	0	0

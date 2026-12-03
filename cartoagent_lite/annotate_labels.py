@@ -694,4 +694,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    sys.exit(session_log.run(
+        main, {"evidence": "Evidence for naming the labels of a model",
+               "apply": "Draft names for the labels of a model", None: "Names for the labels of a model"}))

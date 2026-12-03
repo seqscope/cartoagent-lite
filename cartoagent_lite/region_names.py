@@ -379,13 +379,9 @@ def molecule_counts(binary, catalog, model, geojson, layer, ids, work):
     roi = Path(work) / "region-names" / f"{layer}.rois.geojson"
     roi.parent.mkdir(parents=True, exist_ok=True)
     roi.write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
-    _tables, _plan, exports = rc.region_tables(binary, catalog, model, [str(roi)], Path(work) / "region-names",
-                                               pool=False, note=lambda fmt, *a: print(fmt % a, file=sys.stderr))
-    out = {}
-    for title, path in exports.items():
-        t = rc.read_export(path, ["gene", "count"])
-        out[ids[title]] = t.groupby("gene")["count"].sum().to_dict()
-    return out
+    got = rc.region_gene_counts(binary, catalog, [str(roi)], Path(work) / "region-names",
+                                note=lambda fmt, *a: print(fmt % a, file=sys.stderr))
+    return {ids[title]: counts for title, counts in got.items()}
 
 
 def _dataset_names(catalog, model, k):
@@ -652,4 +648,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    from cartoagent_lite import session_log  # --step, --title and the line in results.log.jsonl
+    sys.exit(session_log.run(
+        main, {"inputs": "Evidence for naming regions", "names": "Region names", None: "Region names"}))
