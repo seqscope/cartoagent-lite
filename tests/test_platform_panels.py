@@ -193,7 +193,10 @@ def check_render():
     v2 = P.render(two, [half], (50, 40), (200, 160), 0.5)[0][80, 100, 0]
     cnt = {"A": (np.array([50.25]), np.array([40.25]), np.array([2.0]))}
     img3, drawn3 = P.render(cnt, [half], (50, 40), (200, 160), 0.5)
-    assert (v1, v2, img3[80, 100, 0]) == (128, 191, 191) and drawn3 == {"A": 2}, (v1, v2)
+    # a half-covered pixel is 127 or 128 by the rounding of the machine; allow one grey level
+    v3 = img3[80, 100, 0]
+    assert abs(int(v1) - 128) <= 1 and abs(int(v2) - 191) <= 1 and abs(int(v3) - 191) <= 1, (v1, v2, v3)
+    assert drawn3 == {"A": 2}, drawn3
     # the first gene of the list is on top
     b = {"gene": "B", "name": "B", "color": "#00ffff", "radius_um": 2.0, "opacity": 1.0}
     both = dict(one, B=one["A"])
