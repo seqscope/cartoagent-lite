@@ -64,19 +64,91 @@ tissue_merge:
 
 # ---------------------------------------------------------------- stage
 # Read from the Dataset name and id; the first stage that fits is taken, otherwise the last one (no rule).
+# A stage rule with organism_groups is tried only for Datasets of those groups. A rule with unless_words is
+# skipped when the name or id holds one of them standing alone; the reason of the Dataset then says so.
 # Datasets of different stages are never grouped: a fetal cortex has other structures than an adult one.
+#
+# Ages written as numbers (days, weeks, months, "P7") are read only in rodent names: in human names a number of
+# weeks is mostly a gestational age, and "P3" a patient. They are skipped when the name also holds a word that
+# makes the number a time since something ("day 14 after ischemia", "organoid day 30", "8 week treatment").
+# Patterns stop at the edge of a number, so "postnatal day 14" is not "postnatal day 1" and "21 days" is not "1 day".
 
 stages:
   - stage: fetal
     words: [fetal, foetal]
-    patterns: ['\bgw\d+']
+    whole_words: [pcw, gestational, post conception, post-conception]
+    patterns: ['\bgw ?\d+']
   - stage: embryonic
     words: [embryo]
     patterns: ['\be\d{1,2}(\.\d)?\b']
   - stage: neonate
-    words: [neonat, postnatal day 1, 1 day]
+    words: [neonat, newborn]
     whole_words: [pup]
+    patterns: ['\bpostnatal day [01]\b', '\bpnd ?[01]\b']
+  # The first day after birth as a number: "1 day", "1-day-old", "day 0", "day 1".
+  - stage: neonate
+    organism_groups: [mouse_rodent]
+    patterns: ['(?<![\d.])1[ -]?days?\b', '\bday ?[01]\b']
+    unless_words: [after, post, since, treatment, treated, injury, infection, dpi, hpi, organoid, organoids, culture, cultured, transplant, transplantation, differentiation]
+  # "P0", "P1": see "P7" below.
+  - stage: neonate
+    organism_groups: [mouse_rodent]
+    patterns: ['(?<![a-z0-9_])(?<!slide )(?<!panel )(?<!patient )(?<!sample )(?<!section )(?<!chip )(?<!donor )p[01](?![a-z0-9_.])']
+    unless_words: [knockout, knock-out, ko, knockin, reporter, null, mutant, deficient, deletion, transgenic, cre, overexpression, antibody, protein, inhibitor]
   - stage: adult
+    whole_words: [adult, aged]
+  # An adult age as a number: 6 weeks or more ("8wk", "18-week-old"), 2 months or more ("18mo old"), day 42 or
+  # later ("day 56", "60 days old").
+  - stage: adult
+    organism_groups: [mouse_rodent]
+    patterns: ['\b([6-9]|[1-9]\d)[ -]?(wk|wks|week|weeks)\b', '\b([2-9]|[1-9]\d)[ -]?(mo|month|months)[ -]?old\b', '\bday ?(4[2-9]|[5-9]\d|[1-9]\d\d)\b', '\b(4[2-9]|[5-9]\d|[1-9]\d\d)[ -]?days?[ -]old\b']
+    unless_words: [after, post, since, treatment, treated, injury, infection, dpi, hpi, organoid, organoids, culture, cultured, transplant, transplantation, differentiation]
+  - stage: postnatal
+    words: [postnatal, juvenile]
+    patterns: ['\bpnd ?\d{1,2}\b']
+  # A postnatal age as a number: "day 5" or "21 days old" (2 to 41), "1mo old", "3 weeks old" (2 to 5 weeks,
+  # with "old").
+  - stage: postnatal
+    organism_groups: [mouse_rodent]
+    patterns: ['\bday ?([2-9]|[1-3]\d|4[01])\b', '\b([2-9]|[1-3]\d|4[01])[ -]?days?[ -]old\b', '\b1[ -]?(mo|month)[ -]?old\b', '\b[2-5][ -]?(wk|wks|week|weeks)[ -]?old\b']
+    unless_words: [after, post, since, treatment, treated, injury, infection, dpi, hpi, organoid, organoids, culture, cultured, transplant, transplantation, differentiation]
+  # "P7": P and a day from 2 to 41, standing alone (not "_P5", not "p5crc"), and not just after slide, panel,
+  # patient, sample, section, chip or donor ("slide P2"). P42 and later ("P56") is not read: such a P is mostly a
+  # gene (p53, p63), and the Dataset is "not stated". Skipped when the name holds a word that makes the P a gene
+  # ("p21 reporter", "p27 knockout"). A gene such as p21 with no such word is still read as a day: the reason names
+  # the text, so read it.
+  - stage: postnatal
+    organism_groups: [mouse_rodent]
+    patterns: ['(?<![a-z0-9_])(?<!slide )(?<!panel )(?<!patient )(?<!sample )(?<!section )(?<!chip )(?<!donor )p([2-9]|[1-3]\d|4[01])(?![a-z0-9_.])']
+    unless_words: [knockout, knock-out, ko, knockin, reporter, null, mutant, deficient, deletion, transgenic, cre, overexpression, antibody, protein, inhibitor]
+  # No word of the name or id gives the stage.
+  - stage: not stated
+
+# A Dataset whose stage is not stated is put in the sets of this stage (column set_stage of survey.tsv), and
+# stays marked "not stated" (column stage) in survey.tsv and in SURVEY.md, so that the sets do not fall apart: most names state no stage,
+# and most of those are adult. It must be one of the stages above, or empty ("") to give such Datasets sets of
+# their own; then the same_region lines below, which name the stage adult, do not apply to those sets: they are
+# "not judged" and rank lower than they would with a judgement.
+stage_not_stated_grouped_with: adult
+
+# ---------------------------------------------------------------- sections of one part of an organ
+# Per merged tissue: a section whose tissue as given, or whose name, says it holds only one part of the organ
+# (an olfactory bulb, a hippocampus) still counts in its set, but not among the technologies that hold the whole
+# organ (column n_technologies_whole_organ of survey_sets.tsv). The first word that fits is written as the part.
+
+part_of_organ:
+  brain:
+    tissue_given: [olfactory bulb, hippocampus, cerebellum, cortex]
+    name_words: [olfactory bulb, hippocampus, cerebellum, cortex, dlpfc]
+
+# ---------------------------------------------------------------- likely duplicate deposits
+# Datasets that agree on all these columns of survey.tsv are marked as likely copies of each other (column
+# likely_duplicates; nothing is dropped). They are often one section deposited twice, or the Samples of one
+# Multi-sample dataset that share one gene count file. n_rna_genes is the number of RNA genes read, or the
+# index's number of genes when the gene counts were not read. A Dataset whose molecule count is 0 is never marked.
+
+likely_duplicates:
+  same: [platform, organism, tissue, n_rna_genes, n_molecules]
 
 # ---------------------------------------------------------------- what makes two Datasets different technologies
 # technology = platform + chemistry + preparation.

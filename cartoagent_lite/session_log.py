@@ -7,18 +7,42 @@ A lite script ends with
 
     sys.exit(session_log.run(main, "what the script makes"))
 
-and gains two options, with nothing else changed:
+and gains three options, with nothing else changed:
 
     --step [NAME]   put the files of this run into <results folder>/<NN>-<NAME>/. The results folder is --out-dir
                     (default: results). NN is the next step number, two digits. NAME defaults to the script's
                     name. Give NAME, or put --step last: a bare --step takes the next word as its name.
     --title TEXT    the one-line title of this run in the log and on the page (default: what the script makes).
+    --role result|working
+                    what the step is on the page. "result": a figure the reader came for; the page lists it under
+                    "Main figures" and keeps it large. "working": material made on the way (an overview to find a
+                    field, a trial picture); the page shows it folded and makes it small first. Default: what the
+                    script says for itself (run(..., role=...)), else no mark, and report.py decides from the
+                    files (a figure with a caption file is a result).
 
-Where a script already has an option --step or --title that means something else, the two are written
---session-step and --session-title (these two long forms work on every script).
+Where a script already has an option --step, --title or --role that means something else, they are written
+--session-step, --session-title and --session-role (these long forms work on every script).
 
-The two options are not listed one by one in a script's --help, which names the options the script's skill
+The options are not listed one by one in a script's --help, which names the options the script's skill
 explains; the last line of the help points to docs/presenting_results.md, which describes them.
+
+The same step again. A run without --step whose --out-dir is the numbered folder of a step of the log (or a
+folder inside it) is that step again: its line gets the step's number, and the step's title and role unless
+--title or --role is given. report.py shows the lines of one number as one step. One exception: a run of
+another script or command whose own role (--role, or what the script says) is not that step's role, such as a
+comparison grid drawn from a spec that lies in the folder of a gene table, is a step of its own. It gets the
+next number, its own title and role, and its line says "in_folder_of": the number of the step whose folder holds
+its files (they stay there). A later run of the same script and command into that folder is that step again.
+
+What a script may tell the log while it runs (both do nothing when the run is not logged):
+
+    session_log.add_datasets(addresses)   the Datasets this run used, when they are not given as options (they
+                                          were read from a spec file, a table, a search). Catalog addresses.
+    session_log.set_title(text)           a default title built from what the run did ("<structure> on 5
+                                          technologies"); --title still wins.
+
+Datasets are also read from a YAML or JSON file given as the value of an option (a spec): every catalog address
+in it is recorded.
 
 The log is the file results.log.jsonl, one JSON object per line. Where it is kept:
 
@@ -31,7 +55,8 @@ The log is the file results.log.jsonl, one JSON object per line. Where it is kep
 The step number of a run is one more than the highest number in the log and on the numbered folders beside it.
 An entry holds: step, time, script, command (the sub-command), command_line, title, folder, numbered (true when
 --step made the folder), files (path from the log's folder, and kind: figure, table, caption, settings, bookmark,
-roi or text) and datasets. The files of a run are the files of its folder that were written during the run.
+roi or text), datasets, role (only when the run or its script gave one), again (true for a run into the folder
+of an earlier step that is that step again) and in_folder_of (a step of its own in the folder of step N). The files of a run are the files of its folder that were written during the run.
 
 A run that fails is not a step. With --step: an empty numbered folder is removed; a folder that already holds
 files is renamed failed-<NN>-<NAME>/ (kept apart, never counted), the log gets one line marked "failed": true, and
@@ -48,7 +73,9 @@ Names report.py uses for itself: at the top of the log's folder, the log, notes.
 names anywhere else, or such a file that a script wrote itself, are files like any other.
 
 A log that cannot be written never fails the script: one warning line is printed. Runs are expected one after the
-other; two runs at the same moment may get the same number.
+other; two runs at the same moment may get the same number. While a run that is logged is going, the results
+folder holds a small file .running-<process number>.json; a run that starts and finds such a file of a run that
+is still going prints a warning. The file is removed when the run ends, and is never a result.
 
 report.py reads the log and writes the summary page, index.md and the ZIP of the results.
 """
@@ -74,8 +101,30 @@ DEFAULT_ROOT = "results"
 LEVELS_UP = 3                        # a run without --step looks for a log this many folders above --out-dir
 MAX_FILES = 500                      # more files than this in one run: the first ones are listed, the count is kept
 STEP_FOLDER = re.compile(r"^(\d{2,})-")
-HELP_LINE = ("Results in order: this script also takes the two options for numbered steps and a title that "
+HELP_LINE = ("Results in order: this script also takes the options for numbered steps, a title and a role that "
              "docs/presenting_results.md describes.")
+ROLES = ("result", "working")        # what a step is on the page (--role); no mark: report.py decides
+RUNNING_PREFIX = ".running-"         # <results folder>/.running-<pid>.json while a logged run is going
+RUNNING_HOURS = 6                    # a running file older than this, of a run that cannot be asked, is stale
+ADDRESS = re.compile(r"(?:s3|https?)://[^\s\"'<>|,;)\]]+?\.ya?ml(?![\w.-])")
+SPEC_BYTES = 1_000_000               # a larger file given as an option is not read for its Datasets
+MAX_DATASETS = 300
+
+_told = {"datasets": [], "title": None}
+
+
+def add_datasets(addresses):
+    """Tell the log which Datasets this run used, when they are not given as options (a script read them from a
+    spec file, a table or a search). `addresses`: catalog addresses, one text or several. Does nothing else, and
+    nothing at all when the run is not logged."""
+    for a in ([addresses] if isinstance(addresses, str) else list(addresses or [])):
+        if isinstance(a, str) and a.strip() and a.strip() not in _told["datasets"]:
+            _told["datasets"].append(a.strip())
+
+
+def set_title(text):
+    """Give this run's default title, built from what it did; --title still wins."""
+    _told["title"] = " ".join(str(text).split()) or None
 
 _FIGURES = (".png", ".pdf", ".svg", ".jpg", ".jpeg", ".gif", ".webp")
 _TABLES = (".tsv", ".csv", ".tsv.gz", ".csv.gz", ".parquet")
@@ -110,8 +159,9 @@ def is_page(name):
 
 
 def written_by_report(path):
-    """True when the file at `path` is one report.py wrote: it carries REPORT_MARK (an earlier index.md without
-    the mark is known by its words). False for a file of the user's or of a script, and for a missing file."""
+    """True when the file at `path` is one report.py wrote: it carries REPORT_MARK (an index.md or index.html of
+    an earlier report.py, which did not mark them, is known by its words). False for a file of the user's or of a
+    script, and for a missing file."""
     p = Path(path)
     try:
         if not p.is_file() or p.is_symlink():
@@ -126,10 +176,31 @@ def written_by_report(path):
             with open(p, "rb") as fh:
                 fh.seek(max(0, p.stat().st_size - 200))
                 tail = fh.read().decode("utf-8", errors="replace")
-            return REPORT_MARK in tail or ", in the order they were run. File paths start at the folder" in head
-        return REPORT_MARK in head
+            if REPORT_MARK in tail:
+                return True
+            start = _start(p)                # an index.md of an earlier report.py: its words, maybe after a long
+            return start.startswith("# ") and _OLD_WORDS in start          # list of Datasets
+        if REPORT_MARK in head:
+            return True
+        # an index.html of an earlier report.py, which did not mark it: its words, maybe after a long list of
+        # Datasets
+        start = _start(p)
+        return p.name in PAGE_NAMES and start.startswith("<!DOCTYPE html>") and '<header class="top">' in start \
+            and _OLD_WORDS in start
     except Exception:
         return False
+
+
+_OLD_WORDS = ", in the order they were run. File paths start at the folder"
+
+
+def _start(path, size=300_000):
+    """The first characters of a file, enough to pass a long list of Datasets."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read(size)
+    except OSError:
+        return ""
 
 
 def read_log(root, failed=False):
@@ -220,7 +291,7 @@ def files_written(folder, since, root, taken=()):
                          not (d.startswith(FAILED_PREFIX) and Path(base) == root))
         top = Path(base) == root
         for n in sorted(names):
-            if n == ".DS_Store" or (top and (n in (LOG_NAME, NOTES_NAME) or
+            if n == ".DS_Store" or (top and (n in (LOG_NAME, NOTES_NAME) or n.startswith(RUNNING_PREFIX) or
                                              (is_page(n) and written_by_report(Path(base) / n)))):
                 continue
             p = Path(base) / n
@@ -270,8 +341,8 @@ def _taken(parser, option, above):
     return any(_taken(sub, option, False) for _, sub in _children(parser))
 
 
-def add_options(parser, printed=False, _above=(False, False), _state=None):
-    """Add --step and --title to every parser (or sub-command parser) that has --out-dir. With printed=True a
+def add_options(parser, printed=False, _above=(False, False, False), _state=None):
+    """Add --step, --title and --role to every parser (or sub-command parser) that has --out-dir. With printed=True a
     parser without sub-commands and without --out-dir gets --out-dir as well. Returns {'dests': the names under
     which sub-commands are kept, 'made_out_dir': parsers that got --out-dir here}."""
     state = _state if _state is not None else {"dests": [], "added": 0}
@@ -283,7 +354,7 @@ def add_options(parser, printed=False, _above=(False, False), _state=None):
     if printed and not has_out and not children:
         parser.add_argument("--out-dir", default=None, metavar="DIR", dest="session_out_dir", help=argparse.SUPPRESS)
         has_out = True
-    step_above, title_above = _above
+    step_above, title_above, role_above = _above
     if has_out and not _has(parser, "--session-step"):
         # Not listed one by one in --help (the help of a script names the options its skill explains); one line
         # at the end of the help says where they are described.
@@ -292,11 +363,13 @@ def add_options(parser, printed=False, _above=(False, False), _state=None):
                             help=argparse.SUPPRESS)
         names = ["--session-title"] if _taken(parser, "--title", title_above) else ["--title", "--session-title"]
         parser.add_argument(*names, default=None, metavar="TEXT", dest="session_title", help=argparse.SUPPRESS)
+        names = ["--session-role"] if _taken(parser, "--role", role_above) else ["--role", "--session-role"]
+        parser.add_argument(*names, default=None, choices=ROLES, dest="session_role", help=argparse.SUPPRESS)
         parser.epilog = (parser.epilog + "\n\n" if parser.epilog else "") + HELP_LINE
         state["added"] += 1
     for _, sub in children:
-        add_options(sub, printed, (step_above or _has(parser, "--step"), title_above or _has(parser, "--title")),
-                    state)
+        add_options(sub, printed, (step_above or _has(parser, "--step"), title_above or _has(parser, "--title"),
+                                   role_above or _has(parser, "--role")), state)
     return state
 
 
@@ -329,8 +402,53 @@ def _warn(what, why):
     print(f"warning: {what} ({why}).", file=sys.stderr)
 
 
+def addresses_in(text):
+    """The catalog addresses in a text (s3:// or https://, ending in .yaml or .yml), in order, each once."""
+    found = []
+    for m in ADDRESS.finditer(text):
+        if m.group(0) not in found:
+            found.append(m.group(0))
+    return found
+
+
+def _from_files(ns):
+    """The catalog addresses in the YAML and JSON files given as values of options (a spec file names the
+    Datasets of its panels)."""
+    found = []
+    for key, v in sorted(vars(ns).items()):
+        if key in ("out_dir", "session_out_dir", "work"):
+            continue
+        for item in (v if isinstance(v, (list, tuple)) else [v]):
+            if not isinstance(item, (str, os.PathLike)) or not str(item).lower().endswith((".yaml", ".yml", ".json")):
+                continue
+            if re.match(r"^(s3|https?)://", str(item)):
+                continue
+            try:
+                p = Path(str(item))
+                if not p.is_file() or p.stat().st_size > SPEC_BYTES:
+                    continue
+                text = p.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            found += [a for a in addresses_in(text) if a not in found]
+    return found
+
+
 def _datasets(ns):
-    """The Datasets a run names: --dataset, --datasets, and an address given as REF, --a or --b."""
+    """The Datasets of a run: --dataset, --datasets, an address given as REF, --a or --b, those in a YAML or JSON
+    file given as an option (a spec), and those the script told with add_datasets."""
+    found = _named(ns)
+    try:
+        more = _from_files(ns)
+    except Exception:
+        more = []
+    for item in more + _told["datasets"]:
+        if item not in found:
+            found.append(item)
+    return found[:MAX_DATASETS]
+
+
+def _named(ns):
     found = []
     for key in ("dataset", "datasets", "ref", "a", "b"):
         v = getattr(ns, key, None)
@@ -353,11 +471,17 @@ def _taken_paths(root):
     return {f["path"] for e in read_log(root, failed=None) for f in e["files"]}
 
 
+def _words(given, ns, dests):
+    """What run() was given for this run: a text, or a dict from sub-command to text (the key None for the rest)."""
+    return given.get(_command(ns, dests), given.get(None)) if isinstance(given, dict) else given
+
+
 def _failed_entry(st, script, title, code, step, folder, root, numbered, files):
     ns = st["ns"]
     cmd = _command(ns, st["dests"])
-    words = title.get(cmd, title.get(None)) if isinstance(title, dict) else title
-    text = getattr(ns, "session_title", None) or words or os.path.splitext(script)[0].replace("_", " ")
+    words = _words(title, ns, st["dests"])
+    text = getattr(ns, "session_title", None) or _told["title"] or words or \
+        os.path.splitext(script)[0].replace("_", " ")
     entry = {
         "step": step,
         "failed": True,
@@ -434,16 +558,20 @@ def _set_aside(st, script, title, code, t0=None, printed=False):
         _warn(f"the failed run was not written to {LOG_NAME}", e)
 
 
-def run(main, title=None, name=None, printed=False):
-    """Run a script's main() with --step and --title added to its options, then write the log entry.
+def run(main, title=None, name=None, printed=False, role=None):
+    """Run a script's main() with --step, --title and --role added to its options, then write the log entry.
 
     title: what the script makes, in a few words; or a dict from sub-command to such words (the key None for the
     rest). name: the default NAME of --step (default: the script's file name). printed=True is for a script that
     prints its result and writes no file: with --step the printed lines are also saved as a text file in the
-    numbered folder, and without --step nothing is logged. Returns what main() returned."""
+    numbered folder, and without --step nothing is logged. role: what a step of this script is on the page when
+    --role is not given, "result" or "working", or a dict from sub-command to one of them (the key None for the
+    rest); None leaves the step without a mark. Returns what main() returned."""
     t0 = time.time()
     script = os.path.basename(sys.argv[0]) or "script"
-    st = {"ns": None, "root": None, "folder": None, "step": None, "argv": list(sys.argv[1:]), "dests": []}
+    st = {"ns": None, "root": None, "folder": None, "step": None, "argv": list(sys.argv[1:]), "dests": [],
+          "role": role, "running": None}
+    _told.update(datasets=[], title=None)
     original = argparse.ArgumentParser.parse_args
 
     def parse_args(self, args=None, namespace=None):
@@ -461,6 +589,10 @@ def run(main, title=None, name=None, printed=False):
             _place(ns, st, script, name)
         except Exception as e:
             _warn("the numbered folder of --step could not be made, so the files go to --out-dir", e)
+        try:
+            _running_start(ns, st, script, printed)
+        except Exception:                                    # the warning is a help, never a stop
+            pass
         return ns
 
     tee = None
@@ -483,6 +615,7 @@ def run(main, title=None, name=None, printed=False):
         argparse.ArgumentParser.parse_args = original
         if tee is not None:
             sys.stdout = tee.stream
+        _running_end(st)
     if rc is None or rc == 0 or not isinstance(rc, int):
         _finish(st, script, title, name, t0, tee)
     else:
@@ -521,6 +654,141 @@ def _place(ns, st, script, name):
         ns.out_dir = folder if isinstance(old, Path) else str(folder)
 
 
+def _is_going(info, path):
+    """Is the run of a running file still going? True, False, or None when it cannot be asked (another computer,
+    or a system where a process cannot be asked): then its age decides."""
+    import socket
+    pid = info.get("pid")
+    if info.get("host") == socket.gethostname() and isinstance(pid, int) and os.name == "posix":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+        except OSError:
+            return None
+        return True
+    return None
+
+
+def running(root):
+    """The runs that are going in a results folder now: [{'pid', 'script', 'step', 'time', ...}]. A running file
+    whose run has ended (or that is older than RUNNING_HOURS and cannot be asked) is removed."""
+    found = []
+    root = Path(root)
+    if not root.is_dir():
+        return found
+    for p in sorted(root.glob(RUNNING_PREFIX + "*.json")):
+        try:
+            info = json.loads(p.read_text(encoding="utf-8"))
+            age = time.time() - p.stat().st_mtime
+        except (OSError, ValueError):
+            continue
+        if not isinstance(info, dict):
+            continue
+        going = _is_going(info, p)
+        if going is False or (going is None and age > RUNNING_HOURS * 3600):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+            continue
+        found.append(info)
+    return found
+
+
+def _running_start(ns, st, script, printed):
+    """Warn when another logged run is still going in the same results folder, and leave this run's own running
+    file there."""
+    import socket
+    if st["folder"] is not None:
+        root, what = Path(st["root"]), f"step {st['step']}"
+    else:
+        out = getattr(ns, "out_dir", None)
+        if printed or not out or not Path(str(out)).is_dir():
+            return
+        root = log_folder(Path(str(out)))
+        if root is None:
+            return
+        how, found = belongs(Path(str(out)), root, script, _command(ns, st["dests"]), _own_role(ns, st))
+        what = f"step {found['step']} again" if how == "again" else "a run without --step"
+    for other in running(root):
+        if other.get("pid") == os.getpid():
+            continue
+        print(f"warning: another run is still going in {root} ({other.get('what') or 'a run'}, "
+              f"{other.get('script') or 'a script'}, started {str(other.get('time', ''))[11:16] or 'earlier'}). "
+              "Run one step at a time: the step number comes from the log, and two runs at the same moment can get "
+              "the same number or take each other's files. Wait for it to end before the next step.",
+              file=sys.stderr)
+    path = root / f"{RUNNING_PREFIX}{os.getpid()}.json"
+    path.write_text(json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "script": script, "what": what,
+                                "time": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}),
+                    encoding="utf-8")
+    st["running"] = path
+
+
+def _running_end(st):
+    if st.get("running") is not None:
+        try:
+            Path(st["running"]).unlink()
+        except OSError:
+            pass
+        st["running"] = None
+
+
+def _step_again(folder, root):
+    """The last line of the log whose step owns `folder`: the folder is the numbered folder that --step made for
+    that step, or lies inside it. None when the folder belongs to no step of the log."""
+    rel = Path(os.path.relpath(Path(folder).resolve(), Path(root).resolve())).as_posix()
+    top = rel.split("/", 1)[0]
+    m = STEP_FOLDER.match(top)
+    if not m or rel.startswith(".."):
+        return None
+    number, found = int(m.group(1)), None
+    lines = read_log(root)
+    if not any(e["step"] == number and e.get("numbered") and e.get("folder") == top for e in lines):
+        return None
+    for e in lines:
+        if e["step"] == number and (e.get("numbered") or e.get("again")):
+            found = e
+    return found
+
+
+def belongs(folder, root, script=None, command=None, role=None):
+    """Which step a run without --step into `folder` is: ("again", the log line of that step) when it is a step
+    of the log again, ("apart", N) when it is a step of its own whose files lie in the numbered folder of step N,
+    or (None, None) when the folder belongs to no step.
+
+    A run into the folder of a step is that step again. Two cases differ: a run of the same script and command
+    as an earlier run into that folder is that run's step again (a figure drawn again); and a run of another
+    command whose own role (`role`: --role, or what the script says of the command) is not the step's role is a
+    step of its own (a comparison drawn from a spec that lies in the folder of the gene table's step): it gets
+    the next number, and its files stay where they were written."""
+    head = _step_again(folder, root)
+    if head is None:
+        return None, None
+    top = Path(os.path.relpath(Path(folder).resolve(), Path(root).resolve())).as_posix().split("/", 1)[0]
+    lines = read_log(root)
+    if script:
+        same = [e for e in lines if str(e.get("folder") or "").split("/", 1)[0] == top and
+                e.get("script") == script and e.get("command") == command]
+        if same:
+            number = same[-1]["step"]
+            mine = [e for e in lines if e["step"] == number and
+                    (e.get("numbered") or e.get("again") or "in_folder_of" in e)]
+            return "again", (mine or same)[-1]
+    if role in ROLES and role != head.get("role") and \
+            (head.get("script"), head.get("command")) != (script, command):
+        return "apart", head["step"]
+    return "again", head
+
+
+def _own_role(ns, st):
+    """The role a run gives itself: --role, else what the script says of the command; None for no mark."""
+    return getattr(ns, "session_role", None) or _words(st.get("role"), ns, st["dests"])
+
+
 def _finish(st, script, title, name, t0, tee):
     try:
         _record(st, script, title, name, t0, tee)
@@ -533,6 +801,7 @@ def _record(st, script, title, name, t0, tee):
     if ns is None:
         return
     numbered = st["folder"] is not None
+    again = apart = None
     if numbered:
         root, folder, step = st["root"], st["folder"], st["step"]
         if tee is not None:
@@ -547,11 +816,17 @@ def _record(st, script, title, name, t0, tee):
         root = log_folder(folder)
         if root is None:
             return                                           # no log was started with --step: nothing changes
-        step = next_step(root)
+        # a run into the folder of a step: that step again, or a step of its own (belongs)
+        how, what = belongs(folder, root, script, _command(ns, st["dests"]), _own_role(ns, st))
+        again = what if how == "again" else None
+        apart = what if how == "apart" else None
+        step = again["step"] if again else next_step(root)
     files = files_written(folder, t0, root, _taken_paths(root))
     cmd = _command(ns, st["dests"])
-    words = title.get(cmd, title.get(None)) if isinstance(title, dict) else title
-    text = getattr(ns, "session_title", None) or words or os.path.splitext(script)[0].replace("_", " ")
+    words = _words(title, ns, st["dests"])
+    text = getattr(ns, "session_title", None) or (again or {}).get("title") or _told["title"] or words or \
+        os.path.splitext(script)[0].replace("_", " ")
+    role = getattr(ns, "session_role", None) or (again or {}).get("role") or _words(st.get("role"), ns, st["dests"])
     rel = Path(os.path.relpath(Path(folder).resolve(), Path(root).resolve())).as_posix()
     entry = {
         "step": step,
@@ -565,8 +840,21 @@ def _record(st, script, title, name, t0, tee):
         "files": files[:MAX_FILES],
         "datasets": _datasets(ns),
     }
+    if role in ROLES:
+        entry["role"] = role
+    if again:
+        entry["again"] = True
+    if apart is not None:
+        entry["in_folder_of"] = apart
     if len(files) > MAX_FILES:
         entry["files_in_all"] = len(files)
     append(root, entry)
     if numbered:
         print(f"step {step}: {entry['title']} -> {folder} (logged in {Path(root) / LOG_NAME})")
+    elif again:
+        print(f"step {step} again: {entry['title']} -> {folder} (logged in {Path(root) / LOG_NAME})")
+    elif apart is not None:
+        near = os.path.relpath(root)
+        print(f"step {step}: {entry['title']} -> {folder}, a step of its own whose files lie in the folder of step "
+              f"{apart} (logged in {Path(root) / LOG_NAME}). Next time give --out-dir "
+              f"{root if near.startswith('..') else near} --step NAME, so that it gets a folder of its own.")

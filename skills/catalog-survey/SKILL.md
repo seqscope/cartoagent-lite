@@ -53,6 +53,9 @@ sets the user cares about, show the Datasets with their full Catalog addresses.
 - **Organisms are compared only inside one group:** human with other primates, mouse with rat and other rodents.
   The two groups are never put in one set.
 - **The ranking is a help, not a verdict.** It counts technologies first; the other criteria only break ties.
+- **Give both counts of technologies** when they differ: all technologies, and those with a section of the whole
+  organ. A section that holds one part only (an olfactory bulb, a hippocampus crop) stays in the set but is not
+  counted in the second number; name the technologies that only such sections give.
 
 ## 3 · Check before you rely on a set
 
@@ -65,6 +68,14 @@ The survey reads labels. Labels can be wrong.
 - **"Same region" is a person's judgement.** It is kept in the settings, one line per set, and a set nobody
   looked at is "not judged". After the user has looked at the sections of a set, add or change its line in their
   own settings file.
+- **A stage that is not stated is not a stage.** Most names state none. Such Datasets are put with the adult ones
+  so that the sets hold together, and they are marked "not stated". Before you rely on one, look at its source
+  for its age, and say "stage not stated" when you show it. A day after birth in a rodent name ("day 5", "P7") puts
+  the Dataset in a postnatal set; a day after a treatment, of an organoid or of a culture is not an age. The
+  stage is read from words, so read the reason of each Dataset you use: it names the text that gave the stage.
+- **Likely duplicate deposits are marked, not dropped.** Datasets of one platform, organism and tissue with the
+  same number of genes and of molecules are likely one section deposited twice, or Samples of one Multi-sample
+  dataset that share their gene counts. Use one of them per technology, or show that they differ.
 - **One Dataset can hold several sections** (serial sections, tissue microarrays). The survey counts it once.
 - **A new platform or a new way of naming a preparation** is not known to the rules until someone adds it. When a
   technology label looks wrong, show the Dataset's name and id and propose the change to the settings.

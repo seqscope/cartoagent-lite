@@ -1,9 +1,8 @@
 # The same structure in every platform: the cartoagent-lite scripts
 
-No install is needed: one script with three commands for the panels (sections 1 to 4) and one with two commands
-for the spread of marker genes beyond a region (section 5), run with `python3`. They need the Python packages
-numpy, pandas, matplotlib and Pillow (`python3 -m pip install numpy pandas matplotlib pillow`); the spread script
-is faster with scipy and runs without it.
+No install is needed: one script with three commands, run with `python3`. It needs the Python packages numpy,
+pandas, matplotlib and Pillow (`python3 -m pip install numpy pandas matplotlib pillow`). How far marker genes
+spread beyond a region is another script, with its own commands page in skill `boundary-spread`.
 
 ## Where the script is
 
@@ -31,41 +30,68 @@ test -f "$LITE/cartoagent_lite/platform_panels.py" || echo "LITE is not the cart
 Every command takes `--out-dir` (results) and `--work` (working files: punkst, and the molecules read, which are
 kept so that a second run reads nothing again).
 
+**Steps.** Give every new step `--out-dir results --step NAME`, as the commands below do: each run then gets a
+numbered folder (`results/01-genes/`, `results/02-overview/`, ...), a line in `results/results.log.jsonl`, and a
+place on the summary page that `report.py` writes (skill `present-results`). `<NN>` below is the number a step was
+given; the run prints it. A file that no logged run wrote, such as a gene table written without `--step` before
+the first step, is not on the page.
+
 ## 1 · Which genes each Dataset has
 
 ```bash
 python3 "$LITE/cartoagent_lite/platform_panels.py" genes --tissue "<tissue>" \
     --datasets s3://<bucket>/<path A>/catalog.yaml s3://<bucket>/<path B>/catalog.yaml \
-    --genes <GENE1>,<GENE2>,<GENE3> --out-dir results/cross-platform --work work
+    --genes <GENE1>,<GENE2>,<GENE3> --out-dir results --work work --step genes
 ```
 
-It prints one row per Dataset with the molecules of each gene (or "not on it"), names the genes that are on every
+It prints one row per Dataset with the molecules of each gene (or "not on it"; "0 (listed)" for a gene the Dataset
+lists without any molecule; "no counts" where the Dataset gives no number), names the genes that are on every
 panel, and writes:
 
 - `gene_table.tsv`: per Dataset and gene: `on_panel`, `name_in_dataset` (the Dataset's spelling), `molecules`,
   `rank` (1 = the Dataset's most abundant gene), with the Dataset's `platform`, `organism`, `disease`, `n_genes`
-  and `n_molecules`;
+  and `n_molecules`, and `state`: "measured", "not on the panel", "listed, no molecules" or "counts not
+  available". Only "measured" counts for "on every panel";
 - `SELECTION.md`, started: the Datasets considered, and empty tables for the Dataset chosen per technology, the
   genes with their references, and the fields. You complete it;
-- `panels.yaml`, started: the spec that `draw` reads, with the lines to fill in marked TODO.
+- `panels.yaml`, started: the spec that `draw` reads, with the lines to fill in marked TODO. Each panel's label is
+  the technology as skill `catalog-survey` names it (platform, chemistry and preparation, such as "CosMx-SMI 1k
+  FFPE"), followed by the organism and the disease where these differ between the Datasets of the set. Two panels
+  that would still share a label get their Dataset id after it.
 
-A `SELECTION.md` or `panels.yaml` that is already there is left as it is.
+A `SELECTION.md` or `panels.yaml` that is already there is left as it is. All three stay in the step's folder
+(`results/<NN>-genes/`), so the summary page lists them with the step; complete `SELECTION.md` there.
 
 ## 2 · Find the field
 
 ```bash
+python3 "$LITE/cartoagent_lite/platform_panels.py" overview \
+    --dataset s3://<bucket>/<path A>/catalog.yaml s3://<bucket>/<path B>/catalog.yaml \
+    --genes <GENE1>,<GENE2> --out-dir results --work work --step overview
 python3 "$LITE/cartoagent_lite/platform_panels.py" overview --dataset s3://<bucket>/<path A>/catalog.yaml \
-    --genes <GENE1>,<GENE2> --out-dir results/cross-platform/overview --work work
-python3 "$LITE/cartoagent_lite/platform_panels.py" overview --dataset s3://<bucket>/<path A>/catalog.yaml \
-    --genes <GENE1>,<GENE2> --box <x0>,<y0>,<x1>,<y1> --name <dataset>-crop --out-dir results/cross-platform/overview
+    --genes <GENE1>,<GENE2> --box <x0>,<y0>,<x1>,<y1> --name <dataset>-crop --out-dir results/<NN>-overview \
+    --work work
+python3 "$LITE/cartoagent_lite/platform_panels.py" overview --spec results/<NN>-genes/panels.yaml \
+    --out-dir results --work work --step fields
 ```
 
+- **The first run of a step takes `--step`; further runs of the same step** (a crop at full detail, other genes)
+  take `--out-dir results/<NN>-<name>`, the step's numbered folder, and no `--step`. They are then that step
+  again, with its number and title, and the summary page shows them together.
+- **Several Datasets** after `--dataset` are drawn on one sheet, each under its technology and id: one picture
+  (`overview.png`, or `--name`) and one step for the whole set. A Dataset with none of the genes is left out and
+  named in the note beside the picture.
+- **With `--spec`** the Datasets, the genes, the gene colours and the panel labels come from the spec
+  (`--dataset` and `--genes` still overrule), and the field of each panel that has a centre is drawn as a box.
 - Without `--box` it draws the whole Sample from a thinned zoom level (4 levels above the deepest; `--zoom` sets
   another). Use it to find the place, never to count.
-- With `--box` it draws every molecule of the box.
+- With `--box` (one Dataset) it draws every molecule of the box.
 - The axes are the Dataset's own µm, y growing downwards. Read the field's centre off them. For an expansion assay
   these are the expanded coordinates: give the centre as you read it.
-- `--dot` sets the dot size of the picture. It is a working picture: it is not a result and has no scale bar.
+- `--dot` sets the dot size of the picture. It is a working picture: it is not a result and has no scale bar. Its
+  legend names the genes, without counts.
+- The default title of the step is built from the options, such as "Overview: <technology> · <dataset>
+  (<GENE1>, <GENE2>)" or "Overview: <tissue>, 4 Datasets (<GENE1>, <GENE2>)".
 
 ## 3 · The spec
 
@@ -98,131 +124,96 @@ panels:
   main genes relies on the first added gene it has.
 - `expansion: <factor>` on a panel overrules the table of expansion assays, `$LITE/data/expansion.tsv` (looked up
   by Dataset id, then by platform; every other Dataset is 1). With a factor the panel covers factor times the
-  field in the Dataset's own coordinates, which is the same tissue area, and its scale bar is in tissue µm and
-  says "expansion-corrected".
+  field in the Dataset's own coordinates, which is the same tissue area, and its scale bar is in tissue µm. The
+  caption says that the panel is expansion-corrected; nothing is written into the picture.
+- `bin_um: <side>` on a panel gives the side of the platform's squares in the Dataset's coordinates, for a
+  platform that reports counts per square (0: the molecules have places of their own). Without it the script
+  looks: when the places read lie on a regular lattice of 0.4 µm or more, the panel is treated as squares. The
+  molecules of a square are then drawn at random places inside it (the same places in every run), because a dot
+  smaller than the square, drawn at every centre, leaves a regular mesh of dark lines.
 - More than 5 genes, two genes with one colour, or a panel without a centre stop the script with one sentence.
 
 ## 4 · Draw
 
 ```bash
-python3 "$LITE/cartoagent_lite/platform_panels.py" draw --spec results/cross-platform/panels.yaml --work work
-python3 "$LITE/cartoagent_lite/platform_panels.py" draw --spec results/cross-platform/panels.yaml --work work \
-    --only "<label of one panel>"
+python3 "$LITE/cartoagent_lite/platform_panels.py" draw --spec results/<NN>-genes/panels.yaml \
+    --out-dir results --work work --step figure
+python3 "$LITE/cartoagent_lite/platform_panels.py" draw --spec results/<NN>-genes/panels.yaml \
+    --out-dir results/<NN>-figure --work work --only "<label of one panel>"
+python3 "$LITE/cartoagent_lite/platform_panels.py" draw \
+    --spec results/<NN>-<set 1>-genes/panels.yaml results/<NN>-<set 2>-genes/panels.yaml \
+    --out-dir results --work work --step figure
 ```
+
+Keep every spec inside the results folder (the `genes` step starts it there), so that the ZIP holds it and the
+step's command can be run again from the hand-over. A spec that lies outside the folder of its figure is copied
+beside the figure as `figure.spec.yaml` (or `.json`).
+
+The figure is a step of its own (`--step figure`), with the role of a result: the summary page lists it under
+"Main figures". To draw it again, or one panel of it (`--only`), give that step's folder as `--out-dir` and no
+`--step`. A draw with no `--out-dir` and no `--step` writes beside the spec; when the spec lies in the folder of
+another step (the gene table's), draw stops with one sentence instead of filing the figure as part of that step.
+
+**When it does not draw.** The command stops with one sentence and writes nothing when
+
+- the spec has one panel only (a comparison needs two Datasets or more),
+- no gene of role main or added is measured in every Dataset of the spec, or
+- a Dataset has fewer than two of the genes (for a spec of one gene: not that gene).
+
+"Measured" means listed with molecules: a gene listed with zero molecules does not count. Most stops come before
+any field is read; a gene whose counts are not available is judged after its field was read (molecules there
+count as measured), and the stop then still writes no panel. A figure that an earlier run drew into the same
+folder is removed with its panels at the stop (one line says so), so that no figure stays behind that looks like a comparison
+of the changed spec. Choose genes that every panel has, or drop the panel; otherwise name the set as not
+compared. `--draw-anyway` draws the figure all the same. Its caption then begins with
+"Not a comparison of like with like", one line of the run says so, and the step is filed as working material,
+not as a result, with the title "<structure>: N panels, not a comparison (drawn anyway)".
+
+**Several specs** after `--spec` are drawn one after the other, so no script of your own is needed for many sets.
+With `--step NAME` each spec becomes a step of its own, named `NAME-<the spec's folder>`; without it each spec
+writes beside itself, or into a folder of its own inside `--out-dir`. A spec that is not drawn does not stop the
+others and gets no step: its error line starts with the spec's path, and the command ends with exit 2 and a last
+line that names every spec not drawn. Write each such set into the notes as not compared, with the reason, so
+that the summary page says it. The default title of a step is "<structure> on N technologies", and the Datasets
+of the spec are recorded with the step.
 
 It writes beside the spec (or into `--out-dir`):
 
 | File | What it holds |
 |---|---|
-| `out/<panel>.png` | one panel, with its scale bar; `out/<panel>.json` says what was drawn (the field, the molecules of each gene inside it, the genes not on the panel) |
-| `figure.png` | the grid at full size: the label above each panel, in grey the genes that panel lacks, one legend row |
+| `out/<panel>.png` | one panel, with its scale bar on a dark box; `out/<panel>.json` says what was drawn (the field, the molecules of each gene inside it, the genes not on the panel) |
+| `figure.png` | the grid at full size: the label above each panel, in grey the genes that panel lacks or lists without molecules, one legend row |
 | `figure_preview.png` | the same, 2000 pixels wide, for looking and sending |
-| `coverage.tsv` | per panel and gene: `on_panel`, `name_in_dataset`, `molecules_in_dataset`, `molecules_in_field`, `role`, and `relies_on` (yes for the added marker a panel relies on) |
-| `figure.caption.md` | the caption: the field, the scale bar, the genes with what they mark, each panel's Dataset address and field, which panels lack which gene |
-| `settings.json` | every value used, the defaults included |
+| `coverage.tsv` | per panel and gene: `on_panel`, `name_in_dataset`, `molecules_in_dataset`, `molecules_in_field`, `role`, `relies_on` (yes for the added marker a panel relies on), `state` (as in the gene table; a gene without counts that has molecules in the field is "measured"), `field_share_dots` (the share of the field its dots cover, 0 to 1), `field_share_tissue` (the share of the field that is tissue) and `panel_notes` |
+| `figure.caption.md` | the caption. First what the reader needs: the field, the scale bar, the genes with their colours and what they mark, and panel by panel what it lacks and what was noted. Then, under the heading "Settings", every value: colours as numbers, radii, each panel's Dataset address and field, the molecules in each field |
+| `field_locations.png`, `field_locations.caption.md` | every Dataset's whole Sample (a thinned copy) with the field of its panel as a box. Look at it to check that each field lies where you meant. `--no-field-picture` leaves it out (it reads a thinned copy of every Sample) |
+| `settings.json` | every value used, the defaults and the thresholds below included |
+| `figure.spec.yaml` | a copy of the spec, only when the spec lies outside this folder |
+
+**What it says about each panel.** One line per panel gives the molecules of each gene in the field, the share of
+the field under dots and the share that is tissue, and one of these notes where it applies (the same words are in
+`panel_notes` and in the caption):
+
+| Note | When | Setting in the script |
+|---|---|---|
+| full | the dots of one gene cover 50 % of the field or more | `FULL_SHARE` |
+| nearly empty | the dots of all genes together cover less than 5 % of the field | `EMPTY_SHARE` |
+| field partly outside tissue | tissue in less than 90 % of the field. The field is cut into squares of 50 µm; a square with a molecule of any gene in the files read is tissue. Not said for a thin Dataset (fewer than 10 molecules per tissue square) | `TISSUE_MIN_SHARE`, `TISSUE_CELL_UM`, `TISSUE_MIN_PER_CELL` |
+
+A pixel counts as covered by a gene when at least half of one dot's opacity lies on it (`DOT_SHOWS`). The notes
+are prompts to look, not verdicts. A ratio of `molecules_in_field` between two panels describes those two fields;
+it is not the sensitivity of a platform.
 
 How a panel is drawn: black background; each molecule is a disc of the gene's radius and opacity (a record that
-carries a count, as on a spot platform, is drawn as that many discs in one place); the first gene of the spec is
-on top. `--only` draws the panel with that label again and keeps the others; give it once per panel.
-
-## 5 · How far marker genes spread beyond a region
-
-Skill section 8 says when to use this and how to read it. One run per Dataset, then one run that puts them
-together. Each Dataset needs an outline file of the regions in its own coordinates (GeoJSON; a CartoScope ROI
-file, a Feature or a FeatureCollection; holes and several parts are read), with the same region names in every
-Dataset.
-
-```bash
-python3 "$LITE/cartoagent_lite/boundary_spread.py" measure --dataset s3://<bucket>/<path A>/catalog.yaml \
-    --rois regions_A.geojson --region-genes "<region 1>=<GENE1>,<GENE2>" --region-genes "<region 2>=<GENE3>,<GENE4>" \
-    --pool --control-genes <GENE5> --mask-others --out-dir results --work work --step spread-A \
-    --title "<platform A>: marker genes by the distance from their region"
-python3 "$LITE/cartoagent_lite/boundary_spread.py" measure --dataset s3://<bucket>/<path B>/catalog.yaml \
-    --rois regions_B.geojson --region-genes "<region 1>=<GENE1>,<GENE2>" --region-genes "<region 2>=<GENE3>,<GENE4>" \
-    --pool --control-genes <GENE5> --mask-others --pixel 2 --out-dir results --work work --step spread-B \
-    --title "<platform B>: marker genes by the distance from their region"
-python3 "$LITE/cartoagent_lite/boundary_spread.py" compare \
-    --table "<platform A>=results/01-spread-A/01-spread-A.bands.tsv" \
-    --table "<platform B>=results/02-spread-B/02-spread-B.bands.tsv" \
-    --out-dir results --step spread-platforms --title "Marker genes by the distance from their region, per platform"
-```
-
-`measure` reads the molecules of one box around each region (its bounds plus the distance measured; boxes that
-overlap are read once) and keeps the table in `--work`, so a second run reads nothing again. Only the tiles of
-that box are fetched; how long the reading takes depends on the box and the network. The measuring itself takes
-seconds once the molecules are read: about 1 s for a square region 2 mm across, about 10 s for a round one 3 mm
-across. Where no punkst can run the molecules are read with Python (about 25,000 a second) and one line says so.
-`--punkst PATH` names the punkst program.
-
-| Option of `measure` | Default | What it does |
-|---|---|---|
-| `--rois FILE` | required | the outline file; repeat for more files. `--regions NAME,NAME` measures only those |
-| `--genes G,G` | none | marker genes measured in every region |
-| `--region-genes NAME=G,G` | none | marker genes of one region; repeat per region |
-| `--pool` | off | adds the line `(markers together)`: the marker genes of a region counted as one |
-| `--control-genes G,G` | none | genes that do not belong to the regions. The line `(all molecules)` is always added |
-| `--mask-others` | off | leaves the other regions of the outline files out of the area and of the counts |
-| `--mask FILE` | none | more regions to leave out (a neighbour that also expresses the gene); repeat. `--mask-margin UM` widens every masked region (default 0) |
-| `--band UM` | 5 | the width of a distance band |
-| `--max-distance UM` | 100 | how far outside the outline to measure; a whole number of bands. `--inside-distance UM` limits how deep the bands of the table and the figure go (default: the same); the summary does not change with it |
-| `--background-from UM` | 60 % of `--max-distance` | the background is the density from here to `--max-distance` |
-| `--near UM` | 10 | the strip just outside whose density is reported |
-| `--pixel UM` | 0 | the side of the platform's squares or bins (2 for Visium HD at full detail). Each molecule is placed at random inside its square (`--seed`, default 0), and `--band` must be at least this wide. 0: molecules have their own places |
-| `--cell UM` | 1 | the grid on which the areas are counted, at most half of `--band`; each cell is measured at one random point inside it, so a band's area is right whatever the band and the cell. A region larger than about 4 mm across gets 2 µm cells by itself, with a note; no edge narrower than about one cell can be measured |
-| `--tissue-cell UM` | 20 | a square of this size without any molecule is not tissue and has no area; 0: everything is tissue |
-| `--value` | `relative` | y of the figure: `relative` (density / core density), `excess` (the background taken off first) or `density` (molecules per 100 µm²) |
-| `--no-plot`, `--pdf`, `--font-size`, `--dpi` | | tables only; a PDF beside each line figure; the figure's text size and resolution |
-| `--name NAME` | the numbered folder's name (such as `01-spread-A`), else `spread` | the first part of the file names; two steps never write files of one name |
-
-`compare` takes `--table LABEL=FILE` once per Dataset (the band table of a `measure` run and the label of its
-line; the summary table beside it is read too), `--genes G,G` (default: every marker gene; give
-`"(markers together)"` for the pooled line), `--regions NAME,NAME` (default: every region), and `--value`, `--pdf`,
-`--font-size`, `--dpi`, `--name` and `--out-dir` as above. Regions and genes are matched by name, without regard
-to case.
-
-| File of `measure` | What it holds |
-|---|---|
-| `<name>.<region>.map.png`, `.map.caption.md` | the measured area: the region (orange), 0 to the background distance (pale orange), the background ring (pale blue), tissue (grey), no tissue or masked (white), masked outlines (red). Look at it first |
-| `<name>.<region>.png`, `.caption.md` | density against the distance from the outline, one line per gene: markers solid, the markers together black, controls dashed, all molecules dotted. Bands that hold less than 3 % of the region's area are not drawn |
-| `<name>.bands.tsv` | per region, gene and band: `region gene role band d_start d_end d_mid area_um2 count density relative relative_excess`. `role`: marker, pooled, control or all. `density`: molecules per 100 µm². `relative` = density / core density; `relative_excess` = (density − background) / (core − background) |
-| `<name>.summary.tsv` | per region and gene: `region_area_um2 inside_count inside_density core_density near_density background_density contrast step_z near_ratio outside_count outside_share outside_share_se outside_share_raw outside_width_um d90_um d50_um d10_um edge_width_um edge_width_se band_um pixel_um` |
-| `<name>.settings.txt` | every value used, the definitions, and the notes of the run |
-
-In the summary: `step_z` is the core density above the background in standard errors of counting noise. The
-numbers of a step (`near_ratio` to `edge_width_se`) are left empty unless `step_z` is at least 3, so a gene spread
-evenly gets none of them by chance. `near_ratio` is the density of the near strip above background over that of
-the core;
-`outside_share` counts molecules above background from 0 to `--background-from`, and `outside_share_raw` counts
-all of them; `outside_width_um` is the strip width of skill section 8; `d90_um`, `d50_um` and `d10_um` are read
-from bands of about 1 µm (at least one grid cell) after the profile is made to fall steadily outward, from
-`--max-distance` inside to `--max-distance` outside, so they change neither with `--band` nor with
-`--inside-distance`;
-`edge_width_um` = `d10_um` − `d90_um`. The two `_se` columns say how much the number moves when every count is
-drawn again 200 times (counting noise only, not the outline). The line of all molecules places the molecules of a
-grid cell at the cell's random point, not each at its own place. Distances are exact within 20 µm of the outline;
-farther out they can be up to about two grid cells too far near curved or sharp parts of the outline, nearly
-always less than half a cell, the same for the areas and the molecules.
-
-`compare` writes, per region and gene, `<name>.<region>.<gene>.png` (one line per Dataset) with its
-`.caption.md`, and `<name>.bands.tsv` and `<name>.summary.tsv` with the column `dataset` (the label) in front. It
-prints the summaries side by side. A figure draws at most 10 lines; with more tables the rest are named in the
-caption and in a note.
-
-Notes the script prints: a gene with no molecule near a region (not on the panel, or spelled another way; names
-are matched without regard to case), a region so large that the areas are counted on larger cells, molecules
-that sit on a regular lattice when `--pixel` was not given (a tilted lattice is not noticed: know the platform), a
-region not measured because no part of it lies in tissue that counts (outside the section, or masked; the other
-regions are measured), more than 10 marker genes (the figure draws 10, the tables hold all), and a control gene
-or the line of all molecules that is not flat across the outline (the same sentence is in the caption). Two
-regions whose names give the same file name get `_2`, `_3`. The script stops with one sentence when the parts of
-a region overlap (merge them into one outline), when `--max-distance` is not a whole number of bands, and when
-the grid cell is more than half a band.
+carries a count, as on a spot platform, is drawn as that many discs in one place, or, on a platform of squares,
+at random places inside its square); the first gene of the spec is on top. `--only` draws the panel with that
+label again and keeps the others; give it once per panel, with one spec.
 
 ## Not here
 
-No upload and no git commit. The scripts of this skill write no page of their own: give each run `--out-dir results
---step NAME`, and at the end hand over the summary page and the ZIP that `report.py` writes (skill
-`present-results`). No score of how localized a gene is: which genes to use is your
+No upload and no git commit. The script of this skill writes no page of its own: give each new step `--out-dir
+results --step NAME` (a run into a step again: that step's folder and no `--step`), and at the end hand over the
+summary page and the ZIP that `report.py` writes (skill `present-results`). No score of how localized a gene is: which genes to use is your
 choice from references and from the overviews. Panels of several figures on one page, fields from an ROI file and
-whole-organ fields are not drawn by the panel script. The spread script places no outline: the regions come from
-you. It does not line the Datasets up with each other, and it runs no test.
+whole-organ fields are not drawn by the panel script. It proposes no field: you choose each centre from the
+overviews. It does not line the Datasets up with each other, and it runs no test.

@@ -2,9 +2,8 @@
 name: cross-platform-benchmark
 description: >
   Show the same structure in every platform at one magnification with the same few genes: a gene table, panels
-  with scale bars, one grid figure and its caption. Also measure how far marker genes spread beyond the outline
-  of their structure in each platform. Use for "compare platforms on this tissue", "cross-platform gene figure",
-  "lateral diffusion", "signal outside the layer".
+  with scale bars, one grid figure and its caption. Use for "compare platforms on this tissue", "cross-platform
+  gene figure", "the same structure on every technology".
 ---
 
 <!-- This file is kept in cartoagent-lite (skills/cross-platform-benchmark/). -->
@@ -26,8 +25,8 @@ and no git commit is made. The skill draws no page of its own: the session's res
 agent's instructions say for every analysis (in cartoagent-lite: one summary page and one ZIP, skill
 `present-results`). The caption is a text file beside the figure, never text inside it.
 
-**A measure, too.** Section 8 measures, per platform, how far the molecules of marker genes lie beyond the outline
-of the structure they belong to. It is a table and a line figure, not a panel.
+**A measure, too.** How far the molecules of marker genes lie beyond the outline of their structure, per platform,
+is measured by skill `boundary-spread`: a table and a line figure, not a panel.
 
 **Whose judgement.** The script counts and draws. Which Dataset stands for a technology, which structure, which
 genes and which field are choices you make with the user, from references and from looking at the tissue. There is
@@ -49,6 +48,10 @@ reason into the selection file that the first command starts.
   section labelled as one organ can hold its neighbour, and that decides what the set can compare.
 - **When the stage is not stated, read it from the genes** (embryonic against adult globins, late
   differentiation markers). When stages differ, put the stage in every panel's label.
+- **Likely copies and unstated stages.** Where the survey (skill `catalog-survey`) marks Datasets as likely
+  copies of one deposit, use one of each group. Where it gives the stage as "not stated", the panel's label says
+  how the stage is known: the stage read from the genes with "by genes" ("adult by genes"), or "stage not
+  stated" when the genes do not tell. Never a bare "adult" for such a panel.
 - **One Dataset can hold several sections** (serial sections, tissue microarray cores). Choose the field in one
   intact, normal-looking section.
 - **Expansion assays.** Some assays expand the tissue, and their coordinates are tissue µm times the factor. The
@@ -60,6 +63,9 @@ reason into the selection file that the first command starts.
 
 - Choose a structure that every section holds and that spans about 0.3 to 1.5 mm. A smaller one needs a higher
   magnification than the rest; a larger one does not fit a panel.
+- **A structure is one named piece of anatomy at one place:** the glomeruli of the outer cortex, the granule
+  layer of the dentate gyrus, the crypts of the distal colon. A kind of tissue ("cartilage", "muscle",
+  "epithelium") is not a structure: two sections can both hold it and still show different things.
 - List, from the literature, genes known to mark a structure of this tissue. For each, write the structure it
   marks, how strongly it is expressed, and one reference.
 - Include one **context** gene: a gene that outlines a neighbouring boundary. It gives every panel a shared
@@ -77,6 +83,10 @@ many molecules it has.
   recognisable shape. A few hundred usually does not.
 - **Very highly expressed genes** are often left off imaging panels. Expect them on sequencing platforms only.
 - A gene that is not on a panel has no molecules there. Never read its absence as low expression.
+- **Listed is not measured.** A gene can be listed for a Dataset and have no molecule at all, or the Dataset can
+  give no counts for it. The gene table shows both as states of their own, and neither counts as "on every
+  panel". Treat a gene listed with no molecules like a gene the panel lacks: an empty panel then says nothing
+  about the tissue. Where the counts are not available, look at an overview before you rely on the gene.
 
 ### 3b · A Dataset lacks the textbook marker
 
@@ -111,6 +121,14 @@ yellow, cyan and white; a fifth (orange) only if it stays distinct.
 
 ## 4 · Which gene sets to draw
 
+**First look for a gene that every panel has.** A figure compares only when at least one main or added gene is
+measured in every Dataset, and every Dataset has at least two of the genes. The gene table names the genes that
+are on every panel. With none, try other markers of the structure (section 3b), or drop the Dataset that lacks
+them. If there is still none, **do not draw the figure**: name the set as not compared, with the reason, in one
+sentence. The draw command refuses such a figure and says why. It can be overruled (commands page) for a picture
+that is wanted all the same; its caption then begins by saying that it is not a comparison, and you must not
+describe it as one.
+
 For each gene set that is left, count the Datasets where every gene is present and abundant, and the Datasets
 where the structure has the same shape. Rank the gene sets by:
 
@@ -119,16 +137,27 @@ where the structure has the same shape. Rank the gene sets by:
 3. whether the genes are well-known markers.
 
 - Each option should be a different structure or gene set, not a small variant of another.
-- Sequencing and imaging platforms often split: a gene set that covers every sequencing platform and not the
-  imaging ones is a fair option, and its caption says which panels lack the gene.
-- Show the user the options and let them choose.
+- Sequencing and imaging platforms often split. A gene that only the sequencing platforms have is a fair main
+  gene only when the imaging panels still share another main or added gene with the rest (section 3b), and the
+  caption then says which panels lack it. Without such a shared gene, either leave the imaging panels out (a
+  figure of the sequencing platforms, the others named as not compared) or draw nothing.
+- **With the user there:** show the options and let them choose.
+- **In a run without stops** (nobody to ask): draw one figure per set of Datasets, the option that ranks first.
+  Draw a second figure only for a different structure that every kept section holds, never for a variant of the
+  first. Say in the notes that the choice was yours.
+- **"Not drawn" is a result.** When fewer than two sections hold the structure (section 7), or no gene is shared,
+  write one sentence that says so and draw nothing.
 
 ## 5 · One field per Dataset
 
 - **One field size for all panels,** in µm of tissue: the largest instance of the structure fits whole, and the
   smallest still fills a good part of the panel.
-- **Find the field on an overview** of each Dataset (commands page), then on a crop at full detail. The whole-
-  section overview is a thinned copy: use it to find the place, never to count.
+- **Find the field on an overview** (commands page), then on a crop at full detail. One command draws all
+  Datasets of the set on one sheet, each under its technology, as one step: do that instead of one overview per
+  Dataset. The whole-section overview is a thinned copy: use it to find the place, never to count.
+- **Check where each field lies.** The draw command also writes a picture of every Dataset's whole section with
+  the field as a box. Look at it: it shows a field that sits in the wrong organ, on the edge of the tissue or in
+  another part of the section than in the other panels.
 - **Turn and mirror a panel** so that the structure faces the same way in all of them. Where the structure is too
   faint to orient, use anatomy (which side is the capsule, the midline, the lumen).
 - **Similar place, not similar size:** take the same position in the organ in every section.
@@ -139,81 +168,36 @@ where the structure has the same shape. Rank the gene sets by:
   densest, the sparsest and one in between. The dense panel must not fill up, and the sparse one must stay
   visible.
 - List the genes top first: the sparsest marker on top, the context gene last, smaller and more transparent.
-- **Depth can differ 70-fold between platforms.** With one setting per gene the deep panel looks nearly full and
-  the shallow one sparse. That contrast is part of the comparison: keep one setting per gene, and say so in the
-  caption. Do not scale dots per panel unless the user asks for it.
+- **The number of molecules in a field can differ many-fold between panels.** Keep one setting per gene all the
+  same, and do not scale dots per panel unless the user asks for it.
+- **The draw command says when a panel is full, nearly empty, or partly outside the tissue,** and the coverage
+  table gives, per panel and gene, the share of the field under dots and the share that is tissue. A full panel
+  shows a colour, not a structure: make the dots smaller or more transparent for every panel. A nearly empty
+  panel shows nothing: say so, or drop it. A field partly outside the tissue is moved.
+- **A ratio of counts between two panels describes those two fields.** Never write it as the sensitivity or the
+  depth of a platform, and give no cause for it: the two fields differ in sample, place, section thickness and
+  panel as well as in platform. Write "this field holds about N times the molecules of that one", and stop
+  there.
 
 ## 7 · Draw, look, choose
 
 1. Draw the figure (commands page).
 2. **Look at every panel and at the grid.** Check that the scale bars have the same length, that every gene of
-   the legend is drawn, that each panel holds the structure, and that the coverage table lists as missing only
-   genes the platform lacks.
-3. Draw one panel again after moving its field; the others are kept.
-4. Show the user the preview picture with the caption and the coverage table, and let them choose among options.
-5. Complete the selection file: the Datasets chosen and not chosen, the genes with their references, the fields,
-   and what the user decided.
-
-## 8 · How far a marker gene spreads beyond its structure
-
-Use this when the question is the lateral spread of a platform: a marker gene belongs to one structure (a cell
-layer, a nucleus, a gland), and on a perfect platform its molecules would stop at the structure's outline. How
-much of the signal lies just outside, and how fast does it fall off? Together with the density inside the
-structure (the sensitivity), this is a number per platform to set beside the panels.
-
-**The whole region is measured.** Every molecule of the gene near the region counts, by its distance to the
-nearest point of the region's outline: below 0 inside, above 0 outside. The area of each distance band is the true
-area of that band around the region, whatever its shape, with holes and several parts. No strip is placed by
-hand, so nothing depends on where a strip would have been put.
-
-**What you need per Dataset.**
-
-- The region as an outline file in that Dataset's own coordinates (skill `define-regions` makes one from factors;
-  skill `cartoscope-roi-geojson` downloads one drawn in CartoScope). Each Dataset is another section, so each needs
-  its own outline. Draw them by the same rule in every Dataset, and give the regions the same names.
-- The marker genes of each region: a few genes known to be made by the cells of that structure and little
-  elsewhere nearby. Prefer genes whose mRNA stays in the cell body. A gene whose mRNA travels into cell
-  processes spreads for a biological reason.
-- One or more control genes that do not belong to the structure.
-- For a platform of squares or bins, the side of a square in µm.
-
-**Steps.**
-
-1. Measure each Dataset (commands page). Look at the map of the measured area first: the region, the ring
-   around it, the background ring and the tissue. A wrong outline makes every number wrong.
-2. Look at the line figure of each region: density against distance, one line per gene.
-3. Put the Datasets into one figure per gene and region (commands page), and read the summaries side by side.
-
-**How to read the numbers** (one row per region and gene):
-
-| Number | What it says |
-|---|---|
-| density inside, density in the core | molecules per 100 µm²: the sensitivity. The core is the half of the region's area that lies deepest, away from the outline |
-| background density | the density far outside (a ring you set; by default the outer 40 % of the measured distance) |
-| contrast | core over background. When the core is not above the background by more than counting noise (3 standard errors), or is below it, the gene makes no step down at this outline, the numbers below are left empty, and the sentence says which |
-| share outside | of the gene's molecules above background, the share that lies outside the outline |
-| strip width | the width of the strip those outside molecules would fill at the core density, in µm. Unlike the share, it does not grow just because a region is thin |
-| the 90 %, 50 % and 10 % places | where the density, with the background taken off, has fallen to that part of the core level; a place below 0 is inside the outline |
-| edge width | the 10 % place minus the 90 % place, in µm: how wide the fall is. It comes with a standard error from counting noise |
-
-- **More spread** shows as a wider edge, a wider strip and a larger share outside.
-- **Trust the edge width most between platforms.** An outline drawn a few µm too wide or too narrow moves the
-  share and the strip width, and it moves the 50 % place by the same amount. It does not move the edge width. A
-  wobbly outline widens the edge in every platform.
-- **A floor.** The edge is never sharper than the structure itself: cells sit across the outline, and the outline
-  is drawn by hand or from a smoothed map. Compare platforms with each other, not with 0.
-- **Squares and bins.** No spread below the side of a square can be measured.
-- **Few molecules.** When the standard error of the edge width is as large as the difference between two
-  platforms, there is no finding. Count the marker genes of a region together (commands page) and read that line.
-- **A neighbour that also expresses the gene** raises the density outside. Leave the neighbour out of the measured
-  area, or shorten the distance measured.
-- **The control gene and the line of all molecules** should be flat across the outline. If they step at 0, the
-  tissue itself changes there (more cells, more RNA), and part of the marker's step is not spread. The script
-  says so in a note and in the caption. When all molecules fall with an edge about as wide as the markers', the
-  markers' edge at this outline cannot be read as the platform's spread; compare platforms on it only side by
-  side. A control gene far lower inside than outside (a gene of the cells around the structure) is not flat
-  either: it shows that the tissue changes at the outline, not that it is a good control.
-- The numbers describe. None is a test, and two platforms are never the same piece of tissue.
+   the legend is drawn, and that the coverage table lists as missing only genes the platform lacks.
+3. **Write one line per panel: "structure seen: yes", "no" or "cannot tell",** with a few words on what is
+   there. Judge the structure named in section 2, not the tissue around it.
+   - A "no" panel is moved to a field that holds the structure and drawn again (the others are kept), or it is
+     dropped from the figure, and the notes say so.
+   - "Cannot tell" stays in the figure and is said in the text.
+   - **Fewer than two "yes" panels: there is no figure.** Write one sentence instead.
+4. **A halo or a blur around a structure** is described as what is seen: "looks blurred in this picture", "has a
+   halo in this picture". Give no distance, and no cause: not "diffusion", not "a large structure". A picture
+   cannot tell spread from a thick section, a large structure or dense dots. Name the set as a candidate for the
+   spread measure (skill `boundary-spread`), which is the place for a number.
+5. With the user there, show the preview picture with the caption and the coverage table, and let them choose
+   among options. In a run without stops, keep to one figure per set (section 4).
+6. Complete the selection file: the Datasets chosen and not chosen, the genes with their references, the fields,
+   the line per panel, and what the user decided or what you chose in their place.
 
 ## Pitfalls
 
@@ -224,4 +208,7 @@ hand, so nothing depends on where a strip would have been put.
   spelling each Dataset uses.
 - **The fields are chosen by eye.** They are not registered to each other; say so with the figure.
 - **Two panels never show the same piece of tissue.** Differences between panels mix the platform, the sample and
-  the place.
+  the place. A ratio of counts between two panels is about those two fields, never about what a platform can
+  detect.
+- **Records that are squares.** On a platform that reports counts per square, the script draws the molecules of a
+  square at random places inside it, and the caption says so. It is a way of drawing, not data.

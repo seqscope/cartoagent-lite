@@ -39,8 +39,9 @@ One line per skill (the skill folders are in `skills/`):
 | `cartoscope-bookmark` | Keeps a CartoScope view as a Bookmark file: writes one from a settings file with no browser, checks one against the analysis, reads one back into ROI files and settings, and uploads or downloads it in CartoScope with no account. |
 | `cartoscope-burst-draw` | Turns each polygon you draw in CartoScope into a named, numbered ROI, checks the positions with reference ROIs and corrects a drift afterwards. Shared with cartoagent. |
 | `cartoscope-xr-segmentation` | Turns Xenium Ranger cell boundaries into CartoScope ROIs, keeping only cells inside a chosen ROI. |
-| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, what makes two technologies, the minimum of two, the ranking. Each run writes the settings it used and, for every Dataset, whether it was included and why. |
-| `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file and a settings file. Drawn from the data, with no browser. Also how far marker genes spread beyond the outline of their region in each platform: the density by the signed distance to the outline over the whole region, with the true area of every distance band, a summary per gene (density inside, background, share outside, edge width) and one figure with a line per Dataset (`boundary_spread.py`). |
+| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, the stages (a Dataset whose name states none is marked "not stated"), the sections of one part of an organ, what makes two Datasets likely copies of one deposit, what makes two technologies, the minimum of two, the ranking. Each run writes the settings it used and, for every Dataset, whether it was included and why. |
+| `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file, a picture of where each field lies and a settings file. Drawn from the data, with no browser. It does not draw a figure whose panels share no measured gene, and it says when a panel is full, nearly empty or partly outside the tissue. |
+| `boundary-spread` | Measures how far marker genes spread beyond the outline of their region in each platform: the density by the signed distance to the outline over the whole region, with the true area of every distance band, a summary per gene (density inside, background, share outside, edge width) and one figure with a line per Dataset (`boundary_spread.py`). Shared with cartoagent. |
 | `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end two files to hand over (`report.py`): `<name>-summary.html`, one page to view, and `<name>-results.zip`, all results. |
 
 The factor-analysis work the skills support (fit sweeps, factor annotation, validation, export to a collaborator):
@@ -167,7 +168,7 @@ What was checked, and what was not (2026-12-02, Codex CLI 0.173.0 on macOS, with
 
 | Runs | Skills |
 |---|---|
-| Anywhere: a laptop, a server or a hosted chat box | `find-datasets` (it reads the CartoStore index and the Dataset's `catalog.yaml` over https, with Python alone); `section-identification` (the input is a count raster or a hexagon file; no model fit is needed); `cartoscope-bookmark` to write, check and read Bookmark files (it reads the Dataset's public `catalog.yaml` over https); `marker-dotplot` (it reads a few published tables of the Dataset over https; inside ROIs also the regions' molecules with punkst); `compare-models` (it reads the published model tables over https, no punkst); `define-regions`, `spatial-maps`, `compare-conditions` and `compare-annotations` (punkst reads the molecules of the Sample, of the box or of the regions over https: a Linux x86_64 session downloads the checked punkst release by itself, elsewhere punkst must be installed; section *punkst* below); `characterize-programs` (the labels, the genes and the hosts with Python alone; maps, regions and neighbours read the molecules of regions with punkst); `gradient-profiles` (punkst reads the molecules of the box around the axis; candidate axes read the hexagon file with Python and scipy); `annotate-factors` (it reads two published tables of the model over https, with Python alone); `catalog-survey` (it reads the CartoStore index and each Dataset's gene count file over https, with Python alone); `cross-platform-benchmark` (punkst reads the molecules of each field, or Python where no punkst can run); `visium-hd` (the scripts of the skills above, on a Visium HD Dataset) |
+| Anywhere: a laptop, a server or a hosted chat box | `find-datasets` (it reads the CartoStore index and the Dataset's `catalog.yaml` over https, with Python alone); `section-identification` (the input is a count raster or a hexagon file; no model fit is needed); `cartoscope-bookmark` to write, check and read Bookmark files (it reads the Dataset's public `catalog.yaml` over https); `marker-dotplot` (it reads a few published tables of the Dataset over https; inside ROIs also the regions' molecules with punkst); `compare-models` (it reads the published model tables over https, no punkst); `define-regions`, `spatial-maps`, `compare-conditions` and `compare-annotations` (punkst reads the molecules of the Sample, of the box or of the regions over https: a Linux x86_64 session downloads the checked punkst release by itself, elsewhere punkst must be installed; section *punkst* below); `characterize-programs` (the labels, the genes and the hosts with Python alone; maps, regions and neighbours read the molecules of regions with punkst); `gradient-profiles` (punkst reads the molecules of the box around the axis; candidate axes read the hexagon file with Python and scipy); `annotate-factors` (it reads two published tables of the model over https, with Python alone); `catalog-survey` (it reads the CartoStore index and each Dataset's gene count file over https, with Python alone); `cross-platform-benchmark` (punkst reads the molecules of each field, or Python where no punkst can run); `boundary-spread` (punkst reads the molecules of a box around each region, or Python where no punkst can run); `visium-hd` (the scripts of the skills above, on a Visium HD Dataset) |
 | In a browser on the user's machine with CartoScope open, driven with Playwright or Claude in Chrome (not in a hosted session) | `cartoscope-roi-geojson`, `cartoscope-annotate-roi`, `cartoscope-bookmark` (to upload or download a file, no account), `cartoscope-burst-draw`; `cartoscope-xr-segmentation` needs the browser only to read the parent ROI and to upload the result (the extraction reads the cell outlines over https with Python) |
 | On a server, with the data as local files | `tissue-domains`, full route (its quick route, `partition.py`, runs anywhere; compute nodes, never a login node; SLURM templates in `scripts/tissue_domains/`; a `punkst` binary); the fit harness (`scripts/fit_harness/`); `spatial-annotation` (needs the punkst fits of the slide as local files; its short route for a deployed Dataset, `region_names.py` on a quick partition, runs anywhere) |
 
@@ -222,11 +223,19 @@ python3 cartoagent_lite/report.py results
 - `--step NAME` puts the files of the run into `<--out-dir>/<NN>-<NAME>/` (`results/01-overlay/`,
   `results/02-composition/`), `NN` being the next step number, so a plain listing reads in order. `--title TEXT`
   is one line that says what the run made. Without `--step` a script writes into `--out-dir` as before.
+- A run without `--step` whose `--out-dir` is the numbered folder of a step (`--out-dir results/01-overview`) is
+  that step again: the same number and title, and the page shows its runs together. A result of another command
+  there (a grid drawn from a spec in the gene table's folder) is a step of its own instead.
+- `--role result` or `--role working` says what a step is on the page: a figure the reader came for, or material
+  made on the way. Without it the script's own default holds (`platform_panels.py`: `draw` is a result,
+  `overview` and `genes` are working material), else a step whose figure has a caption file is a result, and a
+  step with pictures from a script of the agent's own without a caption is working material.
 - Every run adds one line to `results.log.jsonl`: step number, time, script, command line, title, the files
-  written with their kind, and the Dataset. The first run with `--step` starts the log, in `--out-dir`. A run
+  written with their kind, and the Datasets (from the options, from a spec file given as an option, and those the
+  script reads by itself). The first run with `--step` starts the log, in `--out-dir`. A run
   without `--step` is logged when `--out-dir` is that folder or a folder inside it; elsewhere it writes exactly
-  what it wrote before. A run that fails is not a step; when it had already written files they are kept apart in `failed-<NN>-<NAME>/` (with `--step`) or marked in the log as written by a run that failed (without `--step`), and the number is free again. A log that cannot be written never fails a script.
-- `report.py` reads the log and writes the two files to hand over into the results folder. `<name>-summary.html` is one local file: a contents list, then each step with its number and title, what was run, each figure inside the file with the text of its caption file under it, the first rows of small tables, and the command line. It works in light and dark mode, runs no script, loads nothing from the network and has no link to a file. `<name>-results.zip` holds all results under one top folder, with the page, `index.md` and `MANIFEST.tsv` (every file with its size). Files above 50 MB and working folders (`work`, `tiles`, `tmp`, `cache`, `punkst`) are left out and named; `--include-large` puts them in. A file name used in two step folders gets its folder's name in front inside the ZIP. `<name>` is the folder's name and the date and minute of the first step (`--name` sets another). A picture above 100 million pixels is named on the page, not put into it. The page, `index.md` and the copies of the log and the notes in the ZIP write the home folder as `~`. `index.html` (the same page) and `index.md` are written too. The agent's summary and its notes on the steps come from `results/notes.md`. Run it again to build the files anew.
+  what it wrote before. A run that fails is not a step; when it had already written files they are kept apart in `failed-<NN>-<NAME>/` (with `--step`) or marked in the log as written by a run that failed (without `--step`), and the number is free again. A log that cannot be written never fails a script. A run that starts while another logged run is still going in the same results folder prints one warning: run one step at a time.
+- `report.py` reads the log and writes the two files to hand over into the results folder. `<name>-summary.html` is one local file: the agent's summary, a list of the main figures with links to their steps, the Datasets (folded when there are more than three; those of the main figures first, those named only in other steps in a fold of their own), a contents list, then each step in the order of its number, with its title, what was run, each figure inside the file with the text of its caption file under it (the part under a heading "Settings" folded), the first rows of small tables, and the command lines. Working steps are folded below their title and note. Each figure is shown once: its previews and its single panels are named in the list of files. The page stays under `--max-mb` (default 20): working pictures are made smaller or only named first, the main figures (of result steps and of steps without a mark) last, and one note at the top says what was done. A step made by a script of the agent's own that is not in the ZIP is named with a warning, on screen and once at the top of the page: such a script is saved inside the results folder, not in a working folder. It works in light and dark mode, runs no script, loads nothing from the network and has no link to a file. `<name>-results.zip` holds all results under one top folder, with the page, `index.md` and `MANIFEST.tsv` (every file with its size). Files above 50 MB and working folders (`work`, `tiles`, `tmp`, `cache`, `punkst`) are left out and named; `--include-large` puts them in. A file name used in two step folders gets its folder's name in front inside the ZIP. `<name>` is the folder's name and the date and minute of the first step (`--name` sets another). A picture above 100 million pixels is named on the page, not put into it. The page, `index.md` and the copies of the log and the notes in the ZIP write the home folder as `~`. `index.html` (the same page) and `index.md` are written too. The agent's summary and its notes on the steps come from `results/notes.md`. Run it again to build the files anew. Run on an unpacked results ZIP, it first gives the files that got their folder's name in front inside the ZIP back the names the log has (`MANIFEST.tsv` lists both), and it warns when files the log lists are no longer there. Without the Python package Pillow no picture can be made smaller: above the size limit the working pictures are then only named, and the note at the top says so.
 
 Where a script already had an option `--step` or `--title`, the two are written `--session-step` and
 `--session-title`. `docs/presenting_results.md` has the details, and how an agent shows results in a chat: one
@@ -339,9 +348,14 @@ python3 cartoagent_lite/catalog_survey.py --out-dir results/catalog-survey --wor
 ```
 
 Every rule is a setting of `data/catalog_survey.yaml` (the words that mean cancer, the protein platforms, the
-organism groups, the tissue names that are merged, what makes two technologies, the minimum of two, the ranking);
+organism groups, the tissue names that are merged, the stages and where a Dataset with no stated stage goes, the
+sections of one part of an organ, what makes two Datasets likely copies, what makes two technologies, the minimum
+of two, the ranking);
 `--settings` gives your own file. It writes `survey.tsv` (every Dataset, included or excluded, with the reason),
-`survey_sets.tsv`, `SURVEY.md` and the settings used. The rules, one sentence each:
+`survey_sets.tsv`, `SURVEY.md` and the settings used. A Dataset whose name or id states no stage is marked "not
+stated" and put with the adult Datasets; likely copies of one deposit (same platform, organism, tissue, gene count
+and molecule count) are marked, not dropped; a set counts its technologies twice, all of them and those with a
+section of the whole organ. The ranked sets come first in `survey.tsv`. The rules, one sentence each:
 `skills/catalog-survey/reference/rules.md`. The skill is `catalog-survey`.
 
 `cartoagent_lite/platform_panels.py` then compares the platforms of one tissue on one structure:
@@ -349,22 +363,39 @@ organism groups, the tissue names that are merged, what makes two technologies, 
 ```bash
 python3 cartoagent_lite/platform_panels.py genes --tissue kidney --genes NPHS2,UMOD,AQP2 --datasets \
     s3://cartostore/data/batch=2026_01/visiumhd-public-dataset-collection/visium-hd-human-kidney-ffpe-20260102/catalog.yaml \
-    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml
+    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml \
+    --out-dir results --work work --step genes
 python3 cartoagent_lite/platform_panels.py overview --genes UMOD,AQP2 --dataset \
-    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml
-python3 cartoagent_lite/platform_panels.py draw --spec results/cross-platform/panels.yaml
+    s3://cartostore/data/batch=2026_01/visiumhd-public-dataset-collection/visium-hd-human-kidney-ffpe-20260102/catalog.yaml \
+    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml \
+    --out-dir results --work work --step overview
+python3 cartoagent_lite/platform_panels.py draw --spec results/01-genes/panels.yaml --out-dir results --work work \
+    --step figure
 ```
 
 `genes` writes which candidate genes each Dataset has and how many molecules, and starts `SELECTION.md` and the
-spec `panels.yaml`. `overview` draws a working picture to find the field. `draw` reads the molecules of each field
+spec `panels.yaml`; a gene listed by a Dataset without molecules, or without counts, is not "measured".
+`overview` draws a working picture to find the field: several Datasets on one sheet, each under its technology,
+or the Datasets of a spec with each field as a box. `draw` reads the molecules of each field
 from the gene tiles (punkst, or Python where no punkst can run) and draws one panel per Dataset: the same field
 size in µm of tissue, at most 5 genes with one colour, dot radius and opacity each, a scale bar on every panel; it
 writes the panels, `figure.png`, `figure_preview.png` (2000 px wide), `coverage.tsv`, the caption as
-`figure.caption.md` and `settings.json`. An expansion assay is drawn over the same tissue area
+`figure.caption.md`, `field_locations.png` (each Dataset's whole Sample with its field as a box;
+`--no-field-picture` leaves it out) and `settings.json`. It does not draw, and says why in one sentence, when the
+spec has one panel, when no main or added gene is measured on every panel or a panel has fewer than two of the
+genes; `--draw-anyway` draws
+it all the same, the caption then begins by saying that it is not a comparison, and the step is working material,
+not a main figure. Per panel it prints the share
+of the field under dots and the share that is tissue, and a note when a panel is full, nearly empty or partly
+outside the tissue (the same columns are in `coverage.tsv`). Several specs after `--spec` are drawn in one call;
+with `--step` each is a step of its own. On a platform of squares the molecules of a square are drawn at random
+places inside it. An expansion assay is drawn over the same tissue area
 (`data/expansion.tsv`). Which Datasets, genes and fields to use is the user's and the agent's choice from
 references; the script offers no score for it. The skill is `cross-platform-benchmark`.
 
 ### How far marker genes spread beyond their region
+
+The panels show where a gene lies; this measure gives a number for how far it spreads.
 
 ```bash
 python3 cartoagent_lite/boundary_spread.py measure --rois xenium_regions.geojson \
@@ -378,7 +409,7 @@ python3 cartoagent_lite/boundary_spread.py compare --table "Xenium V1=results/01
     --out-dir results --step platforms
 ```
 
-`measure` takes an outline file of regions (GeoJSON, in the Dataset's µm; holes and several parts are read) and the marker genes of each region. It reads the molecules of one box around each region, gives every marker molecule its distance to the region's outline (below 0 inside, above 0 outside), and counts molecules per distance band over the true area of that band around the whole region, in tissue only. It writes a band table, a summary per gene (density inside and in the core, background, the share of the gene's molecules above background that lie outside, and the edge width: the distance over which the density falls from 90 % to 10 % of the core level, with a standard error from counting noise; given only when the core is above the background by more than counting noise), one line figure and one check map per region, and caption files. Measuring takes seconds once the molecules are read, also for regions several millimetres across. `--pixel` is the side of a square on a platform of squares; `--mask-others` and `--mask` leave out neighbours that also express the gene; `--control-genes` and the line of all molecules show whether the tissue itself changes at the outline, and a note says so when they are not flat. `compare` draws one line per Dataset from the band tables. The numbers describe; none is a test. The skill is `cross-platform-benchmark`, section 8.
+`measure` takes an outline file of regions (GeoJSON, in the Dataset's µm; holes and several parts are read) and the marker genes of each region. It reads the molecules of one box around each region, gives every marker molecule its distance to the region's outline (below 0 inside, above 0 outside), and counts molecules per distance band over the true area of that band around the whole region, in tissue only. It writes a band table, a summary per gene (density inside and in the core, background, the share of the gene's molecules above background that lie outside, and the edge width: the distance over which the density falls from 90 % to 10 % of the core level, with a standard error from counting noise; given only when the core is above the background by more than counting noise), one line figure and one check map per region, and caption files. Measuring takes seconds once the molecules are read, also for regions several millimetres across. `--pixel` is the side of a square on a platform of squares; `--mask-others` and `--mask` leave out neighbours that also express the gene; `--control-genes` and the line of all molecules show whether the tissue itself changes at the outline, and a note says so when they are not flat. `compare` draws one line per Dataset from the band tables. The numbers describe; none is a test. The skill is `boundary-spread`.
 
 ## Compare models
 

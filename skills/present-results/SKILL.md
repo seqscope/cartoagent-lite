@@ -28,10 +28,22 @@ python3 cartoagent_lite/<script>.py ... --out-dir results --work work --step NAM
 
 - The files of that run go to `results/01-NAME/`, the next run to `results/02-.../`, and so on.
 - Each run adds one line to `results/results.log.jsonl`. Do not edit that file.
-- Run one step at a time. The number comes from the log.
+- Run one step at a time. The number comes from the log, and a run that starts while another is still going
+  prints a warning.
+- `--role result` marks a figure the reader came for, `--role working` what you made on the way (an overview to
+  find a field, a trial picture). The page lists results under "Main figures" and folds working steps. A script
+  that knows what it makes sets the role itself; without a mark, a step whose figure has a caption file is a
+  result, and a step with pictures from a script of your own without a caption is working material (folded and
+  made small first). Give a final figure of your own script `--role result` or a caption file.
+- To add to a step or draw it again, give `--out-dir results/<NN>-<NAME>` (the step's own folder) and no
+  `--step`: the run keeps that step's number and title, and the figure stays with its note. A result made by
+  another command (a comparison grid from a spec in the gene table's folder) gets a step of its own there; better,
+  give it `--out-dir results --step NAME`.
+- A script of your own that makes a step is saved inside the results folder (for example `results/scripts/`),
+  never in `work/`: working folders are not in the ZIP, and `report.py` warns when a step's script is missing.
 - A few scripts already had `--step` or `--title` for something else (`dotplot.py`, `sample_views.py windows`,
   `sections.py detect` and `points`, `bookmark_file.py script download`). There, write `--session-step` and
-  `--session-title`, which work on every script.
+  `--session-title`, which work on every script (as does `--session-role`).
 - A run that fails is not a step: run the step again, it gets the same number. If the failed run had written
   files, they are kept apart in `results/failed-<NN>-<NAME>/` (with `--step`), or marked as written by a run that
   failed (without `--step`). Do not use them as results.
@@ -66,14 +78,22 @@ reader sees first):
 ```markdown
 # A title for the page
 
-Two or three sentences on what the analysis found.
+The answer to what was asked, in one or two sentences.
 
-## Step 2
+- First question or set: the answer in one line (step 4).
+- Second question or set: the answer in one line, and what could not be compared (step 7).
+
+## Step 4
 What this step shows.
 
 ## Not verified
 - What was not checked, what is a draft, what not to trust.
 ```
+
+**The summary gives the answer.** Write one line for each question the user asked, or for each set that was
+compared: what it is, the answer, and the step that shows it. For a comparison, say where the thing is clear,
+where it is faint, and where it is absent or was not compared. Counts of a search, settings, code and file paths
+do not belong in the summary; put them in the note of their step.
 
 Then build the two files and read what the script prints:
 
@@ -81,13 +101,18 @@ Then build the two files and read what the script prints:
 python3 cartoagent_lite/report.py results
 ```
 
-- `results/<name>-summary.html`: the page to view. One file with the steps in order, every figure inside it, its
-  caption, the first rows of the small tables and the command of each step. It opens without a network.
+- `results/<name>-summary.html`: the page to view. One file with your summary, a list of the main figures, the
+  Datasets, and the steps in the order of their numbers: every figure once and inside the file, its caption, the
+  first rows of the small tables and the commands of each step. Working steps are folded. It opens without a
+  network.
 - `results/<name>-results.zip`: all the results under one top folder, with the page, `index.md` and
   `MANIFEST.tsv`, the list of every file with its size.
 - `<name>` is the folder's name and the date and minute of the first step; `--name NAME` sets another.
-- Large pictures go into the page reduced, and the page says so; a picture above 100 million pixels is only
-  named there, with where the file is. Files above 50 MB and working folders (`work`,
+- The page stays under 20 MB (`--max-mb N`): main figures (of result steps and of steps without a mark) are
+  kept the largest, working pictures are made small first and then only named, and one note at the top says
+  what was done. The Datasets under the summary are those of the main figures; those named only in other steps
+  follow in a fold. A picture above 100 million
+  pixels is only named, with where the file is. Files above 50 MB and working folders (`work`,
   `tiles`, `tmp`, `cache`, `punkst`) are left out of the ZIP and named in it; `--include-large` puts them in.
   Tell the user when files were left out.
 - Inside the ZIP a file whose name is used in two step folders gets its folder's name in front, so no two

@@ -10,16 +10,21 @@ It reads the CartoStore index (two small files) and, for every Dataset, the file
 molecule counts (kept in the working folder, so a second run reads nothing again). It writes into --out-dir:
 
     survey.tsv            every Dataset: platform, organism and group, tissue as given and as merged, stage,
-                          disease, genes, protein channels, molecules, technology, included or excluded, the reason
+                          disease, genes, protein channels, molecules, technology, included or excluded, the reason;
+                          then the stage of its set, the rank of its set, the part of the organ a section holds when
+                          it holds one part only, and its likely duplicates. The Datasets of the ranked sets come
+                          first, in rank order
     survey_sets.tsv       every set (merged tissue x stage x organism group) with its technologies, whether it
-                          qualifies and its rank, and the ids of its Datasets
+                          qualifies and its rank, and the ids of its Datasets; the technologies that hold the whole
+                          organ, the Datasets whose stage is not stated, and the likely extra copies
     SURVEY.md             the ranked sets with the Datasets of each, the counts per reason, the sets that do not
                           qualify, and the reads that failed
     survey_settings.yaml  the settings this run used (the whole file, after --settings and the options)
 
 No rule is in this code: each one is a setting of data/catalog_survey.yaml (words that mean cancer, the protein
-platforms, the organism groups, the tissue names that are merged, what makes two technologies, the minimum of
-two, the ranking). `--settings FILE` gives your own: a top-level key of your file replaces the same key of the
+platforms, the organism groups, the tissue names that are merged, the stages and where a Dataset with no stated
+stage goes, the sections of one part of an organ, what makes two Datasets likely copies, what makes two
+technologies, the minimum of two, the ranking). `--settings FILE` gives your own: a top-level key of your file replaces the same key of the
 shipped one. Standard library only. Errors are one sentence.
 """
 
@@ -42,17 +47,24 @@ from cartoagent_lite import cartostore, miniyaml  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SETTINGS = ROOT / "data" / "catalog_survey.yaml"
 TOP_KEYS = ("gene_counts_file", "exclude", "organism_groups", "mixed_organism_mark", "tissue_merge", "stages",
-            "technology", "minimum_technologies", "ranking", "known_structures", "same_region")
+            "stage_not_stated_grouped_with", "part_of_organ", "likely_duplicates", "technology",
+            "minimum_technologies", "ranking", "known_structures", "same_region")
+# Keys a settings file written before 2026-12-04 lacks: a run with such a file (given with --settings) takes them
+# from the shipped file, which load_settings always reads first.
 CRITERIA = ("technologies", "same_region", "whole_transcriptome_reference", "clear_structures",
-            "technologies_with_normal_sample")
+            "technologies_with_normal_sample", "technologies_whole_organ")
 JOBS = 4            # parallel reads of the gene count files
 TIMEOUT = 60        # seconds per read
-SURVEY_COLUMNS = ("dataset", "name", "platform", "technology", "platform_chemistry", "preparation", "organism",
-                  "organism_group", "tissue_given", "tissue", "stage", "disease", "n_genes_index", "n_rna_genes",
-                  "n_protein_channels", "n_molecules", "decision", "rule", "reason", "address")
+# The columns a reader needs first come first: a summary page shows the first 12 columns of a table.
+SURVEY_COLUMNS = ("dataset", "name", "platform", "technology", "organism_group", "tissue", "stage", "set_stage",
+                  "organ_part", "likely_duplicates", "decision", "disease", "platform_chemistry", "preparation",
+                  "organism", "tissue_given", "n_genes_index", "n_rna_genes", "n_protein_channels", "n_molecules",
+                  "rule", "reason", "address", "stage_from", "set_rank")
 SET_COLUMNS = ("rank", "tissue", "stage", "organism_group", "qualifies", "n_technologies",
-               "n_technologies_normal", "n_datasets", "whole_transcriptome_reference", "same_region",
+               "n_technologies_whole_organ", "n_technologies_normal", "n_datasets", "n_stage_not_stated",
+               "n_likely_extra_copies", "same_region", "technologies_part_only", "whole_transcriptome_reference",
                "clear_structures", "structures", "technologies", "note", "datasets")
+STAGE_RULE_KEYS = ("stage", "words", "whole_words", "patterns", "organism_groups", "unless_words")
 
 
 class SurveyError(ValueError):
@@ -99,6 +111,17 @@ def check_settings(S):
             raise ValueError
     except (TypeError, ValueError):
         raise SurveyError("minimum_technologies must be a whole number of 1 or more.") from None
+    stages = S["stages"] or []
+    for st in stages:
+        bad = sorted(k for k in (st if isinstance(st, dict) else {"": 0}) if k not in STAGE_RULE_KEYS)
+        if bad or not isinstance(st, dict) or "stage" not in st:
+            raise SurveyError(f"A rule of stages has a key this script does not know ({bad[0] if bad else 'no stage'}); "
+                              f"the keys are {', '.join(STAGE_RULE_KEYS)}.")
+    names = [str(st["stage"]) for st in stages]
+    joins = _text(S.get("stage_not_stated_grouped_with"))
+    if joins and joins not in names:
+        raise SurveyError(f"stage_not_stated_grouped_with is '{joins}', which is not a stage of the settings; give one "
+                          f"of {', '.join(dict.fromkeys(names))}, or \"\" for sets of their own.")
     return S
 
 
@@ -111,7 +134,8 @@ def _list(v):
 
 
 def has(text, words=None, whole_words=None, patterns=None):
-    """The first word, whole word or pattern of the lists that `text` holds (case ignored), or None."""
+    """The first word or whole word of the lists that `text` holds, or the text a pattern found (case ignored),
+    or None."""
     t = str(text or "").lower()
     for w in _list(words):
         if w.lower() in t:
@@ -121,8 +145,9 @@ def has(text, words=None, whole_words=None, patterns=None):
             return w
     for p in _list(patterns):
         try:
-            if re.search(p, t):
-                return p
+            m = re.search(p, t)
+            if m:
+                return m.group(0) or p
         except re.error:
             raise SurveyError(f"The settings hold a pattern that is not a regular expression ({p}).") from None
     return None
@@ -155,14 +180,41 @@ def merged_tissue(tissue, S):
     return str((S["tissue_merge"] or {}).get(t, t))
 
 
-def stage_of(name, dataset_id, S):
+def stage_of(name, dataset_id, S, group=None, skipped=None):
+    """(stage, the word or pattern that gave it, or '' when no rule fits and the stage is the last one). A rule
+    whose unless_words the text holds is skipped; `skipped`, a list, then gets (stage, text found, unless word)."""
     text = f"{_text(name)} {_text(dataset_id)}"
     last = ""
     for st in S["stages"] or []:
         last = str(st["stage"])
-        if len(st) == 1 or has(text, st.get("words"), st.get("whole_words"), st.get("patterns")):
-            return last
-    return last
+        groups = _list(st.get("organism_groups"))
+        if groups and group not in groups:
+            continue
+        w = has(text, st.get("words"), st.get("whole_words"), st.get("patterns"))
+        if w:
+            u = has(text, None, st.get("unless_words"))
+            if u:
+                if skipped is not None:
+                    skipped.append((last, w, u))
+                continue
+            return last, w
+    return last, ""
+
+
+def set_stage(stage, stage_from, S):
+    """The stage of the set a Dataset goes to: a stage that is not stated goes with the stage the settings name."""
+    joins = _text(S.get("stage_not_stated_grouped_with"))
+    return joins if joins and not stage_from else stage
+
+
+def organ_part(tissue, tissue_given, name, S):
+    """The part of the organ a section holds when the settings say it holds one part only, else ''."""
+    rule = (S.get("part_of_organ") or {}).get(tissue) or {}
+    given = _text(tissue_given).lower()
+    for w in _list(rule.get("tissue_given")):
+        if given == w.lower():
+            return w
+    return has(name, rule.get("name_words"), rule.get("name_whole_words")) or ""
 
 
 def technology(platform, name, dataset_id, n_genes, S):
@@ -205,14 +257,19 @@ def classify(row, genes, S):
     n_prot = genes["protein"] if ok else None
     tech, pc, prep = technology(platform, name, did, n_index, S)
     group, why_group = organism_group(row.get("organism"), S)
+    skipped = []
+    stage, stage_from = stage_of(name, did, S, group, skipped)
+    tissue = merged_tissue(row.get("tissue"), S)
     uri = _text(row.get("uri"))
     out = {"dataset": did, "name": name, "platform": platform, "technology": tech, "platform_chemistry": pc,
            "preparation": prep, "organism": _text(row.get("organism")), "organism_group": group or "",
-           "tissue_given": _text(row.get("tissue")), "tissue": merged_tissue(row.get("tissue"), S),
-           "stage": stage_of(name, did, S), "disease": dis, "n_genes_index": n_index,
+           "tissue_given": _text(row.get("tissue")), "tissue": tissue,
+           "stage": stage, "disease": dis, "n_genes_index": n_index,
            "n_rna_genes": "" if n_rna is None else n_rna, "n_protein_channels": "" if n_prot is None else n_prot,
            "n_molecules": int(float(N.get("n_count") or 0)),
-           "address": f"{uri}/{_text(row.get('yaml')) or 'catalog.yaml'}" if uri else ""}
+           "address": f"{uri}/{_text(row.get('yaml')) or 'catalog.yaml'}" if uri else "",
+           "stage_from": stage_from, "set_stage": set_stage(stage, stage_from, S), "set_rank": "",
+           "organ_part": organ_part(tissue, row.get("tissue"), name, S), "likely_duplicates": ""}
 
     def done(decision, rule, reason):
         out.update(decision=decision, rule=rule, reason=reason)
@@ -248,6 +305,16 @@ def classify(row, genes, S):
         reason.append(f"not a normal sample (disease: {dis or 'not stated'})")
     if isinstance(genes, dict) and "error" in genes:
         reason.append(f"gene counts not read ({genes['error']}): the number of genes is the index's")
+    if not stage_from:
+        reason.append("stage not stated in the name or id" + (f": put with the {out['set_stage']} Datasets"
+                                                              if out["set_stage"] != stage else ""))
+    else:
+        reason.append(f"stage {stage} (the name or id holds '{stage_from}')")
+    for st, w, u in skipped:
+        reason.append(f"'{w}' is not read as the stage {st}, since the name or id also holds '{u}'")
+    if out["organ_part"]:
+        reason.append(f"a section of one part of the {tissue} ({out['organ_part']}): not counted among the "
+                      f"technologies that hold the whole {tissue}")
     return done("included", "", "; ".join(reason))
 
 
@@ -318,6 +385,47 @@ def read_gene_counts(rows, S, work, fetcher=None, jobs=JOBS, timeout=TIMEOUT, no
     return out
 
 
+# ---------------------------------------------------------------- likely duplicate deposits
+
+def _value(r, col):
+    if col == "n_rna_genes" and r.get("n_rna_genes") == "":
+        return r.get("n_genes_index")
+    return r.get(col)
+
+
+def _said(cols):
+    plain = {"n_rna_genes": "number of genes", "n_molecules": "number of molecules", "n_genes_index":
+             "number of genes in the index", "n_protein_channels": "number of protein channels"}
+    return ", ".join(plain.get(c, c) for c in cols)
+
+
+def mark_duplicates(rows, S):
+    """Fill `likely_duplicates` of every row that agrees with another row on all the columns of
+    likely_duplicates.same (a molecule count of 0 never agrees), and add one sentence to the reason of the
+    included ones. Nothing is dropped."""
+    cols = _list((S.get("likely_duplicates") or {}).get("same"))
+    unknown = [c for c in cols if c not in SURVEY_COLUMNS]
+    if unknown:
+        raise SurveyError(f"likely_duplicates.same names a column survey.tsv does not have ({unknown[0]}).")
+    if not cols:
+        return
+    groups = {}
+    for r in rows:
+        if not r.get("n_molecules"):
+            continue
+        groups.setdefault(tuple(str(_value(r, c)) for c in cols), []).append(r)
+    said = _said(cols)
+    for rs in groups.values():
+        if len(rs) < 2:
+            continue
+        for r in rs:
+            others = sorted(x["dataset"] for x in rs if x is not r)
+            r["likely_duplicates"] = ", ".join(others)
+            if r["decision"] == "included":
+                r["reason"] += (f"; likely the same deposit as {', '.join(others)} (the same {said}): keep one of "
+                                f"them for a comparison, or check that they differ")
+
+
 # ---------------------------------------------------------------- the sets and their rank
 
 def distinct_technologies(rows, S):
@@ -346,17 +454,20 @@ def build_sets(rows, S):
     groups = {}
     for r in rows:
         if r["decision"] == "included":
-            groups.setdefault((r["tissue"], r["stage"], r["organism_group"]), []).append(r)
+            groups.setdefault((r["tissue"], r["set_stage"], r["organism_group"]), []).append(r)
     out = []
     for key, rs in groups.items():
         techs = distinct_technologies(rs, S)
         techs_normal = distinct_technologies([r for r in rs if r["disease"].lower() in normal], S)
+        techs_whole = distinct_technologies([r for r in rs if not r["organ_part"]], S)
+        extra = len({r["dataset"] for r in rs if r["likely_duplicates"]}) - len(
+            {frozenset([r["dataset"]] + r["likely_duplicates"].split(", ")) for r in rs if r["likely_duplicates"]})
         wt = any((r["n_rna_genes"] if r["n_rna_genes"] != "" else r["n_genes_index"]) >= wt_min for r in rs)
         j = judged.get(key) or {}
         known = (S["known_structures"] or {}).get(key[0]) or {}
         value = {"technologies": len(techs), "same_region": float(points.get(str(j.get("value")), 0) or 0),
                  "whole_transcriptome_reference": int(wt), "clear_structures": float(known.get("clear") or 0),
-                 "technologies_with_normal_sample": len(techs_normal)}
+                 "technologies_with_normal_sample": len(techs_normal), "technologies_whole_organ": len(techs_whole)}
         out.append({"tissue": key[0], "stage": key[1], "organism_group": key[2],
                     "qualifies": "yes" if len(techs) >= int(S["minimum_technologies"]) else "no",
                     "n_technologies": len(techs), "n_technologies_normal": len(techs_normal), "n_datasets": len(rs),
@@ -364,6 +475,10 @@ def build_sets(rows, S):
                     "same_region": str(j.get("value") or "not judged"), "clear_structures": known.get("clear", 0),
                     "structures": str(known.get("structures") or ""), "technologies": "; ".join(techs),
                     "note": str(j.get("note") or ""), "datasets": "; ".join(sorted(r["dataset"] for r in rs)),
+                    "n_technologies_whole_organ": len(techs_whole),
+                    "technologies_part_only": "; ".join(t for t in techs if t not in techs_whole),
+                    "n_stage_not_stated": sum(1 for r in rs if not r["stage_from"]),
+                    "n_likely_extra_copies": max(0, extra),
                     "_score": tuple(-value[c] for c in R["order"])})
     out.sort(key=lambda o: (o["qualifies"] != "yes", o["_score"], o["tissue"], o["organism_group"], o["stage"]))
     rank = 0
@@ -375,10 +490,18 @@ def build_sets(rows, S):
 
 
 def survey(index_rows, gene_counts, S):
-    """(survey rows sorted by tissue, organism, platform and id; the sets)."""
+    """(survey rows: the included Datasets of the ranked sets first, in rank order, then the others, each part
+    sorted by tissue, organism, platform and id; the sets)."""
     rows = [classify(r, gene_counts.get(_text(r.get("id"))), S) for r in index_rows]
     rows.sort(key=lambda r: (r["tissue"], r["organism"], r["platform"], r["dataset"]))
-    return rows, build_sets(rows, S)
+    mark_duplicates(rows, S)
+    sets = build_sets(rows, S)
+    rank = {(s["tissue"], s["stage"], s["organism_group"]): s["rank"] for s in sets if s["rank"] != ""}
+    for r in rows:
+        if r["decision"] == "included":
+            r["set_rank"] = rank.get((r["tissue"], r["set_stage"], r["organism_group"]), "")
+    rows.sort(key=lambda r: r["set_rank"] if r["set_rank"] != "" else len(sets) + 1)
+    return rows, sets
 
 
 # ---------------------------------------------------------------- writing
@@ -420,27 +543,57 @@ def survey_markdown(rows, sets, S, source, settings_names, today=None):
           f"{S['minimum_technologies']} technologies among its included Datasets. Ranked by, in this order: "
           f"{', '.join(c.replace('_', ' ') for c in order)}.", "",
           "| Rank | Tissue | Stage | Organisms | Technologies (with a normal sample) | Same region | "
-          "Whole-transcriptome reference | Structures (clear 0-2) | Technologies |", "|---|---|---|---|---|---|---|---|---|"]
+          "Whole-transcriptome reference | Structures (clear 0-2) | Technologies | Technologies with a section of "
+          "the whole organ | Datasets with no stated stage | Likely extra copies |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     good = [s for s in sets if s["qualifies"] == "yes"]
     for s in good:
+        whole = str(s["n_technologies_whole_organ"])
+        if s["technologies_part_only"]:
+            whole += f" (one part only: {s['technologies_part_only']})"
         L.append(f"| {s['rank']} | {s['tissue']} | {s['stage']} | {s['organism_group']} | {s['n_technologies']} "
                  f"({s['n_technologies_normal']}) | {s['same_region']} | {s['whole_transcriptome_reference']} | "
-                 f"{s['structures'] or '-'} ({s['clear_structures']}) | {s['technologies']} |")
+                 f"{s['structures'] or '-'} ({s['clear_structures']}) | {s['technologies']} | {whole} | "
+                 f"{s['n_stage_not_stated']} of {s['n_datasets']} | {s['n_likely_extra_copies']} |")
     if not good:
-        L.append("| - | no set qualifies | | | | | | | |")
+        L.append("| - | no set qualifies | | | | | | | | | | |")
+    n_unstated = sum(1 for r in inc if not r["stage_from"])
+    L += ["", f"Stage: {n_unstated} of the {len(inc)} included Datasets state no stage in their name or id. "
+          + unstated_sentence(S) + " Check the stage of the ones you choose."]
+    if any(s["technologies_part_only"] for s in good):
+        L += ["", "Technologies with a section of the whole organ: a section whose tissue or name says it holds one "
+              "part of the organ only (setting part_of_organ) counts in its set, but not in this number."]
+    if any(s["n_likely_extra_copies"] for s in good):
+        L += ["", "Likely extra copies: Datasets that agree with another one of the set on "
+              + _said(_list((S.get("likely_duplicates") or {}).get("same")))
+              + " (setting likely_duplicates). None is dropped: see the list below."]
     L += ["", "## The Datasets of each qualifying set", ""]
     for s in good:
         L += [f"### {s['rank']}. {s['tissue']}, {s['stage']}, {s['organism_group']}", ""]
         if s["note"]:
             L += [f"Same region: {s['same_region']} ({s['note']}).", ""]
-        L += ["| Technology | Dataset | Disease | RNA genes | Molecules | Address |", "|---|---|---|---|---|---|"]
-        mine = [r for r in inc if (r["tissue"], r["stage"], r["organism_group"]) ==
+        L += ["| Technology | Dataset | Stage | Disease | RNA genes | Molecules | Address | Note |",
+              "|---|---|---|---|---|---|---|---|"]
+        mine = [r for r in inc if (r["tissue"], r["set_stage"], r["organism_group"]) ==
                 (s["tissue"], s["stage"], s["organism_group"])]
         for r in sorted(mine, key=lambda r: (r["technology"], r["dataset"])):
             n = r["n_rna_genes"] if r["n_rna_genes"] != "" else r["n_genes_index"]
-            L.append(f"| {r['technology']} | {r['dataset']} | {r['disease'] or '-'} | {n} | {r['n_molecules']} | "
-                     f"`{r['address']}` |")
+            note = []
+            if r["organ_part"]:
+                note.append(f"one part only: {r['organ_part']}")
+            if r["likely_duplicates"]:
+                note.append(f"likely the same as {r['likely_duplicates']}")
+            L.append(f"| {r['technology']} | {r['dataset']} | {r['stage']} | {r['disease'] or '-'} | {n} | "
+                     f"{r['n_molecules']} | `{r['address']}` | {'; '.join(note) or '-'} |")
         L.append("")
+    dup_groups = sorted({tuple(sorted([r["dataset"]] + r["likely_duplicates"].split(", ")))
+                         for r in inc if r["likely_duplicates"]})
+    L += ["## Likely duplicate deposits", "",
+          "Datasets that agree on " + (_said(_list((S.get("likely_duplicates") or {}).get("same"))) or "nothing")
+          + " (setting likely_duplicates). They may be one section deposited twice, or Samples of one Multi-sample "
+          "dataset that share one gene count file; none is dropped. Each line has at least one included Dataset.", ""]
+    L += [f"- {', '.join(g)}" for g in dup_groups] or ["None."]
+    L.append("")
     rest = [s for s in sets if s["qualifies"] != "yes"]
     L += ["## Sets that do not qualify", ""]
     L += [f"- {s['tissue']}, {s['stage']}, {s['organism_group']}: {s['technologies']} ({s['n_datasets']} "
@@ -452,9 +605,25 @@ def survey_markdown(rows, sets, S, source, settings_names, today=None):
           "- Whether a section is the tissue its label says: look at its top genes and an overview first.",
           "- Whether the Datasets of a set show the same region: `same_region` is a person's judgement kept in the "
           "settings, and a set with no line is 'not judged'.",
+          "- The stage, when the name does not state it, and whether a section holds the whole organ: both are read "
+          "from words of the name, the id and the tissue field.",
           "- Names are matched by words, so an unusual name can put a Dataset in the wrong group: read the reason "
           "column of `survey.tsv` for the sets you will use.", ""]
     return "\n".join(L)
+
+
+def unstated_sentence(S):
+    """Where the Datasets that state no stage go, and how survey.tsv shows it: one or two sentences."""
+    joins = _text(S.get("stage_not_stated_grouped_with"))
+    label = str(((S["stages"] or [{}])[-1] or {}).get("stage") or "")
+    if not joins:
+        return f"They form sets of their own (stage '{label}')."
+    if joins == label:
+        return (f"The last rule of stages, which has no words, gives them the stage '{label}' (as in a settings file "
+                f"of an older run): they are in the {joins} sets, and only the empty column stage_from of `survey.tsv` "
+                f"shows that no stage is stated.")
+    return (f"They are put with the {joins} Datasets (column set_stage of `survey.tsv`) and marked '{label}' in the "
+            f"column stage and in the tables of SURVEY.md.")
 
 
 def write_outputs(out_dir, rows, sets, S, source, settings_names):
@@ -525,9 +694,14 @@ def main(argv=None):
     n_inc = sum(1 for r in rows if r["decision"] == "included")
     good = [s for s in sets if s["qualifies"] == "yes"]
     print(f"{n_inc} Datasets included, {len(rows) - n_inc} excluded; {len(good)} of {len(sets)} sets qualify")
+    n_unstated = sum(1 for r in rows if r["decision"] == "included" and not r["stage_from"])
+    print(f"{n_unstated} included Datasets state no stage in their name or id."
+          + (f" {unstated_sentence(S)}" if n_unstated else ""))
     for s in good[:max(0, args.top)]:
+        part = (f", {s['n_technologies_whole_organ']} with a section of the whole organ"
+                if s["technologies_part_only"] else "")
         print(f"{s['rank']:>3}  {s['tissue']} / {s['stage']} / {s['organism_group']}: {s['n_technologies']} "
-              f"technologies ({s['technologies']})")
+              f"technologies{part} ({s['technologies']})")
     for f in files:
         print(f)
     return 0

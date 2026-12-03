@@ -310,10 +310,16 @@ def scalebar_label_pt(label_px, width_px, print_width_mm):
     return float(label_px) * float(print_width_mm) / float(width_px) / PT_MM
 
 
-def add_scalebar(png, frame, um, color="#ffffff", label=True, expansion=1.0, label_px=None, note=_quiet):
+SCALEBAR_BOX = "#000000"    # the box behind the bar and its label, when one is asked for
+
+
+def add_scalebar(png, frame, um, color="#ffffff", label=True, expansion=1.0, label_px=None, note=_quiet,
+                 box=False, expansion_label=True):
     """Scale bar of `um` tissue µm at the bottom right of the image as displayed. With an Expansion factor E the
-    bar spans um x E Catalog units and its label adds 'expansion-corrected (Ex)'. label_px: font size of the label
-    in pixels (default: scalebar_label_px of the image, shorter side / 22). Returns the bar length in pixels."""
+    bar spans um x E Catalog units and its label adds 'expansion-corrected (Ex)' (expansion_label=False leaves
+    that line out, for a figure whose caption says it). label_px: font size of the label in pixels (default:
+    scalebar_label_px of the image, shorter side / 22). box=True draws the bar and its label on a dark box, so
+    that they can be read on a picture of any colour. Returns the bar length in pixels."""
     im = Image.open(png).convert("RGB")
     d = ImageDraw.Draw(im)
     W, H = im.size
@@ -324,12 +330,11 @@ def add_scalebar(png, frame, um, color="#ffffff", label=True, expansion=1.0, lab
     t = max(2, round(side / 80))
     m = max(4, round(side * 0.04))
     x1, y1 = W - m, H - m
-    # pixels x1 - L .. x1 - 1: exactly L pixels wide (PIL rectangles include both corners)
-    d.rectangle([x1 - L, y1 - t, x1 - 1, y1], fill=_rgb(color))
+    texts = []                         # (text, left, top, font): placed first, so that a box can go behind them
     if label:
         f, micro = _font(label_px if label_px else scalebar_label_px((W, H)))
         lines = [f"{um:g} {'µ' if micro else 'u'}m"]
-        if expansion_note(expansion):
+        if expansion_label and expansion_note(expansion):
             lines.insert(0, expansion_note(expansion))
         gap = 3 if not label_px else max(3, round(label_px * 0.25))
         y = y1 - t - gap
@@ -337,8 +342,19 @@ def add_scalebar(png, frame, um, color="#ffffff", label=True, expansion=1.0, lab
             bb = d.textbbox((0, 0), text, font=f)
             tw, th = bb[2] - bb[0], bb[3] - bb[1]
             tx = min(x1 - L / 2 - tw / 2, W - 2 - tw)   # centred over the bar, kept inside the image
-            d.text((max(2, tx) - bb[0], y - th - bb[1]), text, fill=_rgb(color), font=f)
+            texts.append((text, max(2, tx), y - th, tw, th, bb, f))
             y -= th + gap
+    if box:
+        pad = max(3, t)
+        left = min([x1 - L] + [tx for _, tx, *_ in texts])
+        right = max([x1 - 1] + [tx + tw for _, tx, _, tw, *_ in texts])
+        top = min([y1 - t] + [ty for _, _, ty, *_ in texts])
+        d.rectangle([max(0, left - pad), max(0, top - pad), min(W - 1, right + pad), min(H - 1, y1 + pad)],
+                    fill=_rgb(SCALEBAR_BOX))
+    # pixels x1 - L .. x1 - 1: exactly L pixels wide (PIL rectangles include both corners)
+    d.rectangle([x1 - L, y1 - t, x1 - 1, y1], fill=_rgb(color))
+    for text, tx, ty, _, _, bb, f in texts:
+        d.text((tx - bb[0], ty - bb[1]), text, fill=_rgb(color), font=f)
     im.save(png)
     return L
 

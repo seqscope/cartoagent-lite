@@ -17,7 +17,7 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
   `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`,
   `spatial-annotation`, `tissue-domains`, `section-identification`, `visium-hd`, `cartoscope-bookmark`,
   `cartoscope-roi-geojson`, `cartoscope-annotate-roi`, `cartoscope-burst-draw`, `cartoscope-xr-segmentation`,
-  `catalog-survey`, `cross-platform-benchmark`, `present-results`.
+  `catalog-survey`, `cross-platform-benchmark`, `boundary-spread`, `present-results`.
   Start with `find-datasets` when the user names a Dataset.
 
 ## How to run a script
@@ -49,7 +49,9 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
   another way. The sums per region, the test of two models and gene neighbours need punkst v0.1.6 or newer (the
   download is v0.1.6). Where no punkst can run, the scripts that count molecules in regions read them with Python and say
   so in one line; the scripts that draw maps or run tests stop with one sentence: tell the user.
-- **Use the script that makes the figure or table.** Write code of your own only for work no script does.
+- **Use the script that makes the figure or table.** Write code of your own only for work no script does. A
+  script of your own that makes a step is saved inside the results folder (for example `results/scripts/`), never
+  in a work folder: the ZIP leaves working folders out, and a step whose script is missing cannot be made again.
 - **Look at every figure you make** before you report it. If you cannot view images, say so and give the path.
 - **Report honestly.** Say what is a draft, a hypothesis or unverified, and check numbers against the tables.
 - **Ask** when a choice is scientific or unclear (which Dataset, model, region or name): give the evidence and a
@@ -63,14 +65,18 @@ several steps. In short:
 
 - **Number the steps.** Give every script the same `--out-dir results` and `--step NAME` (with `--title TEXT`):
   the files go to `results/01-<name>/`, `results/02-<name>/` and so on, and each run adds a line to
-  `results/results.log.jsonl`.
+  `results/results.log.jsonl`. Run one step at a time. To add to a step or draw it again, give that step's own
+  folder as `--out-dir` and no `--step`: it stays the same step. `--role working` marks what you made on the way
+  (the page folds it), `--role result` a figure the reader came for; a final figure from a script of your own
+  needs `--role result` or a caption file, or the page takes it for working material.
 - **One figure at a time.** Show each figure as soon as it is made, with its number, its title and one or two
   sentences on what it shows. Never send several pictures in one batch without labels.
 - **Keep the chat short.** Give the path of a long table and show the few rows that matter. Name only files
   that exist, by full path; do not list the files of a step.
 - **Stop and ask** when a step needs the user's eye.
-- **At the end, always two files.** Write your summary and a `## Step N` note per step into `results/notes.md`,
-  then run `python3 <root>/cartoagent_lite/report.py results`. It prints the full paths of
+- **At the end, always two files.** Write your summary and a `## Step N` note per step into `results/notes.md`.
+  The summary gives the answer: one line per question or per set that was compared, with the answer and the step
+  that shows it; no settings or code. Then run `python3 <root>/cartoagent_lite/report.py results`. It prints the full paths of
   `<name>-summary.html` (one page to view, every figure inside it) and `<name>-results.zip` (all results, with a
   list of the files). Hand over exactly these two, then the numbered list of steps with one line each, then what
   not to trust and what was not verified.

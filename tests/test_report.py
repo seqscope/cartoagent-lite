@@ -175,7 +175,13 @@ def check_page():
     assert heads == ["Summary", "1. What the Dataset holds", "2. DAPI &amp; cell outlines",
                      "3. Factor composition of regions", "4. First run into plain", "5. Second run into plain",
                      "Not verified"], heads
-    nav = page[page.index("<nav>"):page.index("</nav>")]
+    nav = page[page.index("<nav>"):page.index("</nav>", page.index("<nav>"))]
+    # the summary first, then the list of the main figures (the steps whose figure has a caption), then the
+    # Dataset, then the contents
+    main = page[page.index('<nav class="main">'):page.index("</nav>")]
+    assert re.findall(r'href="#([a-z]+-\d)"', main) == ["step-2", "step-3", "step-5"], main
+    assert page.index("<h2>Summary</h2>") < page.index('<nav class="main">') < page.index("<p class=\"meta\">Dataset") \
+        < page.index("<nav>")
     assert re.findall(r'href="#([a-z]+-\d)"', nav) == ["step-1", "step-2", "step-3", "step-4", "step-5", "more-1"]
     assert nav.index("<nav>") < places[0] and '<a href="#step-2">2. DAPI &amp; cell outlines</a>' in nav
     # the pictures are inside the page: the file's own bytes, each once, the bare picture of a figure not shown
@@ -184,7 +190,9 @@ def check_page():
                    (5, "plain/again.png")):
         (data,) = embedded(step[n])
         assert data == open(os.path.join(ROOT, rel), "rb").read(), rel
-        assert f'Figure {n}.1 <code>toy-results/{rel}</code>' in step[n]
+        # a figure's label is the title of its step, with the path in small text
+        assert re.search(rf'Figure {n}\.1\. [^<]+<span class="path"><code>toy-results/{rel}</code></span>', step[n])
+    assert 'Figure 2.1. DAPI &amp; cell outlines<span class="path">' in step[2]
     assert len(embedded(page)) == 3
     # the caption under its figure, as HTML
     two = step[2]
@@ -227,7 +235,8 @@ def check_page():
     md = open(md_path, encoding="utf-8").read()
     assert md.startswith("# Toy analysis of two regions\n") and f"- `{DATASET}`" in md
     heads = re.findall(r"(?m)^## (.*)$", md)
-    assert heads == ["Summary", "Contents", "1. What the Dataset holds", "2. DAPI & cell outlines",
+    assert heads == ["Summary", "Main figures", "Dataset", "Contents", "1. What the Dataset holds",
+                     "2. DAPI & cell outlines",
                      "3. Factor composition of regions", "4. First run into plain", "5. Second run into plain",
                      "Not verified"], heads
     assert "![Figure 2.1](<02-overlay/map.overlay.figure.png>)" in md and "### Toy map: dapi + cells" in md
@@ -342,7 +351,8 @@ def check_names_and_large_files():
             "\t01-cortex/map.figure.png\tname changed: " in manifest
         assert "![Figure 1.1](<01-cortex/01-cortex.map.figure.png>)" in md
         page = open(page_path, encoding="utf-8").read()
-        assert "Figure 2.1 <code>two-results/02-medulla/02-medulla.map.figure.png</code>" in page
+        assert 'Figure 2.1. Map of region 2<span class="path"><code>two-results/02-medulla/02-medulla.map.figure.png</code>' \
+            in page, re.findall(r"Figure 2\.1[^<]*", page)
         assert os.path.isfile(os.path.join(root, "02-medulla", "map.figure.png"))      # on disk nothing is renamed
         md_disk = open(os.path.join(root, "index.md"), encoding="utf-8").read()
         assert "![Figure 2.1](<02-medulla/map.figure.png>)" in md_disk
@@ -375,7 +385,7 @@ def check_names_and_large_files():
             assert R.main([root, "--name", "two", "--no-zip"]) == 0
         page = open(page_path, encoding="utf-8").read()
         assert not os.path.exists(zip_path) and "full results:" not in out.getvalue()
-        assert "Figure 2.1 <code>02-medulla/map.figure.png</code>" in page and "two-results" not in page
+        assert '<span class="path"><code>02-medulla/map.figure.png</code>' in page and "two-results" not in page
     finally:
         ROOT = saved
 
@@ -442,7 +452,9 @@ def check_options_and_stops():
     os.remove(os.path.join(ROOT, "03-composition", "m.composition.png"))
     r = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "cartoagent_lite", "report.py"), ROOT, "--title",
                         "Another <title>", "--notes", other], capture_output=True, text=True)
-    assert r.returncode == 0 and r.stderr == "", r.stderr
+    # the one line on stderr, if any, is the warning about the file that is gone
+    assert r.returncode == 0 and all(ln.startswith("warning: 1 file that the log lists is no longer in the results "
+                                                   "folder") for ln in r.stderr.splitlines()), r.stderr
     name = R.session_name(ROOT, SL.read_log(ROOT))
     assert r.stdout.startswith(f"summary page: {os.path.join(ROOT, name)}-summary.html (") and \
         f"\nfull results: {os.path.join(ROOT, name)}-results.zip (" in r.stdout
@@ -461,9 +473,11 @@ def check_options_and_stops():
     page = open(os.path.join(ROOT, "toy-summary.html"), encoding="utf-8").read()
     sizes = sorted(Image.open(io.BytesIO(b)).size for b in embedded(page))
     assert sizes == [(40, 30), (2000, 1000)], sizes
-    assert "Shown smaller: 2000 × 1000 pixels, " in page and "(the file: 3000 × 1500 pixels, " in page
-    assert "1 of 2 figures are shown smaller: a picture with a side above 2000 pixels, or a file above 1.5 MB, " \
-           "is reduced for this page" in page and "The full pictures are in the ZIP at the paths shown." in page
+    # one note at the top says so, and no line under each figure
+    assert "Shown smaller" not in page and page.count("shown smaller") == 1
+    assert "1 of 2 figures is shown smaller than its file: a picture with a side above 2000 pixels, or a file " \
+           "above 1.5 MB, is reduced for this page" in page[:page.index("</header>")] and \
+        "The full pictures are in the ZIP at the paths shown." in page
     with zipfile.ZipFile(os.path.join(ROOT, "toy-results.zip")) as z:
         assert Image.open(io.BytesIO(z.read("toy-results/02-overlay/map.overlay.figure.png"))).size == (3000, 1500)
     small = R.picture(os.path.join(ROOT, "plain", "again.png"))
@@ -473,13 +487,14 @@ def check_options_and_stops():
     with contextlib.redirect_stdout(io.StringIO()):
         assert R.main([ROOT, "--max-mb", "0.001"]) == 0
     page = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
-    assert "this page holds smaller previews" in page and "larger than 0.001 MB" in page
-    sizes = sorted(Image.open(io.BytesIO(b)).size for b in embedded(page))
-    assert sizes == [(40, 30), (600, 300)], sizes
+    # a limit that no picture fits under: every figure is named where it would stand, none is inside
+    assert "would make this page larger than 0.001 MB" in page and embedded(page) == [] and "<img" not in page
+    assert "the last 2 figures are not shown; each is named where it would stand" in page
+    assert page.count("Not shown: left out to keep this page under its size limit. The file is in the ZIP") == 2
     with contextlib.redirect_stdout(io.StringIO()):
         assert R.main([ROOT]) == 0
     page = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
-    assert "smaller previews" not in page and (2000, 1000) in [Image.open(io.BytesIO(b)).size for b in embedded(page)]
+    assert "would make this page larger" not in page and (2000, 1000) in [Image.open(io.BytesIO(b)).size for b in embedded(page)]
     # stops: one sentence
     for argv, words in (([os.path.join(TMP, "nothing")], f"There is no {SL.LOG_NAME} with a step in "),
                         ([ROOT, "--notes", os.path.join(TMP, "no.md")], "does not exist.")):
@@ -553,7 +568,7 @@ def check_what_the_review_found():
         assert "1 figure is not shown on this page, because it is too large to make smaller here" in page
         assert sorted(Image.open(io.BytesIO(b)).size for b in embedded(page)) == [(40, 30), (40, 30), (40, 30),
                                                                                   (2000, 2000)]
-        assert "Shown smaller: 2000 × 2000 pixels" in one and os.path.getsize(os.path.join(root, "review-summary."
+        assert "Shown smaller" not in page and os.path.getsize(os.path.join(root, "review-summary."
                                                                                            "html")) < 2_000_000
         assert "note: 1 figure is too large to show on the page" in out and "Warning" not in err
         # the file dated 1979 is in the ZIP
@@ -568,7 +583,7 @@ def check_what_the_review_found():
         # text that reads like a link is not taken for one
         assert R.page_problems(page) == [] and "problems" not in err and "not one file" not in err, err
         assert 'href="evil.html"' in page and re.findall(r'<a href="([^"]*)"', page) == \
-            ["#step-1", "#step-2", "#step-3", "https://example.org/x"]
+            ["#step-2", "#step-1", "#step-2", "#step-3", "https://example.org/x"]     # the main figure first
         # the home folder is written ~ in the page, the log of the ZIP and index.md; the log on disk is as it was
         assert home not in page and home not in log and home not in md
         assert "python3 cartoagent_lite/overlay.py --out-dir ~/proj/results --step odd" in page
@@ -579,7 +594,7 @@ def check_what_the_review_found():
         assert "<code>02-odd/tiles/x.png</code> <span class=\"out\">(in the results folder only, not in the ZIP: " \
                "in a working folder)</span>" in two, two[:3000]
         assert "02-odd/tiles/x.png" not in "".join(re.findall(r"!\[[^\]]*\]\(<([^>]+)>\)", md)) and \
-            "**Figure 2.2** `02-odd/tiles/x.png` (in the results folder only, not in the ZIP: in a working folder)" \
+            "**Figure 2.2. x.png** `02-odd/tiles/x.png` (in the results folder only, not in the ZIP: in a working folder)" \
             in md, md
         # a link to a folder is named, with the reason
         assert "\tno\tlinked/\tleft out: a link to a folder, not a folder" in manifest, manifest
@@ -631,8 +646,370 @@ def check_a_failed_run_without_step():
         ROOT = saved
 
 
+ADDRESSES = [f"s3://bucket/data/set-{i}/catalog.yaml" for i in range(1, 6)]
+SCREENED = "s3://bucket/data/only-screened/catalog.yaml"      # named only in a working step
+GRID_CAPTION = ("# Caption\n\n<!-- for the agent: look at every panel before you report this figure -->\n"
+                "**One structure in 4 Datasets.** Lines in angle brackets are to be filled in.\n\nPanels:\n" +
+                "".join(f"- **P{i}**: `{a}`; centre 1, 2 µm.\n" for i, a in enumerate(ADDRESSES[:4], 1)))
+
+
+def _grid_files(folder):
+    """What a comparison writes: the grid, two previews of it, its panels, the caption, a spec."""
+    return [picture(f"{folder}/figure.png", colour=(10, 10, 10)), picture(f"{folder}/figure_preview.png"),
+            picture(f"{folder}/figure-preview.jpg"), picture(f"{folder}/out/p1.png"), picture(f"{folder}/out/p2.png"),
+            write(f"{folder}/figure.caption.md", GRID_CAPTION),
+            write(f"{folder}/panels.yaml", f"panels:\n  - dataset: {ADDRESSES[4]}\n")]
+
+
+def check_a_session_of_many_figures():
+    """What the review of two long sessions asked for: each figure once, a run into the folder of a step is that
+    step, the steps in the order of their numbers, working steps folded, the main figures listed under the
+    summary, the Datasets after it and read from the files of a step, a script that is not handed over named, and
+    no line that was written for the agent."""
+    root = os.path.join(TMP, "bench", "results")
+    global ROOT
+    saved, ROOT = ROOT, root
+    try:
+        lite = "python3 /opt/tool/cartoagent-lite/cartoagent_lite/platform_panels.py"
+        over = lambda n: [picture(f"01-overview/d{n}.overview.png"), write(f"01-overview/d{n}.overview.md", "A.\n")]
+        # a log as an earlier session_log wrote it: a run without --step into the folder of a step got a number
+        # of its own, and a line is written when a run ends, so the order of the lines is not that of the steps
+        SL.append(root, dict(entry(1, "Overviews to find the field", "01-overview", over(1),
+                                   script="platform_panels.py", command="overview"),
+                             command_line=f"{lite} overview --dataset {ADDRESSES[0]} --step overview", datasets=[]))
+        SL.append(root, dict(entry(2, "Working picture of a few genes", "01-overview", over(2),
+                                   script="platform_panels.py", command="overview", numbered=False),
+                             command_line=f"{lite} overview --dataset {ADDRESSES[1]} --out-dir results/01-overview",
+                             datasets=[ADDRESSES[1]]))
+        SL.append(root, dict(entry(4, "Working picture of a few genes", "01-overview", over(3),
+                                   script="platform_panels.py", command="overview", numbered=False),
+                             command_line=f"{lite} overview --dataset {ADDRESSES[2]} --out-dir results/01-overview",
+                             datasets=[ADDRESSES[2]]))
+        SL.append(root, dict(entry(3, "Hippocampus on 4 technologies", "03-hippocampus", _grid_files("03-hippocampus"),
+                                   script="platform_panels.py", command="draw"),
+                             command_line=f"{lite} draw --spec s.yaml --step hippocampus", datasets=[]))
+        SL.append(root, dict(entry(5, "The same structure in every platform", "03-hippocampus",
+                                   _grid_files("03-hippocampus"), script="platform_panels.py", command="draw",
+                                   numbered=False),
+                             command_line=f"{lite} draw --spec s.yaml --out-dir results/03-hippocampus", datasets=[]))
+        # a log as session_log writes it now: the mark of the step, and the same number for the same step again
+        SL.append(root, dict(entry(6, "A trial picture", "06-trial", [
+            picture("06-trial/t.figure.png"), write("06-trial/t.caption.md", "A trial.\n")], script="overlay.py"),
+            role="working"))
+        SL.append(root, dict(entry(7, "Cortex on 4 technologies", "07-cortex", [picture("07-cortex/figure.png")],
+                                   script="platform_panels.py", command="draw"), role="result"))
+        SL.append(root, dict(entry(7, "Cortex on 4 technologies", "07-cortex", [picture("07-cortex/figure.png")],
+                                   script="platform_panels.py", command="draw", numbered=False), role="result",
+                             again=True))
+        # steps made by a script of the agent's own that lies in a working folder
+        own = "python3 /sandbox/session/results/work/driver.py"
+        SL.append(root, dict(entry(8, "Whole sections", "08-screen", [picture("08-screen/a.jpg"),
+                                                                       picture("08-screen/b.jpg")], script="driver.py"),
+                             command_line=f"{own} screen --step screen", datasets=[SCREENED]))
+        SL.append(root, dict(entry(9, "Islets on 2 technologies", "09-islets", _grid_files("09-islets"),
+                                   script="driver.py"), command_line=f"{own} batch --step islets", datasets=[]))
+        write("work/driver.py", "print('the driver')\n")
+        write(SL.NOTES_NAME, "# Benchmark\n\nThe summary.\n\n## Step 3\nThe verdict on the hippocampus.\n\n"
+                             "## Step 5\nSeen again after a second run.\n\n## Step 2\nThe second overview.\n")
+        lines = SL.read_log(root)
+        merged = R.merge_steps(lines)
+        assert [e["step"] for e in merged] == [1, 3, 6, 7, 8, 9], [e["step"] for e in merged]
+        assert [e.get("was") for e in R.settle(lines)] == [None, 2, 4, None, 5, None, None, None, None, None]
+        assert merged[0]["title"] == "Overviews to find the field" and merged[0]["absorbed"] == [2, 4] and \
+            len(merged[0]["runs"]) == 3 and merged[0]["datasets"] == ADDRESSES[1:3]
+        assert R.merge_steps(merged) == merged                # merged again: the same
+        code, out, err = _report(root, "--name", "bench")
+        assert code == 0, err
+        page = open(os.path.join(root, "bench-summary.html"), encoding="utf-8").read()
+        assert R.page_problems(page) == []
+        places = [page.index(f'<section class="step" id="step-{n}">') for n in (1, 3, 6, 7, 8, 9)]
+        assert places == sorted(places) and 'id="step-2"' not in page and 'id="step-5"' not in page
+        step = {n: page[a:b] for n, a, b in zip((1, 3, 6, 7, 8, 9), places, places[1:] + [len(page)])}
+        # the runs into the folder of step 1 are step 1: its title, three runs, their notes; shown folded
+        one = step[1]
+        assert "<h2>1. Overviews to find the field</h2>" in one and " · 3 runs · " in one
+        assert "Working picture of a few genes" not in page and "written again in step" not in page
+        assert "<p>The second overview.</p>" in one and "<summary>Commands (3 runs)</summary>" in one
+        fold = one[one.index('<details class="working">'):]
+        assert "<summary>Working material of this step: 3 pictures, 3 texts</summary>" in fold and \
+            fold.count("<img ") == 3 and "<img " not in one[:one.index('<details class="working">')]
+        # in a step of several figures the file name tells them apart
+        assert 'Figure 1.2. d2.overview.png<span class="path"><code>bench-results/01-overview/' in fold
+        # the comparison: the grid once, its previews and panels listed as files; the figure with both notes
+        three = step[3]
+        assert three.count("<img ") == 1 and 'alt="Figure 3.1: figure.png"' in three
+        assert "<p>The verdict on the hippocampus.</p>" in three and "<p>Seen again after a second run.</p>" in three
+        assert three.index("The verdict") < three.index("<img ") < three.index("<figcaption>")
+        assert "Other forms of the figure above are in the list of files below and are not shown: 2 previews, " \
+               "2 single panels." in three, re.findall(r"Other forms[^<]*", three)
+        assert "p1.png</code> <span>figure, " in three
+        assert '<details class="working">' not in three
+        # nothing written for the agent is on the page
+        assert "for the agent" not in page and "angle brackets" not in page and "&lt;!--" not in page
+        assert "<strong>One structure in 4 Datasets.</strong></p>" in three
+        # the mark of the log decides: a figure with a caption that is working material, one without that is a result
+        assert '<details class="working">' in step[6] and '<details class="working">' not in step[7]
+        assert step[7].count("<img ") == 1 and " · 2 runs · " in step[7]
+        # the steps of the agent's own script: pictures without a caption are working material, the grid a result
+        assert '<details class="working">' in step[8] and '<details class="working">' not in step[9]
+        assert step[9].count("<img ") == 1
+        # under the summary: the main figures, then the Datasets (folded: more than three), then the contents
+        main = page[page.index('<nav class="main">'):page.index("</nav>")]
+        assert re.findall(r'href="#step-(\d)"', main) == ["3", "7", "9"], main
+        start = page.index('<details class="datasets">')
+        sets = page[start:page.index("</details></details>", start)]
+        # from the log, from a command line, and from the caption and the spec of a step with pictures; those of
+        # the main figures first, then, folded, one named only in a working step (a screen)
+        assert "<summary>Datasets of the main figures (6)</summary>" in sets and \
+            all(f"<code>{a}</code>" in sets for a in ADDRESSES + [DATASET]), sets
+        assert sets.index("<summary>1 more Dataset named only in other steps (candidates, overviews, screens)"
+                          "</summary>") < sets.index(f"<code>{SCREENED}</code>") and \
+            max(sets.index(f"<code>{a}</code>") for a in ADDRESSES) < sets.index(f"<code>{SCREENED}</code>")
+        assert page.index("<h2>Summary</h2>") < page.index('<nav class="main">') < page.index('class="datasets"') \
+            < page.index("<nav><details open>") < places[0]
+        nav = page[page.index("<nav><details open>"):places[0]]
+        assert nav.count("working material</span>") == 3 and len(re.findall(r'href="#step-\d"', nav)) == 6
+        assert len(embedded(page)) + len(re.findall(r'src="data:image/jpeg', page)) == 9      # 3 + 1 + 1 + 1 + 2 + 1
+        # the driver is in a working folder, so it is not in the ZIP: said on screen, at the top and at each step
+        words = "made by a script that is not in the ZIP: /sandbox/session/results/work/driver.py"
+        assert f"warning: steps 8 and 9 were {words}. Save a script of your own" in err, err
+        head = page[:page.index("</header>")]
+        assert "Steps 8 and 9 were made by a script that is not in the ZIP: <code>/sandbox/session/results/work/" \
+               "driver.py</code>" in head
+        # said once, at the top: no line at each step it made
+        assert "Made by a script that is not" not in page and page.count("made by a script that is not") == 1
+        md = open(os.path.join(root, "index.md"), encoding="utf-8").read()
+        heads = re.findall(r"(?m)^## (.*)$", md)
+        assert heads[:4] == ["Summary", "Main figures", "Datasets", "Contents"] and \
+            "- 1. Overviews to find the field (working material)" in md and "for the agent" not in md, heads
+        assert "Commands (3 runs):" in md and md.count("![Figure 3.") == 1
+        assert md.index("Of the main figures:") < md.index("Named only in other steps") < md.index(SCREENED)
+        # the one picture of a step is labelled with the step's title, the path in small text
+        assert '<p class="label">Figure 3.1. Hippocampus on 4 technologies<span class="path"><code>bench-results/' \
+            "03-hippocampus/03-hippocampus.figure.png</code></span></p>" in step[3], \
+            re.findall(r'<p class="label">.*?</p>', step[3])
+        # saved inside the results folder, outside work/: in the ZIP, and no warning
+        write("scripts/driver.py", "print('the driver')\n")
+        code, out, err = _report(root, "--name", "bench")
+        assert code == 0 and "not in the ZIP" not in err, err
+        page = open(os.path.join(root, "bench-summary.html"), encoding="utf-8").read()
+        assert "made by a script that is not" not in page.lower()
+        with zipfile.ZipFile(os.path.join(root, "bench-results.zip")) as z:
+            assert "bench-results/scripts/driver.py" in z.namelist()
+        # a file that says a run is going is never a result
+        write(SL.RUNNING_PREFIX + "123.json", "{}")
+        assert not any(SL.RUNNING_PREFIX in f["path"] for f in R.plan_zip(root, SL.read_log(root, failed=None))["files"])
+        assert R._step_list([4, 5, 6, 9, 11, 12]) == "4 to 6, 9 and 11 and 12" and R._step_list([3]) == "3"
+    finally:
+        ROOT = saved
+
+
+def _noise(rel, size, seed):
+    import numpy as np
+    path = os.path.join(ROOT, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    rng = np.random.default_rng(seed)
+    Image.fromarray(rng.integers(0, 255, (size[1], size[0], 3), dtype=np.uint8)).save(path)
+    return rel
+
+
+def check_the_size_limit_holds():
+    """The page ends under --max-mb whatever the figures weigh: result figures stay the largest, working pictures
+    are made small first and then only named, and the top of the page says what was done."""
+    root = os.path.join(TMP, "heavy", "results")
+    global ROOT
+    saved, ROOT = ROOT, root
+    try:
+        for n in (1, 3):                                   # two steps of working pictures, two result figures
+            SL.append(root, dict(entry(n, f"Overviews {n}", f"0{n}-over", [
+                _noise(f"0{n}-over/w{k}.png", (500, 350), 10 * n + k) for k in range(4)]), role="working"))
+            SL.append(root, entry(n + 1, f"Grid {n + 1}", f"0{n + 1}-grid", [
+                _noise(f"0{n + 1}-grid/figure.png", (800, 600), n), write(f"0{n + 1}-grid/figure.caption.md", "G.\n")]))
+
+        def built(max_mb):
+            info = {}
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                R.build(root, name="heavy", max_mb=max_mb, with_zip=False, report=info)
+            path = os.path.join(root, "heavy-summary.html")
+            page = open(path, encoding="utf-8").read()
+            sides = {}
+            for alt, kind, data in re.findall(r'<img alt="Figure ([\d.]+): [^"]*" src="data:image/(\w+);base64,'
+                                              r'([A-Za-z0-9+/=]+)"', page):
+                sides[alt] = max(Image.open(io.BytesIO(base64.b64decode(data))).size)
+            return page, os.path.getsize(path), info, sides
+
+        page, size, info, sides = built(40)                 # room for all: every picture whole, no note
+        assert info["size"] is None and len(sides) == 10 and "shown smaller" not in page
+        assert sides["2.1"] == 800 and sides["1.1"] == 500
+        whole = size
+        seen = set()
+        for share in (0.6, 0.3, 0.12, 0.03, 0.004):         # ever less room
+            max_mb = whole * share / 1024 / 1024
+            page, size, info, sides = built(max_mb)
+            assert size <= max_mb * 1024 * 1024, (share, size, info["size"])
+            assert R.page_problems(page) == []
+            how = info["size"]
+            assert how and how["results"] == 2 and how["working"] == 8
+            results = [v for k, v in sides.items() if k in ("2.1", "4.1")]
+            working = [v for k, v in sides.items() if k not in ("2.1", "4.1")]
+            # result figures are never smaller than working pictures, and go last
+            assert not working or (len(results) == 2 and min(results) >= max(working)), (share, sides)
+            assert not how["dropped"] or not working
+            assert (len(working) == 8) == bool(how["working_side"]) and len(working) in (0, 8)
+            head = page[:page.index("</header>")]
+            assert f"would make this page larger than {max_mb:g} MB" in head and page.count("shown smaller than") == 1
+            if not how["working_side"]:
+                assert "The 8 working pictures (of working steps, and beside a figure, such as where its fields lie) "\
+                       "are not shown: each step names its pictures in its list of files." \
+                    in head and "4 pictures of this step are not shown, to keep this page under" in page, (head[-900:], re.findall(r"pictures? of this step[^<]*", page))
+                assert "w0.png</code> <span>figure, " in page          # still named with its path
+            if how["dropped"]:
+                assert f"the last {len(how['dropped'])} figure" in head and \
+                    "Not shown: left out to keep this page under its size limit." in page
+            assert info["figures"] == len(sides) and info["not_shown"] == 10 - len(sides)
+            seen.add((how["result_side"], how["working_side"], len(how["dropped"])))
+        assert len(seen) >= 3, seen                          # the levels were really used
+        assert any(d for _, _, d in seen) and any(w for _, w, _ in seen)
+        # without a mark on any step, every figure counts as a result figure
+        made, how = R.pictures_for_page(root, [{"path": "02-grid/figure.png"}, {"path": "01-over/w0.png"}], 0.5)
+        assert how["working"] == 0 and how["results"] == 2
+    finally:
+        ROOT = saved
+
+
+def check_a_step_without_a_mark_keeps_its_size():
+    """The figures of a step without a mark (a map of a lite script, no caption) are shown open on the page, so
+    they are main figures for the size rule too: never named as working pictures, never taken off before the
+    working pictures. Only the pictures of a working step go first."""
+    root = os.path.join(TMP, "unmarked", "results")
+    global ROOT
+    saved, ROOT = ROOT, root
+    try:
+        SL.append(root, entry(1, "Gene maps", "01-maps", [_noise(f"01-maps/m{k}.png", (500, 350), k) for k in range(3)],
+                              script="maps.py", command="genes"))
+        SL.append(root, dict(entry(2, "Trial pictures", "02-trial", [
+            _noise(f"02-trial/t{k}.png", (500, 350), 20 + k) for k in range(4)], script="overlay.py"),
+            role="working"))
+        SL.append(root, entry(3, "Grid", "03-grid", [_noise("03-grid/figure.png", (800, 600), 9),
+                                                     write("03-grid/figure.caption.md", "G.\n")]))
+        info = {}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            R.build(root, name="whole", max_mb=40, with_zip=False, report=info)
+        whole = os.path.getsize(os.path.join(root, "whole-summary.html"))
+        max_mb = whole * 0.55 / 1024 / 1024
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            R.build(root, name="whole", max_mb=max_mb, with_zip=False, report=info)
+        path = os.path.join(root, "whole-summary.html")
+        page = open(path, encoding="utf-8").read()
+        assert os.path.getsize(path) <= max_mb * 1024 * 1024
+        how = info["size"]
+        assert how and how["results"] == 4 and how["working"] == 4, how
+        head = page[:page.index("</header>")]
+        assert "The 4 main figures are shown at up to" in head and "The 4 working pictures" in head, head
+        one = page[page.index('id="step-1"'):page.index('id="step-2"')]
+        two = page[page.index('id="step-2"'):page.index('id="step-3"')]
+        assert '<details class="working">' not in one and one.count("<img ") == 3, one[:2000]
+        assert "of this step are not shown, to keep this page" not in one
+        assert two.count("<img ") == 0 or how["working_side"], two[:2000]
+        assert info["main"] == [3] and info["working"] == [2]
+    finally:
+        ROOT = saved
+
+
+PANELS_TOOL = '''import argparse, os, sys
+sys.path.insert(0, {repo!r})
+from PIL import Image
+from cartoagent_lite import platform_panels as P, session_log
+
+A, B = "s3://toy-bucket/data/a/catalog.yaml", "s3://toy-bucket/data/b/catalog.yaml"
+
+
+def main():
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for c in ("draw", "overview"):
+        sub.add_parser(c).add_argument("--out-dir", required=True)
+    a = p.parse_args()
+    os.makedirs(a.out_dir, exist_ok=True)
+
+    def put(name, text=None, side=None):
+        path = os.path.join(a.out_dir, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if text is not None:
+            open(path, "w", encoding="utf-8").write(text)
+        else:
+            import numpy as np
+            rng = np.random.default_rng(len(name))
+            Image.fromarray(rng.integers(0, 255, (side, side, 3), dtype=np.uint8)).save(path)
+    if a.cmd == "draw":
+        put("figure.png", side=700)
+        put("figure_preview.png", side=200)
+        put("out/p1.png", side=200)
+        put("field_locations.png", side=600)
+        put("figure.caption.md", "**Islets on 2 technologies.** What the reader needs.\\n\\n## Settings\\n\\n"
+                                 "- INS: #ff0000, radius 1 µm\\n")
+        put("field_locations.caption.md", "Where the fields lie.\\n")
+        P.tell_log([A, B], "Islets on 2 technologies")
+    else:
+        put("overview.png", side=300)
+        P.tell_log([A], "Overview: a (INS)")
+    return 0
+
+
+sys.exit(session_log.run(main, P.TITLES, role=P.STEP_ROLES))
+'''
+
+
+def check_the_panel_script_and_the_page():
+    """platform_panels.py and the session log agree: the Datasets and the title the script tells the log are
+    kept, a draw step is a result and an overview working material, and on the page only the grid of a draw step
+    is a result figure (where the fields lie is a working picture) and the settings of its caption are folded."""
+    work = os.path.join(TMP, "joined")
+    os.makedirs(work)
+    tool = os.path.join(work, "platform_panels.py")
+    with open(tool, "w", encoding="utf-8") as fh:
+        fh.write(PANELS_TOOL.format(repo=REPO_ROOT))
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", MPLBACKEND="Agg")
+    for argv in (["overview", "--out-dir", "results", "--step", "overview"],
+                 ["draw", "--out-dir", "results", "--step", "islets"]):
+        r = subprocess.run([sys.executable, tool, *argv], capture_output=True, text=True, env=env, cwd=work)
+        assert r.returncode == 0, r.stderr
+    root = os.path.join(work, "results")
+    over, draw = SL.read_log(root)
+    assert over["role"] == "working" and over["title"] == "Overview: a (INS)" and \
+        over["datasets"] == ["s3://toy-bucket/data/a/catalog.yaml"], over
+    assert draw["role"] == "result" and draw["title"] == "Islets on 2 technologies" and \
+        draw["datasets"] == ["s3://toy-bucket/data/a/catalog.yaml", "s3://toy-bucket/data/b/catalog.yaml"], draw
+    info = {}
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        R.build(root, name="joined", max_mb=40, with_zip=False, report=info)
+    page = open(os.path.join(root, "joined-summary.html"), encoding="utf-8").read()
+    assert R.page_problems(page) == [] and info["main"] == [2] and info["working"] == [1]
+    step = page[page.index('id="step-2"'):]
+    cap = next(c for c in re.findall(r"<figcaption>.*?</figcaption>", step, re.S) if "reader needs" in c)
+    assert "<strong>Islets on 2 technologies.</strong>" in cap and "<details><summary>Settings</summary>" in cap \
+        and cap.index("What the reader needs") < cap.index("<summary>Settings") < cap.index("#ff0000"), cap
+    assert 'alt="Figure 2.1: figure.png"' in step and 'alt="Figure 2.2: field_locations.png"' in step, \
+        re.findall(r'alt="[^"]*"', step)
+    # the grid is labelled with the step's title, the picture beside it with its file name
+    labels = re.findall(r'<p class="label">(Figure 2\.\d\. [^<]*)<span class="path">', step)
+    assert labels == ["Figure 2.1. Islets on 2 technologies", "Figure 2.2. field_locations.png"], labels
+    md = open(os.path.join(root, "index.md"), encoding="utf-8").read()
+    assert "**Figure 2.1. Islets on 2 technologies** `02-islets/figure.png`" in md and \
+        "**Figure 2.2. field\\_locations.png**" in md, re.findall(r"\*\*Figure 2[^\n]*", md)
+    # with little room: the grid is the one result figure; where the fields lie goes with the working pictures
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        R.build(root, name="joined", max_mb=0.9, with_zip=False, report=info)
+    assert info["size"] and info["size"]["results"] == 1 and info["size"]["working"] == 2, info["size"]
+    assert R._is_whole_figure("figure.png") and R._is_whole_figure("a.figure.png") and \
+        not R._is_whole_figure("field_locations.png") and not R._is_whole_figure("figure_preview.png")
+    assert R.caption_html("Plain.\n") == "<p>Plain.</p>"
+
+
 CHECKS = [check_markdown, check_page, check_zip, check_names_and_large_files, check_notes_failed_runs_and_titles,
-          check_options_and_stops, check_what_the_review_found, check_a_failed_run_without_step]
+          check_options_and_stops, check_what_the_review_found, check_a_failed_run_without_step,
+          check_a_session_of_many_figures, check_the_size_limit_holds, check_a_step_without_a_mark_keeps_its_size,
+          check_the_panel_script_and_the_page]
 
 
 def main():

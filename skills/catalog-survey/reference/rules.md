@@ -48,7 +48,20 @@ says "not a normal sample".
 
 | Setting | The rule | Shipped value |
 |---|---|---|
-| `stages` | The stage is read from the name and id, the first that fits; Datasets of different stages are never in one set. | fetal: fetal, foetal, "GW" and a number. embryonic: embryo, "E" and a day. neonate: neonat, postnatal day 1, 1 day; whole word: pup. Otherwise adult |
+| `stages` | The stage is read from the name and id, the first that fits; a rule with `organism_groups` is tried only for those groups, and a rule with `unless_words` is skipped when the name or id holds one of them standing alone (the reason then says which text was not read, and why). The word or text that gave the stage is the column `stage_from` of `survey.tsv`, and the reason says it. A number is read whole: "postnatal day 14" is not "postnatal day 1", "21 days" is not "1 day". Ages written as numbers are read only for mouse_rodent (in human names weeks are mostly a gestational age, and "P3" a patient), and not when the name makes the number a time since something ("day 14 after ischemia", "organoid day 30", "8 week treatment"). Datasets of different stages are never in one set. | fetal: fetal, foetal, "GW" and a number; whole words pcw, gestational, post conception. embryonic: embryo, "E" and a day. neonate: neonat, newborn, postnatal day 0 or 1, PND0 or PND1; whole word: pup; for mouse_rodent "1 day", "1-day-old", "day 1", "P0", "P1". adult: whole words adult, aged; for mouse_rodent an age of 6 weeks or more ("8wk"), 2 months or more ("18mo old"), day 42 or later. postnatal: postnatal, juvenile, "PND" and a number; for mouse_rodent "day" and a number from 2 to 41 ("day 5"), "21 days old", "1mo old", 2 to 5 "weeks old", and "P7" (P and 2 to 41) standing alone, not just after slide, panel, patient, sample, section, chip or donor, and not when the name holds a word that makes it a gene (knockout, reporter, null and the like). P42 and later is not read (mostly a gene: p53, p63). A gene such as p21 with no such word is still read as a day: read the reason. Otherwise not stated |
+| `stage_not_stated_grouped_with` | A Dataset whose stage is not stated goes into the sets of this stage (column `set_stage`), and stays marked "not stated" in the column `stage` of `survey.tsv` and in `SURVEY.md`, so that the sets do not fall apart: most names state no stage, and most of those are adult. It must name a stage of `stages`; a stage that is not there stops the run. Empty (`""`): such Datasets form sets of their own; then the `same_region` lines, which name the stage adult, do not apply to those sets, so they are "not judged" and rank lower. | adult |
+
+## Sections of one part of an organ
+
+| Setting | The rule | Shipped value |
+|---|---|---|
+| `part_of_organ` | Per merged tissue: a section whose tissue field is one of `tissue_given`, or whose name holds one of `name_words`, holds one part of the organ only. It stays in its set, but the set's `n_technologies_whole_organ` does not count it, and `technologies_part_only` names the technologies that only such sections give. | brain: tissue field olfactory bulb, hippocampus, cerebellum, cortex; name words olfactory bulb, hippocampus, cerebellum, cortex, dlpfc |
+
+## Likely duplicate deposits
+
+| Setting | The rule | Shipped value |
+|---|---|---|
+| `likely_duplicates.same` | Datasets that agree on all these columns of `survey.tsv` are marked as likely copies of each other in the column `likely_duplicates`, and in their reason; none is dropped. `n_rna_genes` is the index's number of genes when the gene counts were not read; a Dataset with a molecule count of 0 is never marked. The set's `n_likely_extra_copies` is how many of its Datasets are extra copies. | platform, organism, tissue, n_rna_genes, n_molecules |
 
 ## What makes two Datasets different technologies
 
@@ -70,7 +83,7 @@ A technology is the platform, its chemistry and its preparation.
 
 | Setting | The rule | Shipped value |
 |---|---|---|
-| `ranking.order` | The sets are ranked by these criteria in this order; a later one only breaks ties of the earlier ones. | technologies, same_region, whole_transcriptome_reference, clear_structures, technologies_with_normal_sample |
+| `ranking.order` | The sets are ranked by these criteria in this order; a later one only breaks ties of the earlier ones. `technologies_whole_organ` (the technologies with a section of the whole organ) may also be named. | technologies, same_region, whole_transcriptome_reference, clear_structures, technologies_with_normal_sample |
 | `ranking.whole_transcriptome_min_genes` | A set has a whole-transcriptome reference when one of its included Datasets has at least this many RNA genes. | 10000 |
 | `same_region`, `ranking.same_region_points` | Whether the Datasets of a set show the same anatomical region is a person's judgement, one line per set; a set with no line is "not judged" and gets no points. | same: 2 points; partly: 1; 19 sets judged on the catalog of 2026-10 |
 | `known_structures` | Each merged tissue has a note of its known structures and how clear they are, from 0 to 2; a tissue that is not listed gets 0. | 2: brain, kidney, colon, small intestine, liver, pancreas, lymph node, tonsil, testis, skin, ovary, spleen, whole body (neonate). 1: lung, whole embryo, limb. 0: heart |

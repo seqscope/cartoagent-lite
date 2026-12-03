@@ -18,6 +18,22 @@ python3 cartoagent_lite/overlay.py --dataset s3://<bucket>/<path>/catalog.yaml -
   `results/02-overlay/` and so on. `NN` is the next step number. A plain listing of the results folder then reads
   in the order of the work. Give the same `--out-dir` to every step.
 - `--title TEXT` is one line that says what the run made. Without it the script's own words are used.
+- `--role result` or `--role working` says what the step is on the page. A result is a figure the reader came
+  for: the page lists it under "Main figures" and keeps it large. Working material is what you made on the way
+  (an overview to find a field, a trial picture): the page shows it folded and makes it small first. A script
+  that knows what it makes sets the role itself (a comparison grid is a result, an overview is working
+  material), so give `--role` only to change that. Without any mark the page decides: a step whose figure has a
+  caption file is a result; a step with pictures made by a script of your own without a caption file is working
+  material (folded, left out of "Main figures", and made small first when the page is too large). So a final
+  figure from a script of your own needs `--role result` or a caption file beside it (`<name>.caption.md`).
+  A step of a lite script without a mark and without a caption (a map) is shown open and kept large.
+- **The same step again.** To add to a step, or to draw it again, run the script without `--step` and with
+  `--out-dir` set to that step's own folder (`--out-dir results/03-overview`). The run is that step again: it
+  keeps the step's number, title and role, and the page shows all runs of one number as one step, so a figure
+  stays with its note. Write the note under that number (`## Step 3`). One exception: a run of another command
+  that is a result where the step is working material (a comparison grid drawn from a spec that lies in the
+  folder of the gene table's step) is a step of its own, with the next number and its own title; its files stay
+  in that folder. Better: give such a run `--out-dir results --step NAME`, so it gets a folder of its own.
 - Every run adds one line to `<--out-dir>/results.log.jsonl`: the step number, the time, the script, the command
   line, the title, the files written and the Dataset. Do not edit that file.
 - A run that fails is not a step. Run the step again: it gets the same number. When a failed run with `--step`
@@ -27,16 +43,29 @@ python3 cartoagent_lite/overlay.py --dataset s3://<bucket>/<path>/catalog.yaml -
   lists them, the page names them under "Runs that failed", `MANIFEST.tsv` marks them, and no later run takes
   them as its own. Do not use those files as results.
 - Without `--step` a script writes into `--out-dir` as before. Such a run is logged only when `--out-dir` is the
-  results folder of a log, or a folder up to three levels inside it; it then gets the next number in the log but no numbered folder.
+  results folder of a log, or a folder up to three levels inside it. Into the folder of a step it is that step
+  again (above); elsewhere it gets the next number in the log but no numbered folder.
 - Give `NAME`, or put `--step` last: a bare `--step` takes the next word as its name.
 - A few scripts already had an option of the same name. There, write the long forms `--session-step` and
-  `--session-title`, which work on every script: `sample_views.py windows` (its `--step` is the grid in µm),
+  `--session-title`, which work on every script (as does `--session-role`): `sample_views.py windows` (its `--step` is the grid in µm),
   `dotplot.py` (its `--title` is drawn on the figure), `sections.py detect` and `points`, and
   `bookmark_file.py script download`.
-- The `--help` of a script does not list the two options one by one; its last line points to this page.
+- The `--help` of a script does not list these options one by one; its last line points to this page.
 - `datasets.py` prints and writes no file. With `--step` its printed text is also kept in the numbered folder.
+- **Datasets.** The log keeps the Datasets of a run: those given as options, those named in a YAML or JSON file
+  given as an option (a spec), and those a script reports itself. The page lists the Datasets of the result
+  steps under the summary, and in a fold of its own those named only in other steps (candidates, overviews,
+  screens).
 
-Run one step at a time, not two at the same moment: the number comes from the log.
+Run one step at a time, not two at the same moment: the number comes from the log. A run that starts while
+another is still going in the same results folder prints a warning; wait for the first to end.
+
+**A script of your own.** Write one only for work no lite script does. If it makes a step, save it inside the
+results folder (for example `results/scripts/`), never in `work/` or another working folder: the ZIP leaves
+working folders out, and a step whose script is missing cannot be made again. `report.py` warns on screen and on
+the page when a step's command ran a script that is not in the ZIP. End such a script the way the lite scripts
+end (`sys.exit(session_log.run(main, "what it makes"))`), so that it takes `--step`, `--title` and `--role`; it
+can report its Datasets with `session_log.add_datasets([...])`.
 
 ## In the chat
 
@@ -69,14 +98,24 @@ python3 cartoagent_lite/report.py results
 ```markdown
 # A title for the page
 
-Two or three sentences on what the analysis found.
+The answer to what was asked, in one or two sentences.
 
-## Step 2
+- First question or set: the answer in one line (step 4).
+- Second question or set: the answer in one line, and what could not be compared (step 7).
+
+## Step 4
 What this step shows.
 
 ## Not verified
 - What was not checked, what is a draft, what not to trust.
 ```
+
+**The summary gives the answer.** It is the first thing read, and often the only thing. Write one line for each
+question the user asked, or for each set that was compared: what it is, the answer, and the number of the step
+that shows it. For a comparison across technologies the answer says where the structure is clear, where it is
+faint, and where it is absent or was not compared. Do not fill the summary with how the work was done: counts of
+a search, settings, code and file paths belong in the note of their step. The page puts a list "Main figures"
+under the summary by itself, with a link to every result step.
 
 The text before the first `## ` heading is the summary. `## Step N` is shown with step N: write one for every
 step, since it is the short finding a reader sees first (the script prints which steps have none, also when no
@@ -88,7 +127,7 @@ under a heading that says so, with a warning. The script only lays the page out;
 
 | File | What it is |
 | --- | --- |
-| `<name>-summary.html` | The page to view. One file: the steps in order with title, what was run and your note, every figure inside the file, its caption under it, the first rows of the small tables with the number of rows, and the command of each step. It opens without a network and runs no script. It has no link to a file: a file is named by its path inside the ZIP. |
+| `<name>-summary.html` | The page to view. One file: your summary, the list of the main figures, the Datasets, then the steps in the order of their numbers with title, what was run and your note, every figure inside the file, its caption under it, the first rows of the small tables with the number of rows, and the commands of each step. Working steps are folded. It opens without a network and runs no script. It has no link to a file: a file is named by its path inside the ZIP. |
 | `<name>-results.zip` | All the results under one top folder `<name>-results/`: the page, `index.md`, `notes.md`, the log, the step folders in order, and `MANIFEST.tsv`, which lists every file with its size and step. |
 | `index.html` | The same page under its old name. Not in the ZIP. Do not hand it over. Not written when the results folder holds an `index.html` that `report.py` did not write: that file is left as it is, goes into the ZIP, and a warning says so (the same for `index.md`). |
 | `index.md` | The same content as Markdown, for reading in a terminal. |
@@ -98,11 +137,27 @@ under a heading that says so, with a warning. The script only lays the page out;
   when their results folders have the same name and their first steps began in the same minute; then give
   `--name NAME`. The script never overwrites a file of that name that it did not write: it stops and asks for
   `--name`.
-- **Size of the page.** A picture with a side above 2000 pixels, or a file above 1.5 MB, goes into the page
-  reduced, and the page says so under the figure's number. When the figures together are still above 20 MB
-  (`--max-mb N`), smaller previews are used and the page says so at the top. A picture above 100 million pixels
-  (10,000 × 10,000), or a large file that cannot be read to make it smaller, is not put into the page: the page
-  names it under its number and says where the file is. The full pictures are in the ZIP.
+- **Each figure once.** A step shows the figure, not its other forms: a preview of it (`figure_preview.png`), the
+  bare picture beside `<name>.figure.png`, and the single panels of a comparison (the pictures in `out/` beside
+  `figure.png`) are named in the step's list of files and are in the ZIP.
+- **Size of the page.** The page stays under 20 MB (`--max-mb N`), whatever the figures weigh. A picture with a
+  side above 2000 pixels, or a file above 1.5 MB, goes in reduced. When the page would still be too large, the
+  main figures (those of result steps, and of steps without a mark) stay the largest (1400 pixels on the longer
+  side), the working pictures (those of working steps, and pictures beside a figure, such as where its fields
+  lie) are made small and then only named, and after that the main figures are made smaller step by step; as
+  the last resort the figures at the end are named and not shown. A working picture keeps 600 pixels (where the
+  axis numbers of an overview can still be read) until the main figures are down to 1200. Without the Python
+  package Pillow no picture can be made smaller: the working pictures are then only named. One note at the top of
+  the page says what was done.
+- **An unpacked ZIP.** Run on the folder of an unpacked results ZIP, `report.py` first gives the files that got
+  their folder's name in front inside the ZIP back the names the log has (`MANIFEST.tsv` lists both), so that the
+  page shows them again.
+- **Labels.** A figure is labelled with its number and the title of its step, its path in small text below; in
+  a step of several pictures, the pictures beside its figure are labelled with their file names. A picture above 100
+  million pixels (10,000 × 10,000), or a large file that cannot be read to make it smaller, is not put into the
+  page: the page names it under its number and says where the file is. The full pictures are in the ZIP.
+- **Words meant for you are not shown.** A line that a script wrote for the agent as an HTML comment
+  (`<!-- ... -->`) in a caption or a text file is left off the page.
 - **What the ZIP leaves out.** A file above 50 MB (`--large-mb N`) and every file inside a folder named `work`,
   `tiles`, `tmp`, `cache` or `punkst` (downloaded tiles, the working files of punkst). They are named on the
   page and in `MANIFEST.tsv`, and the script prints how many there are. `--include-large` puts them in. A
@@ -115,8 +170,8 @@ under a heading that says so, with a warning. The script only lays the page out;
 - **File names.** When a file of a step folder has the same name as a file elsewhere in the session, every file
   of that step folder gets the folder's name in front inside the ZIP (`02-overlay/map.png` becomes
   `02-overlay/02-overlay.map.png`), so no two files download under one name. The files on disk keep their names.
-- A figure made by code of your own is in the page only when a lite script logged it. Put such files into a step
-  folder; they are in the ZIP either way.
+- A figure made by code of your own is in the page only when a run logged it (see *A script of your own*
+  above). Put such files into a step folder; they are in the ZIP either way.
 - Run `report.py` again after a new step or a change of the notes. Nothing is uploaded.
 
 Then, in the chat, in this order:

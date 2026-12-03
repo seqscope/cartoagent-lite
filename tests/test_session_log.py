@@ -404,6 +404,9 @@ def check_every_script_takes_the_options():
                 where = (stem, command)
                 assert acts["--session-step"].dest == "session_step" and \
                     acts["--session-title"].dest == "session_title", where
+                # --role: no script had an option of that name, so the short form is there everywhere
+                assert acts["--session-role"].dest == "session_role" and acts["--role"] is acts["--session-role"] \
+                    and tuple(acts["--role"].choices) == SL.ROLES, where
                 if acts.get("--step") is not acts["--session-step"]:
                     long_step.add(where)
                 if acts.get("--title") is not acts["--session-title"]:
@@ -425,16 +428,247 @@ def check_every_script_takes_the_options():
         code, out, err = script(*argv)
         assert code == 0 and "docs/presenting_results.md" in " ".join(out.split()[-12:]), (argv, out[-400:], err)
         assert "--session-step" not in out and "--session-title" not in out and "--step [NAME]" not in out, argv
+        assert "--role" not in out, argv
     for words in ("`--step NAME`", "`--title TEXT`", "`--session-step`", "`--session-title`", SL.LOG_NAME,
-                  "report.py"):
+                  "report.py", "`--role result`", "`--role working`", "`--session-role`"):
         assert words in page, f"docs/presenting_results.md lost {words}"
     agents = open(os.path.join(REPO_ROOT, "AGENTS.md"), encoding="utf-8").read()
     assert "docs/presenting_results.md" in agents and "--step NAME" in agents and "report.py" in agents
 
+def check_the_same_step_again_and_its_role():
+    """--role marks a step; a run without --step into the numbered folder of a step is that step again, with its
+    number, title and role."""
+    tab = crosstab_file()
+    root = os.path.join(TMP, "again")
+    code, out, err = script("sankey.py", tab, "--out-dir", "again", "--step", "flows", "--title", "Cells and factors",
+                            "--role", "working")
+    assert code == 0 and err == "", err
+    code, out, err = script("sankey.py", tab, "--out-dir", "again", "--step", "plain")
+    assert code == 0 and err == "", err
+    code, out, err = script("sankey.py", tab, "--out-dir", os.path.join("again", "01-flows"))
+    assert code == 0 and err == "", err
+    assert out.strip().splitlines()[-1].startswith("step 1 again: Cells and factors -> "), out
+    code, out, err = script("sankey.py", tab, "--out-dir", os.path.join("again", "02-plain", "inside"), "--title",
+                            "A new title", "--session-role", "result")
+    assert code == 0 and err == "" and "step 2 again: A new title" in out, (out, err)
+    log = SL.read_log(root)
+    assert [(e["step"], e["numbered"], e.get("again"), e.get("role"), e["title"]) for e in log] == [
+        (1, True, None, "working", "Cells and factors"), (2, True, None, None, log[1]["title"]),
+        (1, False, True, "working", "Cells and factors"), (2, False, True, "result", "A new title")], log
+    assert log[2]["folder"] == "01-flows" and log[3]["folder"] == "02-plain/inside"
+    assert log[2]["files"] and all(f["path"].startswith("01-flows/") for f in log[2]["files"])
+    assert SL.next_step(root) == 3                           # the same step again takes no new number
+    # a numbered folder that no step of the log owns is not a step: the run gets the next number
+    os.makedirs(os.path.join(root, "09-by-hand"))
+    code, out, err = script("sankey.py", tab, "--out-dir", os.path.join("again", "09-by-hand"))
+    assert code == 0 and " again: " not in out, out
+    last = SL.read_log(root)[-1]
+    assert last["step"] == 10 and "again" not in last and "role" not in last, last
+    # a value that is not a role is refused by the script's own parser
+    code, out, err = script("sankey.py", tab, "--out-dir", "again", "--step", "x", "--role", "main")
+    assert code == 2 and "--role" in err and "result" in err, err
+
+
+TOLD = """
+import argparse, os, sys
+sys.path.insert(0, {repo!r})
+from cartoagent_lite import session_log
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--spec")
+    p.add_argument("--also", nargs="*")
+    p.add_argument("--out-dir", default="out")
+    a = p.parse_args()
+    os.makedirs(a.out_dir, exist_ok=True)
+    open(os.path.join(a.out_dir, "t.tsv"), "w").write("a\\n1\\n")
+    session_log.add_datasets(["s3://bucket/told/catalog.yaml", "s3://bucket/told/catalog.yaml"])
+    session_log.add_datasets("s3://bucket/one-text/catalog.yaml")
+    session_log.set_title("Islets on 2 technologies")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(session_log.run(main, "A table", role={{None: "result"}}))
+"""
+
+
+def check_what_a_script_tells_the_log():
+    """The Datasets of a run are also read from a spec file given as an option and taken from the script
+    (add_datasets); a script may give the default title (set_title) and the role of its steps."""
+    work = os.path.join(TMP, "told")
+    os.makedirs(work)
+    tool = os.path.join(work, "tool.py")
+    with open(tool, "w", encoding="utf-8") as fh:
+        fh.write(TOLD.format(repo=REPO_ROOT))
+    spec = os.path.join(work, "panels.yaml")
+    with open(spec, "w", encoding="utf-8") as fh:
+        fh.write('panels:\n  - dataset: "s3://bucket/spec-a/catalog.yaml"\n    center: [1, 2]\n'
+                 "  - dataset: https://host.example/spec-b/catalog.yml\n  - note: see s3://bucket/not-a-catalog/x.tsv\n")
+
+    def tool_run(*argv):
+        r = subprocess.run([sys.executable, tool, *argv], capture_output=True, text=True, env=ENV, cwd=work)
+        return r.returncode, r.stdout, r.stderr
+    code, out, err = tool_run("--spec", spec, "--out-dir", "results", "--step", "islets")
+    assert code == 0 and err == "" and "step 1: Islets on 2 technologies" in out, (out, err)
+    code, out, err = tool_run("--also", spec, "nothing.yaml", "--out-dir", "results", "--step", "b", "--title", "Mine",
+                              "--role", "working")
+    assert code == 0 and err == "", err
+    one, two = SL.read_log(os.path.join(work, "results"))
+    assert one["datasets"] == ["s3://bucket/spec-a/catalog.yaml", "https://host.example/spec-b/catalog.yml",
+                               "s3://bucket/told/catalog.yaml", "s3://bucket/one-text/catalog.yaml"], one["datasets"]
+    assert one["role"] == "result" and one["title"] == "Islets on 2 technologies"
+    assert two["datasets"] == one["datasets"] and two["role"] == "working" and two["title"] == "Mine"
+    assert SL.addresses_in("a (s3://b/c/catalog.yaml), `https://h/x.yml`; s3://b/c/catalog.yaml s3://b/c.yamlx") == \
+        ["s3://b/c/catalog.yaml", "https://h/x.yml"]
+    # telling the log outside a logged run changes nothing
+    code, out, err = tool_run("--out-dir", "elsewhere")
+    assert code == 0 and out == "" and err == "" and os.listdir(os.path.join(work, "elsewhere")) == ["t.tsv"]
+
+
+def check_a_run_that_is_still_going():
+    """A logged run that starts while another is going prints a warning; the file that says a run is going is
+    removed at the end, is never a file of a step, and one left by a run that has ended is cleared."""
+    import socket
+    tab = crosstab_file()
+    root = os.path.join(TMP, "going")
+    code, out, err = script("sankey.py", tab, "--out-dir", "going", "--step", "first")
+    assert code == 0 and err == "", err
+    assert not [n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]
+    mine = os.path.join(root, f"{SL.RUNNING_PREFIX}{os.getpid()}.json")     # this test is "a run that is going"
+    with open(mine, "w", encoding="utf-8") as fh:
+        json.dump({"pid": os.getpid(), "host": socket.gethostname(), "script": "overlay.py", "what": "step 7",
+                   "time": "2026-12-03T14:05:00+00:00"}, fh)
+    assert [r["what"] for r in SL.running(root)] == ["step 7"]
+    for argv in (["--out-dir", "going", "--step", "second"], ["--out-dir", os.path.join("going", "01-first")]):
+        code, out, err = script("sankey.py", tab, *argv)
+        assert code == 0, err
+        assert err.startswith(f"warning: another run is still going in ") and "(step 7, overlay.py, started 14:05)" \
+            in err and "Run one step at a time" in err and err.count("\n") == 1, err
+    assert os.path.isfile(mine) and len([n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]) == 1
+    log = SL.read_log(root)
+    assert [e["step"] for e in log] == [1, 2, 1]
+    assert not any(SL.RUNNING_PREFIX in f["path"] for e in log for f in e["files"])
+    # a run that fails clears its own file too
+    code, out, err = script("sankey.py", os.path.join(TMP, "no-such.tsv"), "--out-dir", "going", "--step", "bad")
+    assert code != 0 and len([n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]) == 1
+    os.remove(mine)
+    # left by a run that has ended (no such process): cleared, no warning
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    with open(os.path.join(root, f"{SL.RUNNING_PREFIX}{gone.pid}.json"), "w", encoding="utf-8") as fh:
+        json.dump({"pid": gone.pid, "host": socket.gethostname(), "script": "x.py", "what": "step 1"}, fh)
+    code, out, err = script("sankey.py", tab, "--out-dir", "going", "--step", "third")
+    assert code == 0 and err == "", err
+    assert not [n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]
+
+
+TWO_COMMANDS = """
+import argparse, os, sys
+sys.path.insert(0, {repo!r})
+from cartoagent_lite import session_log
+
+
+def main():
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    g = sub.add_parser("genes")
+    g.add_argument("--out-dir", default="out")
+    d = sub.add_parser("draw")
+    d.add_argument("--spec", required=True)
+    d.add_argument("--out-dir", default=None)
+    a = p.parse_args()
+    if a.cmd == "genes":
+        os.makedirs(a.out_dir, exist_ok=True)
+        open(os.path.join(a.out_dir, "genes.tsv"), "w").write("gene\\nINS\\n")
+        open(os.path.join(a.out_dir, "panels.yaml"), "w").write("panels: []\\n")
+        session_log.set_title("Candidate genes in 2 Datasets")
+    else:                                    # like platform_panels.py draw: beside the spec unless --out-dir
+        a.out_dir = a.out_dir or os.path.dirname(os.path.abspath(a.spec))
+        open(os.path.join(a.out_dir, "figure.png"), "wb").write(b"not a real picture")
+        open(os.path.join(a.out_dir, "figure.caption.md"), "w").write("Islets.\\n")
+        session_log.set_title("Islets on 2 technologies")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(session_log.run(main, "A tool", role={{"genes": "working", "draw": "result"}}))
+"""
+
+
+def check_another_command_into_the_folder_of_a_step():
+    """A figure drawn from a spec that lies in the folder of the gene table's step (no --out-dir, no --step) is a
+    step of its own, with its own title and role, not that step again as working material; drawn again there,
+    it stays that step. A run of the step's own command into its folder is still that step again."""
+    work = os.path.join(TMP, "two-commands")
+    os.makedirs(work)
+    tool = os.path.join(work, "tool.py")
+    with open(tool, "w", encoding="utf-8") as fh:
+        fh.write(TWO_COMMANDS.format(repo=REPO_ROOT))
+
+    def tool_run(*argv):
+        r = subprocess.run([sys.executable, tool, *argv], capture_output=True, text=True, env=ENV, cwd=work)
+        return r.returncode, r.stdout, r.stderr
+    code, out, err = tool_run("genes", "--out-dir", "results", "--step", "genes")
+    assert code == 0 and err == "" and "step 1: Candidate genes in 2 Datasets" in out, (out, err)
+    spec = os.path.join("results", "01-genes", "panels.yaml")
+    code, out, err = tool_run("draw", "--spec", spec)
+    assert code == 0 and err == "", err
+    assert "step 2: Islets on 2 technologies -> " in out and "a step of its own whose files lie in the folder of " \
+        "step 1" in out and "--step NAME" in out, out
+    code, out, err = tool_run("draw", "--spec", spec)                 # drawn again: the same step
+    assert code == 0 and "step 2 again: Islets on 2 technologies" in out, out
+    code, out, err = tool_run("genes", "--out-dir", os.path.join("results", "01-genes"))
+    assert code == 0 and "step 1 again: Candidate genes in 2 Datasets" in out, out
+    root = os.path.join(work, "results")
+    log = SL.read_log(root)
+    assert [(e["step"], e.get("role"), e.get("again"), e.get("in_folder_of"), e["folder"]) for e in log] == [
+        (1, "working", None, None, "01-genes"), (2, "result", None, 1, "01-genes"),
+        (2, "result", True, None, "01-genes"), (1, "working", True, None, "01-genes")], log
+    assert SL.next_step(root) == 3
+    # the page: the figure is a main figure of a step of its own, open; the gene table's step is folded
+    from cartoagent_lite import report as R
+    steps = R.merge_steps(log)
+    assert [(e["step"], len(e.get("runs") or [e]), e["title"]) for e in steps] == [
+        (1, 2, "Candidate genes in 2 Datasets"), (2, 2, "Islets on 2 technologies")], steps
+    built = R.build_steps(root, log, R.read_notes(None))
+    assert [(s["entry"]["step"], s["role"]) for s in built] == [(1, "working"), (2, "result")]
+    assert [f["name"] for g in built[1]["groups"] for f in g["figures"]] == ["figure.png"]
+
+
+def check_pages_of_an_earlier_report():
+    """index.html and index.md of an earlier report.py (no mark, its words after a long list of Datasets) are
+    known as report.py's own, so a new run writes them anew; a page of the user's is not."""
+    folder = os.path.join(TMP, "earlier")
+    os.makedirs(folder)
+    many = "".join(f"<li><code>s3://bucket/data/set-{i:03d}/catalog.yaml</code></li>" for i in range(300))
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write('<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>T</title>\n</head>\n<body>\n'
+                 f'<header class="top">\n<h1>T</h1>\n<p class="meta">Datasets</p><ul>{many}</ul>\n'
+                 '<p class="meta">169 steps, in the order they were run. File paths start at the folder that holds '
+                 "this page.</p>\n</header>\n</body></html>\n")
+    with open(os.path.join(folder, "index.md"), "w", encoding="utf-8") as fh:
+        fh.write("# T\n\nDatasets:\n\n" + "".join(f"- `s3://bucket/data/set-{i:03d}/catalog.yaml`\n"
+                                                for i in range(300)) +
+                 "\n169 steps, in the order they were run. File paths start at the folder that holds this page.\n")
+    assert len(many) > 4000                                  # the words come later than the first lines
+    assert SL.written_by_report(os.path.join(folder, "index.html"))
+    assert SL.written_by_report(os.path.join(folder, "index.md"))
+    with open(os.path.join(folder, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write("<!DOCTYPE html>\n<html><body><h1>My own page</h1></body></html>\n")
+    with open(os.path.join(folder, "index.md"), "w", encoding="utf-8") as fh:
+        fh.write("# My notes\n\nSteps in the order they were run, by me.\n")
+    assert not SL.written_by_report(os.path.join(folder, "index.html"))
+    assert not SL.written_by_report(os.path.join(folder, "index.md"))
+
+
 CHECKS = [check_names_and_kinds, check_two_scripts_in_sequence, check_without_step_nothing_else_changes,
           check_a_run_that_fails, check_a_step_that_fails_after_writing, check_files_of_the_same_second,
           check_a_run_without_step_that_fails,
-          check_a_log_that_cannot_be_written, check_every_script_takes_the_options]
+          check_a_log_that_cannot_be_written, check_every_script_takes_the_options,
+          check_the_same_step_again_and_its_role, check_what_a_script_tells_the_log, check_a_run_that_is_still_going,
+          check_another_command_into_the_folder_of_a_step, check_pages_of_an_earlier_report]
 
 
 def main():
