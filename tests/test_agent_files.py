@@ -99,6 +99,22 @@ def check_agents_md():
                  "python3 <root>/cartoagent_lite/<script>.py --help", "s3://<bucket>/<path>/catalog.yaml",
                  "cartostore.s3.amazonaws.com", "github.com"):
         assert rule in text, f"AGENTS.md lost: {rule}"
+    # the user's request comes first: the first of the rules, with its five parts; and no script around a script
+    plain = " ".join(text.split())
+    rules = plain[plain.index("## Rules"):plain.index("## Results in order")]
+    assert rules.startswith("## Rules - **The user's request comes first.**"), rules[:80]
+    for part in ("A skill's defaults apply only where the user said nothing.",
+                 "which defaults that shape the result you apply and how to state another",
+                 "No default removes or reshapes what was asked.",
+                 "Never make a rule stricter than it is written: keep a doubtful case and say the doubt.",
+                 "Do what was asked even when you would advise otherwise, and say your advice.",
+                 "Do not wrap a lite script in a script of your own to change what it does: use its options, and if "
+                 "an option is missing, say so."):
+        assert part in rules, f"AGENTS.md, Rules, lost: {part}"
+    assert "`## Rules applied`" in plain and "its kind (the user's request, a default, or always kept)" in plain, \
+        "AGENTS.md: the rules in the notes, with their three kinds"
+    # a rule or a setting of the package is never called "shipped": nothing here stands for a rule nobody stated
+    assert not re.search(r"\bshipped\b", text, re.I), "AGENTS.md: say 'a default', not 'shipped'"
     for name in skill_names():
         assert f"`{name}`" in text, f"AGENTS.md does not name the skill {name}"
     found = []

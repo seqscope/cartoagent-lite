@@ -16,6 +16,10 @@ package, builds on.
 
 ## What it can do
 
+The user's request comes first. A skill's defaults apply only where the request says nothing; before the work
+starts, the agent says in a few lines which defaults it applies and how to state another. A default never
+silently removes or changes what was asked for, and no rule is applied more strictly than it is written.
+
 One line per skill (the skill folders are in `skills/`):
 
 | Skill | What it does |
@@ -39,10 +43,10 @@ One line per skill (the skill folders are in `skills/`):
 | `cartoscope-bookmark` | Keeps a CartoScope view as a Bookmark file: writes one from a settings file with no browser, checks one against the analysis, reads one back into ROI files and settings, and uploads or downloads it in CartoScope with no account. |
 | `cartoscope-burst-draw` | Turns each polygon you draw in CartoScope into a named, numbered ROI, checks the positions with reference ROIs and corrects a drift afterwards. Shared with cartoagent. |
 | `cartoscope-xr-segmentation` | Turns Xenium Ranger cell boundaries into CartoScope ROIs, keeping only cells inside a chosen ROI. |
-| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, the stages (a Dataset whose name states none is marked "not stated"), the sections of one part of an organ, what makes two Datasets likely copies of one deposit, what makes two technologies, the minimum of two, the ranking, and the figure rule (which sets can give a comparison figure: by default three technologies that each have a normal section of the whole organ, the same region, and one day for embryonic and fetal sets). Each run writes the settings it used, for every Dataset whether it was included and why, and for every set whether it meets the figure rule and, if not, which part it fails. |
-| `cross-platform-benchmark` | Shows the same regions of a tissue in every platform at one magnification with the same few genes, in one figure per set: a table of which candidate genes of each region every Dataset has, with advice on which genes and Datasets give a figure, a working overview to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file, a picture of where each field lies and a settings file. Drawn from the data, with no browser. It draws no figure with fewer than three panels, with fewer than two regions, or with a gene that one panel does not measure, and it says when a panel is full, nearly empty or partly outside the tissue. |
+| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, the stages (a Dataset whose name states none is taken as adult and marked "stage not stated"), the sections of one part of an organ, what makes two Datasets likely copies of one deposit, what makes two technologies, the minimum of two, the ranking, and the figure rule (which sets can give a comparison figure: by default three technologies that each have a normal sample, the same region, and one day for embryonic and fetal sets; a section of one part of the organ counts, and whole organs only is an option). The values of that file are defaults: an option or a settings file of the user's own states another. Each run writes the settings it used, the rules applied (each rule, where its value came from and how many Datasets it left out), for every Dataset whether it was included and why, and for every set whether it meets the figure rule and, if not, which part it fails. |
+| `cross-platform-benchmark` | Shows the same regions of a tissue in every platform at one magnification with the same few genes, in one figure per set: a table of which candidate genes of each region every Dataset has, with advice on which genes and Datasets give a figure, a working overview to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file, a picture of where each field lies and a settings file. Drawn from the data, with no browser. What makes a comparison sound is always kept: the same genes on every panel (no gene swapped on one panel), one field size, one dot size and opacity per gene, a scale bar on every panel. The rest are defaults for when the user did not say (at least three technologies, at least two regions, at most five genes, normal samples, one stage, one figure per tissue), and a request changes any of them: two named technologies, one region, or conditions or days side by side are normal results. A section of one part of an organ is a panel when it holds the regions, every technology that qualifies is shown, and the script says when a panel is full, nearly empty or partly outside the tissue. |
 | `boundary-spread` | Measures how far marker genes spread beyond the outline of their region in each platform: the density by the signed distance to the outline over the whole region, with the true area of every distance band, a summary per gene (density inside, background, share outside, edge width) and one figure with a line per Dataset (`boundary_spread.py`). Shared with cartoagent. |
-| `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end two files to hand over (`report.py`): `<name>-summary.html`, one page to view, and `<name>-results.zip`, all results. |
+| `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end two files to hand over (`report.py`): `<name>-summary.html`, one page to view (the summary, then the rules applied: each rule, whether it is the user's request, a default or a rule that is always kept, and how many Datasets it left out), and `<name>-results.zip`, all results. |
 
 The factor-analysis work the skills support (fit sweeps, factor annotation, validation, export to a collaborator):
 
@@ -337,7 +341,7 @@ python3 cartoagent_lite/report.py results
   script reads by itself). The first run with `--step` starts the log, in `--out-dir`. A run
   without `--step` is logged when `--out-dir` is that folder or a folder inside it; elsewhere it writes exactly
   what it wrote before. A run that fails is not a step; when it had already written files they are kept apart in `failed-<NN>-<NAME>/` (with `--step`) or marked in the log as written by a run that failed (without `--step`), and the number is free again. A log that cannot be written never fails a script. A run that starts while another logged run is still going in the same results folder prints one warning: run one step at a time.
-- `report.py` reads the log and writes the two files to hand over into the results folder. `<name>-summary.html` is one local file: the agent's summary, a list of the main figures with links to their steps, the Datasets (folded when there are more than three; those of the main figures first, those named only in other steps in a fold of their own), a contents list, then each step in the order of its number, with its title, what was run, each figure inside the file with the text of its caption file under it (the part under a heading "Settings" folded), the first rows of small tables, and the command lines. Working steps are folded below their title and note. Each figure is shown once: its previews and its single panels are named in the list of files. The page stays under `--max-mb` (default 20): working pictures are made smaller or only named first, the main figures (of result steps and of steps without a mark) last, and one note at the top says what was done. A step made by a script of the agent's own that is not in the ZIP is named with a warning, on screen and once at the top of the page: such a script is saved inside the results folder, not in a working folder. It works in light and dark mode, runs no script, loads nothing from the network and has no link to a file. `<name>-results.zip` holds all results under one top folder, with the page, `index.md` and `MANIFEST.tsv` (every file with its size). Files above 50 MB and working folders (`work`, `tiles`, `tmp`, `cache`, `punkst`) are left out and named; `--include-large` puts them in. A file name used in two step folders gets its folder's name in front inside the ZIP. `<name>` is the folder's name and the date and minute of the first step (`--name` sets another). A picture above 100 million pixels is named on the page, not put into it. The page, `index.md` and the copies of the log and the notes in the ZIP write the home folder as `~`. `index.html` (the same page) and `index.md` are written too. The agent's summary and its notes on the steps come from `results/notes.md`. Run it again to build the files anew. Run on an unpacked results ZIP, it first gives the files that got their folder's name in front inside the ZIP back the names the log has (`MANIFEST.tsv` lists both), and it warns when files the log lists are no longer there. Without the Python package Pillow no picture can be made smaller: above the size limit the working pictures are then only named, and the note at the top says so.
+- `report.py` reads the log and writes the two files to hand over into the results folder. `<name>-summary.html` is one local file: the agent's summary, the rules applied (the section `## Rules applied` of `results/notes.md`: each rule, where it came from, and how many Datasets it left out. A rule is the user's request when the user stated it, also in the words of a default; a default when it applied because the user said nothing; always kept when a comparison is not sound without it. When the notes have no such list, the tables `rules_applied.tsv` of the steps are shown in its place, and after a run of `catalog_survey.py` or `platform_panels.py` the script prints one line that asks for the section), a list of the main figures with links to their steps, the Datasets (folded when there are more than three; those of the main figures first, those named only in other steps in a fold of their own), a contents list, then each step in the order of its number, with its title, what was run, each figure inside the file with the text of its caption file under it (the part under a heading "Settings" folded), the first rows of small tables, and the command lines. Working steps are folded below their title and note. Each figure is shown once: its previews and its single panels are named in the list of files. The page stays under `--max-mb` (default 20): working pictures are made smaller or only named first, the main figures (of result steps and of steps without a mark) last, and one note at the top says what was done. A step made by a script of the agent's own that is not in the ZIP is named with a warning, on screen and once at the top of the page: such a script is saved inside the results folder, not in a working folder. It works in light and dark mode, runs no script, loads nothing from the network and has no link to a file. `<name>-results.zip` holds all results under one top folder, with the page, `index.md` and `MANIFEST.tsv` (every file with its size). Files above 50 MB and working folders (`work`, `tiles`, `tmp`, `cache`, `punkst`) are left out and named; `--include-large` puts them in. A file name used in two step folders gets its folder's name in front inside the ZIP. `<name>` is the folder's name and the date and minute of the first step (`--name` sets another). A picture above 100 million pixels is named on the page, not put into it. The page, `index.md` and the copies of the log and the notes in the ZIP write the home folder as `~`. `index.html` (the same page) and `index.md` are written too. The agent's summary and its notes on the steps come from `results/notes.md`. Run it again to build the files anew. Run on an unpacked results ZIP, it first gives the files that got their folder's name in front inside the ZIP back the names the log has (`MANIFEST.tsv` lists both), and it warns when files the log lists are no longer there. Without the Python package Pillow no picture can be made smaller: above the size limit the working pictures are then only named, and the note at the top says so.
 
 Where a script already had an option `--step` or `--title`, the two are written `--session-step` and
 `--session-title`. `docs/presenting_results.md` has the details, and how an agent shows results in a chat: one
@@ -453,22 +457,32 @@ python3 cartoagent_lite/catalog_survey.py --out-dir results/catalog-survey --wor
 Every rule is a setting of `data/catalog_survey.yaml` (the words that mean cancer, the protein platforms, the
 organism groups, the tissue names that are merged, the stages and where a Dataset with no stated stage goes, the
 sections of one part of an organ, what makes two Datasets likely copies, what makes two technologies, the minimum
-of two, the ranking, the figure rule);
-`--settings` gives your own file. It writes `survey.tsv` (every Dataset, included or excluded, with the reason),
-`survey_sets.tsv`, `SURVEY.md` and the settings used. A Dataset whose name or id states no stage is marked "not
-stated" and put with the adult Datasets; likely copies of one deposit (same platform, organism, tissue, gene count
-and molecule count) are marked, not dropped; a set counts its technologies twice, all of them and those with a
-section of the whole organ. The ranked sets come first in `survey.tsv`.
+of two, the ranking, the figure rule). The values of that file are defaults, for what the user did not say: an
+option states another value, and `--settings` gives your own file. It writes `survey.tsv` (every Dataset,
+included or excluded, with the reason), `survey_sets.tsv`, `SURVEY.md`, `rules_applied.tsv` and the settings
+used. A Dataset whose name or id states no stage is put with the adult Datasets and marked "stage not stated";
+likely copies of one deposit (same platform, organism, tissue, gene count and molecule count) are marked, not
+dropped; a set counts its technologies twice, all of them and those with a section of the whole organ. The ranked
+sets come first in `survey.tsv`.
 
 The survey also says which sets can give a comparison figure. The setting `figure_rule` of
-`data/catalog_survey.yaml` holds the rule: at least 3 technologies that each have a normal sample that is a
-section of the whole organ (`--figure-min-technologies N`), the same region in the sections
-(`--figure-same-region VALUE ...`), and, for embryonic and fetal sets, Datasets of one day
-(`--figure-one-day-stages STAGE ...`). `survey_sets.tsv` gives per set `meets_figure_rule` (yes or no),
-`figure_rule_failed` (every part that fails, in words), the technologies counted and the days; `SURVEY.md` and
-the printed lines begin with the sets that meet the rule and, for each other set with two or more technologies,
-the reason. The minimum of two for the listing and the ranking is unchanged. The rules, one sentence each:
-`skills/catalog-survey/reference/rules.md`. The skill is `catalog-survey`.
+`data/catalog_survey.yaml` holds the rule: at least 3 technologies that each have a normal sample
+(`--figure-min-technologies N`), the same region in the sections (`--figure-same-region VALUE ...`), and, for
+embryonic and fetal sets, Datasets of one day (`--figure-one-day-stages STAGE ...`). A section of one part of
+the organ (a hippocampus, an olfactory bulb) counts, since it can be a panel of a figure whose regions it holds;
+`--figure-whole-organ-only` counts sections of the whole organ only. `survey_sets.tsv` gives per set
+`meets_figure_rule` (yes or no), `figure_rule_failed` (every part that fails, in words), the technologies
+counted, those that only a part section gives, and the days. In `survey.tsv` the column `counts_for_figure`
+starts with yes or no; after "yes:" it says what to keep in mind for a panel ("a section of one part of the organ
+(hippocampus)", "stage not stated, taken as adult"). The panels of a figure start from these Datasets; another
+Dataset becomes a panel when the user asks for it. `SURVEY.md` and the printed lines begin with the sets that
+meet the rule and, for each other set with two or more technologies, the reason. The minimum of two for the
+listing and the ranking is unchanged.
+
+`rules_applied.tsv`, and the section "Rules applied" near the top of `SURVEY.md`, have one line per rule: the
+rule, its value, where the value came from (a default of `data/catalog_survey.yaml`, an option, or the user's
+settings file), how many Datasets it left out or did not count, and what it did to them. The rules, one sentence
+each: `skills/catalog-survey/reference/rules.md`. The skill is `catalog-survey`.
 
 `cartoagent_lite/platform_panels.py` then shows the same regions of one tissue in every platform, in one figure
 per set:
@@ -507,21 +521,39 @@ scale bar on every panel, and a legend that reads "region: GENE". It writes the 
 `figure_preview.png` (2000 px wide), `coverage.tsv`, the caption as `figure.caption.md`, `field_locations.png`
 (each Dataset's whole Sample with its field as a box; `--no-field-picture` leaves it out) and `settings.json`.
 
-`draw` stops, writes nothing and says why in one sentence per rule, unless:
+`draw` checks two kinds of rule, and says in one sentence per rule why it stops.
 
-- the spec has one panel per technology and at least 3 technologies (`--min-panels N`; a panel's technology is
-  read from the CartoStore index, and the panel key `technology:` states another);
-- a spec whose genes name regions names at least 2 of them (`--min-regions N`), with one gene per region;
-- it has at most 5 genes (`--max-genes N`; a sixth gene needs its own colour in the spec);
-- every gene, whatever its role, is measured on every panel, and every panel has two of the genes. A gene is
-  never replaced by another one on a single panel;
-- no value of the spec is still `TODO` and no centre is still `[0, 0]` (`--draw-anyway` does not overrule this);
-- every field holds molecules of the genes, and every gene has molecules in the fields of at least the minimum
-  number of panels.
+What makes the comparison sound is always kept, and has no option:
 
-`genes` takes the same three options for its advice. `--draw-anyway` draws a figure that fails a rule; its caption
-then begins "Not a comparison of like with like." with the sentences of the rules it fails, and the step is
-working material, not a main figure.
+- every gene, whatever its role, is measured on every panel. A gene is never replaced by another one on a single
+  panel;
+- one field size in µm, one dot size and opacity per gene, and a scale bar on every panel;
+- no value of the spec is still `TODO` and no centre is still `[0, 0]`;
+- every panel has two of the genes (one, in a figure of one gene), every field holds molecules of the genes, and
+  every gene has molecules in the fields of at least the minimum number of panels.
+
+The others are defaults, for when the user did not say. A request states another value with the option, to
+`genes` (for its advice) and to `draw`, and the figure is a result like any other:
+
+| Default | Option | A request that changes it |
+|---|---|---|
+| at least 3 panels, one per technology | `--min-panels N` | two named technologies: `--min-panels 2` |
+| at least 2 regions, one gene per region | `--min-regions N` | one region and one gene: `--min-regions 1` |
+| at most 5 genes | `--max-genes N` | more genes; a sixth needs its own colour in the spec |
+| the panels differ in technology | `--compare condition`, `--compare day` or `--compare section` | diseased beside normal, several days, or two sections of one technology: two panels may then be of one technology, each label says its condition or day, and two panels are enough |
+| technologies named as the survey names them | `--survey-settings FILE` | the settings file of the user's own survey; the panel key `technology:` states another name |
+
+Every run of `genes` and `draw` first prints one line: the defaults it applied, each with the option that states
+another, and the values that were stated. `settings.json` keeps the same list. A stop that names a default says
+so, and how to state another value. `--draw-anyway` is only for a picture that breaks a rule of the first kind:
+its caption then begins "Not a comparison of like with like." with the sentences of the rules it fails, and the
+step is working material, not a main figure.
+
+A section of one part of an organ is a panel like any other when it holds the regions. The panel key `mark:`
+puts a few words into a panel's label, the caption and `coverage.tsv` ("part section: hippocampus", "stage not
+stated"). Every technology that qualifies is shown: without the spec key `columns` the grid takes the number of
+columns that gives it about the shape of a page (16 panels: 4 by 4). No wrapper script is needed around the
+script: the options and the spec keys cover these requests.
 
 Per panel `draw` prints the share of the field under dots and the share that is tissue, and a note when a panel is
 full, nearly empty or partly outside the tissue (the same columns are in `coverage.tsv`). Several specs after

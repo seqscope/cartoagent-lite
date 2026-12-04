@@ -97,6 +97,11 @@ The answer to what was asked, in one or two sentences.
 - First question or set: the answer in one line (step 4).
 - Second question or set: the answer in one line, and what could not be compared (step 7).
 
+## Rules applied
+- Normal samples only (the user's request): left out 41 Datasets.
+- At least 3 technologies for a tissue (a default; state another number to change it): left out 6 Datasets.
+- The same genes on every panel (always kept): left out 2 technologies.
+
 ## Step 4
 What this step shows.
 
@@ -110,14 +115,33 @@ without a figure, with the reason (the rule it failed). For a comparison, say wh
 where it is faint, and where it is absent or was not compared. Counts of a search, settings, code and file paths
 do not belong in the summary; put them in the note of their step.
 
+**Rules applied.** When rules decided which Datasets were used (a survey of the catalog, a comparison across
+technologies), list them under `## Rules applied` in `notes.md`. One line per rule: the rule, where it came from,
+and how many Datasets it left out. There are three kinds of rule, and each line says which it is:
+
+- **The user's request**: a rule the user stated. It is the user's also when it says the same as a default and
+  no setting had to change. Read the request again for this, line by line.
+- **A default**: a rule that applied because the user said nothing. Say how to state another.
+- **Always kept**: a rule that a skill keeps because a comparison is not sound without it (the same genes on
+  every panel, one field size, one dot size per gene). Do not say that it can be changed, and do not call it a
+  default. The skill says which rules these are.
+
+Where a default gave way to the request, say so in the line of that rule. Keep the list short: a count per rule,
+not the Datasets; a rule that left out none still gets its line. The page shows the list as a block of its own
+directly under the summary, above "Main figures". When the survey wrote a table `rules_applied.tsv` in its step
+folder, take the counts from it, but not the kind: the table says where each value was set (the settings file,
+an option, a file of the user's), so a rule that the user stated with the value of a default reads as a default
+there. Until you write the section, the page shows that table in its place. After a survey or a comparison
+figure, `report.py` prints one line when the section is missing; the page is written all the same.
+
 Then build the two files and read what the script prints:
 
 ```bash
 python3 "$LITE/cartoagent_lite/report.py" results
 ```
 
-- `results/<name>-summary.html`: the page to view. One file with your summary, a list of the main figures, the
-  Datasets, and the steps in the order of their numbers: every figure once and inside the file, its caption, the
+- `results/<name>-summary.html`: the page to view. One file with your summary, the rules applied, a list of the main
+  figures, the Datasets, and the steps in the order of their numbers: every figure once and inside the file, its caption, the
   first rows of the small tables and the commands of each step. Working steps are folded. It opens without a
   network.
 - `results/<name>-results.zip`: all the results under one top folder, with the page, `index.md` and

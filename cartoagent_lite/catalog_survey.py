@@ -11,7 +11,7 @@ molecule counts (kept in the working folder, so a second run reads nothing again
 
     survey.tsv            every Dataset: platform, organism and group, tissue as given and as merged, stage,
                           disease, genes, protein channels, molecules, technology, included or excluded, the reason;
-                          whether it counts for the figure rule of its set (only those can be panels) and, if not,
+                          whether it counts for the figure rule of its set (the panels start from those) and, if not,
                           why; its day (embryonic, fetal); the stage of its set, the rank of its set, the part of
                           the organ a section holds when it holds one part only, and its likely duplicates. The
                           Datasets of the ranked sets come first, in rank order
@@ -20,17 +20,25 @@ molecule counts (kept in the working folder, so a second run reads nothing again
                           technologies and Datasets the figure rule counts (of one day, the figure_day, in an
                           embryonic or fetal set), the days of such a set, the Datasets whose stage is not stated,
                           the likely extra copies, and its Datasets
-    SURVEY.md             a few lines on the sets that meet the figure rule and those that do not, the ranked sets,
-                          the Datasets of each ranked set and of each set that meets the figure rule, the counts per
-                          reason, the sets that do not qualify, and the reads that failed
+    rules_applied.tsv     one line per rule: its value, where the value came from (data/catalog_survey.yaml, an
+                          option, or the user's own settings file) and how many Datasets it left out or did not count
+    SURVEY.md             a few lines on the sets that meet the figure rule and those that do not, the rules applied
+                          (the same as rules_applied.tsv), the ranked sets, the Datasets of each ranked set and of
+                          each set that meets the figure rule, the counts per reason, the sets that do not qualify,
+                          and the reads that failed
     survey_settings.yaml  the settings this run used (the whole file, after --settings and the options)
 
 No rule is in this code: each one is a setting of the settings file data/catalog_survey.yaml (words that mean
 cancer, the protein platforms, the organism groups, the tissue names that are merged, the stages and where a
 Dataset with no stated stage goes, the sections of one part of an organ, what makes two Datasets likely copies, what
 makes two technologies, the minimum number of technologies, the ranking, and the stricter rule for a set that can
-give a figure). `--settings FILE` gives your own: a top-level key of your file replaces the same key of
-data/catalog_survey.yaml. Standard library only. Errors are one sentence.
+give a figure). The values of that file are defaults, for what the user did not say. `--settings FILE` gives your
+own: a top-level key of your file replaces the same key of data/catalog_survey.yaml. Standard library only. Errors
+are one sentence.
+
+Another script names a Dataset's technology as this survey does with technology_name(platform, name, dataset_id,
+n_genes, settings), where settings is None (data/catalog_survey.yaml), the path of the user's settings file, or
+settings already read.
 """
 
 from __future__ import annotations
@@ -54,11 +62,22 @@ DEFAULT_SETTINGS = ROOT / "data" / "catalog_survey.yaml"
 TOP_KEYS = ("gene_counts_file", "exclude", "organism_groups", "mixed_organism_mark", "tissue_merge", "stages",
             "stage_not_stated_grouped_with", "part_of_organ", "likely_duplicates", "technology",
             "minimum_technologies", "ranking", "known_structures", "same_region", "figure_rule")
-# Keys a settings file of an older run lacks (figure_rule, from 2026-12-04): a run with such a file (given with
-# --settings) takes them from data/catalog_survey.yaml, which load_settings always reads first.
+# Keys a settings file of an older run lacks (figure_rule, from 2026-12-04; figure_rule.whole_organ_only, from
+# 2026-12-04): a run with such a file (given with --settings) takes them from data/catalog_survey.yaml, which
+# load_settings always reads first.
 CRITERIA = ("technologies", "same_region", "whole_transcriptome_reference", "clear_structures",
             "technologies_with_normal_sample", "technologies_whole_organ", "technologies_normal_whole_organ")
 FIGURE_KEYS = ("minimum_technologies", "same_region", "one_day_stages", "day_patterns")
+FIGURE_OPTIONAL = ("whole_organ_only",)     # a figure_rule without it takes it from data/catalog_survey.yaml
+DEFAULT_FROM = "default (data/catalog_survey.yaml)"
+# Three numbers per rule, so that a Dataset the rule only marked is never read as left out: left_out (excluded from
+# the survey), no_figure (kept in its set, but not counted for a figure or in a set the rule gives no figure),
+# marked_only (kept and counted as before: renamed, regrouped, marked, or listed without a rank).
+RULE_COLUMNS = ("rule", "value", "from", "left_out", "no_figure", "marked_only", "effect", "setting")
+RULE_COUNTS = ("left_out", "no_figure", "marked_only")
+# A rule whose line reads only some parts of its key: a change to another part of the key is not its change.
+RULE_KEYS = {"exclude.cancer": ("exclude.cancer.words", "exclude.cancer.whole_words",
+                                "exclude.cancer.not_the_sample")}
 RANKING_KEYS = ("order", "whole_transcriptome_min_genes", "same_region_points", "normal_disease")
 WHOLE_KEYS = {"ranking": RANKING_KEYS, "figure_rule": FIGURE_KEYS}   # keys whose parts must all be given
 JOBS = 4            # parallel reads of the gene count files
@@ -70,7 +89,8 @@ SURVEY_COLUMNS = ("dataset", "name", "platform", "technology", "organism_group",
                   "n_protein_channels", "n_molecules", "rule", "reason", "address", "stage_from", "set_rank")
 SET_COLUMNS = ("rank", "tissue", "stage", "organism_group", "qualifies", "meets_figure_rule", "n_technologies",
                "n_figure_technologies", "figure_day", "same_region", "figure_rule_failed", "figure_technologies",
-               "figure_datasets", "days", "n_technologies_normal_whole_organ", "n_stage_not_stated",
+               "figure_datasets", "figure_technologies_part_only", "days", "n_technologies_normal_whole_organ",
+               "n_stage_not_stated",
                "n_likely_extra_copies", "n_technologies_whole_organ", "n_technologies_normal", "n_datasets",
                "technologies_normal_whole_organ", "technologies_part_only", "whole_transcriptome_reference",
                "clear_structures", "structures", "technologies", "note", "datasets")
@@ -83,9 +103,30 @@ class SurveyError(ValueError):
 
 # ---------------------------------------------------------------- settings
 
-def load_settings(user=None, base=None):
+def _changed(mine, base, path, out):
+    """Adds to `out` the keys (written a.b.c) at which `mine` differs from `base`: a value that differs, a key only
+    one of them has. A figure_rule without whole_organ_only takes the default, so that is no difference."""
+    if isinstance(mine, dict) and isinstance(base, dict):
+        for k in list(mine) + [k for k in base if k not in mine]:
+            here = f"{path}.{k}"
+            if k not in mine:
+                if not (path == "figure_rule" and k in FIGURE_OPTIONAL):
+                    out.append(here)
+            elif k not in base:
+                out.append(here)
+            else:
+                _changed(mine[k], base[k], here, out)
+    elif mine != base:
+        out.append(path)
+    return out
+
+
+def load_settings(user=None, base=None, sources=None, notes=None):
     """The settings of a run: data/catalog_survey.yaml (or `base`), with every top-level key of the user's file
-    in place of the same key there."""
+    in place of the same key there. `sources`, a dict, gets where a value came from when it is not the default:
+    {key.part: "settings file <user>"} for each value of the user's file that differs from the default. A value
+    the user's file gives unchanged (a copy of the whole file, the other parts of a key that must be given whole)
+    is still a default, and so is a key `sources` does not name. `notes`, a list, gets sentences to print."""
     def read(path):
         try:
             data = miniyaml.loads_file(str(path))
@@ -110,6 +151,11 @@ def load_settings(user=None, base=None):
                                   f"{user} lacks {', '.join(lacks)}: a top-level key of that file replaces the whole "
                                   f"of the same key of data/catalog_survey.yaml, so copy all of {key} from there and "
                                   f"change only what you need.")
+        base_figure = S.get("figure_rule")
+        if sources is not None:
+            for k in mine:
+                for path in _changed(mine[k], S.get(k), k, []) if k in S else [k]:
+                    sources[path] = f"settings file {user}"
         S.update(mine)
         if "stages" in mine and "figure_rule" not in mine and isinstance(S["figure_rule"], dict):
             # a settings file of an older run has stages of its own and no figure_rule: the figure rule of
@@ -117,7 +163,28 @@ def load_settings(user=None, base=None):
             names = {str(st.get("stage")) for st in mine["stages"] or [] if isinstance(st, dict)}
             S["figure_rule"] = dict(S["figure_rule"], one_day_stages=[
                 st for st in _list(S["figure_rule"].get("one_day_stages")) if st in names])
+            if sources is not None:
+                sources["figure_rule.one_day_stages"] = f"{DEFAULT_FROM}, only the stages of settings file {user}"
+        F = S.get("figure_rule")
+        if "figure_rule" in mine and isinstance(F, dict) and "whole_organ_only" not in F:
+            # a figure_rule of an older run has no whole_organ_only: the default applies
+            S["figure_rule"] = dict(F, whole_organ_only=bool((base_figure or {}).get("whole_organ_only", False)))
+            if sources is not None:
+                sources["figure_rule.whole_organ_only"] = f"{DEFAULT_FROM}; settings file {user} does not state it"
+            if notes is not None and not S["figure_rule"]["whole_organ_only"]:
+                notes.append(f"note: figure_rule of the settings file {user} does not state whole_organ_only, so the "
+                             "default applies: a section of one part of the organ counts for a figure. A run made "
+                             "before this setting existed counted sections of the whole organ only; for that "
+                             "result, add 'whole_organ_only: true' to figure_rule or give "
+                             "--figure-whole-organ-only.")
+    if isinstance(S.get("figure_rule"), dict) and "whole_organ_only" not in S["figure_rule"]:
+        S["figure_rule"] = dict(S["figure_rule"], whole_organ_only=False)
     return check_settings(S)
+
+
+def whole_organ_only(S):
+    """True when the figure rule counts only sections of the whole organ (figure_rule.whole_organ_only)."""
+    return bool((S.get("figure_rule") or {}).get("whole_organ_only", False))
 
 
 def check_settings(S):
@@ -141,10 +208,12 @@ def check_settings(S):
     F = S["figure_rule"]
     if not isinstance(F, dict) or any(k not in F for k in FIGURE_KEYS):
         raise SurveyError(f"figure_rule must hold the keys {', '.join(FIGURE_KEYS)}.")
-    unknown = sorted(k for k in F if k not in FIGURE_KEYS)
+    unknown = sorted(k for k in F if k not in FIGURE_KEYS + FIGURE_OPTIONAL)
     if unknown:
         raise SurveyError(f"figure_rule has a key this script does not know ({unknown[0]}); the keys are "
-                          f"{', '.join(FIGURE_KEYS)}.")
+                          f"{', '.join(FIGURE_KEYS + FIGURE_OPTIONAL)}.")
+    if not isinstance(F.get("whole_organ_only", False), bool):
+        raise SurveyError("figure_rule.whole_organ_only must be true or false.")
     try:
         if int(F["minimum_technologies"]) < 1:
             raise ValueError
@@ -343,6 +412,30 @@ def technology(platform, name, dataset_id, n_genes, S):
     return (f"{pc} {prep}" if prep else pc), pc, prep
 
 
+_SETTINGS_READ = {}
+
+
+def technology_name(platform, name="", dataset_id="", n_genes=0, settings=None):
+    """The technology of one Dataset as the survey names it: platform, chemistry and preparation ("CosMx-SMI 1k
+    FFPE", "Xenium-V1 FF"); the platform alone when no rule gives more. `settings`: None for
+    data/catalog_survey.yaml, the path of the user's settings file (read as --settings reads it: its keys replace
+    those of data/catalog_survey.yaml), or settings already read (load_settings). `n_genes` is the number of genes
+    the index states for the Dataset (row N.n_genes), which tells a chemistry apart where a rule uses min_genes.
+    A settings file that cannot be read raises SurveyError (one sentence)."""
+    if isinstance(settings, dict):
+        S = settings
+    else:
+        key = os.path.abspath(str(settings)) if settings else ""
+        if key not in _SETTINGS_READ:
+            _SETTINGS_READ[key] = load_settings(settings or None)
+        S = _SETTINGS_READ[key]
+    try:
+        n = int(float(n_genes or 0))
+    except (TypeError, ValueError):
+        n = 0
+    return technology(platform, name, dataset_id, n, S)[0] or _text(platform)
+
+
 def classify(row, genes, S):
     """One survey row (a dict of SURVEY_COLUMNS) for one row of the index. `genes`: {"rna": n, "protein": n,
     "molecules": n} from the Dataset's gene count file, {"error": reason} when it could not be read, or None."""
@@ -420,8 +513,12 @@ def classify(row, genes, S):
         reason.append(f"the name or id states several days ({', '.join(days)}): no one day, so it does not count "
                       f"where only Datasets of one day are compared")
     if out["organ_part"]:
-        reason.append(f"a section of one part of the {tissue} ({out['organ_part']}): not counted among the "
-                      f"technologies that hold the whole {tissue}")
+        if whole_organ_only(S):
+            reason.append(f"a section of one part of the {tissue} ({out['organ_part']}): not counted for a figure, "
+                          f"which counts only sections of the whole {tissue} (figure_rule.whole_organ_only)")
+        else:
+            reason.append(f"a section of one part of the {tissue} ({out['organ_part']}): it can be a panel of a "
+                          f"figure whose regions it holds")
     return done("included", "", "; ".join(reason))
 
 
@@ -555,17 +652,25 @@ def _n_tech(n):
     return f"{n} technolog{'y' if n == 1 else 'ies'}"
 
 
-def figure_rule(stage, same, rows, normal_whole, S):
-    """The figure rule of one set under the settings of figure_rule: enough technologies with a normal section of
-    the whole organ (on one day, for a stage of one_day_stages), and a same_region value of the list. A dict:
-    meets (bool), failed (why not, in plain words, or ''), days (the days of the set, or ''), day (for a stage of
+def counted_sample_words(S):
+    """What the figure rule counts per technology, in a few words: "a normal sample", or "a normal sample that is a
+    section of the whole organ" when figure_rule.whole_organ_only is true."""
+    return "a normal sample" + (" that is a section of the whole organ" if whole_organ_only(S) else "")
+
+
+def figure_rule(stage, same, rows, candidates, S):
+    """The figure rule of one set under the settings of figure_rule: enough technologies with a normal sample (a
+    section of the whole organ only when figure_rule.whole_organ_only is true; `candidates` are these Datasets of
+    the set), on one day for a stage of one_day_stages, and a same_region value of the list. A dict: meets (bool),
+    failed (why not, in plain words, or ''), days (the days of the set, or ''), day (for a stage of
     one_day_stages: the day with the most such technologies, the one the rule counts; '' when no day reaches the
     minimum), also (other days that reach the minimum too), rows (the Datasets that count), technologies (theirs)
     and n (their number; in a one-day stage with no day chosen, the most technologies on any one day)."""
     F = S["figure_rule"]
     need = int(F["minimum_technologies"])
     passing = _list(F["same_region"])
-    failed, days, day, also, counted, best = [], "", "", [], normal_whole, 0
+    what = counted_sample_words(S)
+    failed, days, day, also, counted, best = [], "", "", [], candidates, 0
     one_day = stage in _list(F["one_day_stages"])
     if one_day:
         all_days = sorted({r["day"] for r in rows if r["day"]}, key=_day_key)
@@ -574,43 +679,53 @@ def figure_rule(stage, same, rows, normal_whole, S):
                 f"several days: {', '.join(all_days)}" if all_days else "no day stated")
         if no_day and all_days:
             days += f"; no one day stated for {no_day} Dataset{'s' if no_day != 1 else ''}"
-        per_day = {d: distinct_technologies([r for r in normal_whole if r["day"] == d], S)
-                   for d in {r["day"] for r in normal_whole if r["day"]}}
+        per_day = {d: distinct_technologies([r for r in candidates if r["day"] == d], S)
+                   for d in {r["day"] for r in candidates if r["day"]}}
         order = sorted(per_day, key=lambda d: (-len(per_day[d]), _day_key(d)))
         day = order[0] if order else ""
         also = [d for d in order[1:] if len(per_day[d]) >= need]
-        counted = [r for r in normal_whole if day and r["day"] == day]
+        counted = [r for r in candidates if day and r["day"] == day]
         best = len(per_day[day]) if day else 0
         if best < need:
             where = ", ".join(f"{d}: {len(per_day[d])}" for d in sorted(per_day, key=_day_key))
-            failed.append(f"at most {_n_tech(best)} with a normal section of the whole organ on any one day "
+            failed.append(f"at most {_n_tech(best)} with {what} on any one day "
                           f"({need} needed; sections of different days are not compared"
                           + (f"; technologies per day: {where}" if len(per_day) > 1 else "")
                           + ("; a Dataset with no one day stated is not counted" if no_day else "") + ")")
             day, counted = "", []   # no day is chosen when none reaches the minimum (ties would pick one by chance)
     techs = distinct_technologies(counted, S)
     if not failed and len(techs) < need:
-        failed.append(f"only {_n_tech(len(techs))} with a normal sample that is a section of the whole organ "
-                      f"({need} needed)")
+        failed.append(f"only {_n_tech(len(techs))} with {what} ({need} needed)")
     if same not in passing:
         failed.append(f"same region is '{same}' (needed: {' or '.join(passing)})")
     return {"meets": not failed, "failed": "; ".join(failed), "days": days, "day": day, "also": also,
             "rows": counted, "technologies": techs, "n": best if one_day else len(techs)}
 
 
-def _not_counted(r, normal, day, one_day, need):
+def _not_counted(r, normal, day, one_day, need, S):
     """Why a Dataset of a set does not count for the figure rule, in a few words ('' when it counts)."""
     if r["disease"].lower() not in normal:
         return f"not a normal sample (disease: {r['disease'] or 'not stated'})"
-    if r["organ_part"]:
-        return f"a section of one part of the organ ({r['organ_part']})"
+    if r["organ_part"] and whole_organ_only(S):
+        return f"a section of one part of the organ ({r['organ_part']}; figure_rule.whole_organ_only)"
     if one_day and not r["day"]:
         return "no one day stated"
     if one_day and not day:
-        return f"day {r['day']}; no one day has {need} technologies with a normal section of the whole organ"
+        return f"day {r['day']}; no one day has {need} technologies with {counted_sample_words(S)}"
     if one_day and r["day"] != day:
         return f"day {r['day']}; the figure rule counts day {day}"
     return ""
+
+
+def _counts_note(r):
+    """What to keep in mind about a Dataset that counts for the figure rule, in a few words ('' when nothing): a
+    section of one part of the organ (it is a panel only where it holds the regions), a stage that is not stated."""
+    notes = []
+    if r["organ_part"]:
+        notes.append(f"a section of one part of the organ ({r['organ_part']})")
+    if not r["stage_from"] and r["set_stage"] != r["stage"]:
+        notes.append(f"stage not stated, taken as {r['set_stage']}")
+    return "; ".join(notes)
 
 
 def _day_key(day):
@@ -637,12 +752,16 @@ def build_sets(rows, S):
         techs_whole = distinct_technologies([r for r in rs if not r["organ_part"]], S)
         normal_whole = [r for r in rs if r["disease"].lower() in normal and not r["organ_part"]]
         techs_nw = distinct_technologies(normal_whole, S)
+        candidates = [r for r in rs if r["disease"].lower() in normal
+                      and not (r["organ_part"] and whole_organ_only(S))]
         j = judged.get(key) or {}
-        fig = figure_rule(key[1], str(j.get("value") or "not judged"), rs, normal_whole, S)
+        fig = figure_rule(key[1], str(j.get("value") or "not judged"), rs, candidates, S)
+        fig_whole = distinct_technologies([r for r in fig["rows"] if not r["organ_part"]], S)
         one_day = key[1] in _list(S["figure_rule"]["one_day_stages"])
         for r in rs:
-            why = _not_counted(r, normal, fig["day"], one_day, int(S["figure_rule"]["minimum_technologies"]))
-            r["counts_for_figure"] = f"no: {why}" if why else "yes"
+            why = _not_counted(r, normal, fig["day"], one_day, int(S["figure_rule"]["minimum_technologies"]), S)
+            note = _counts_note(r)
+            r["counts_for_figure"] = f"no: {why}" if why else ("yes: " + note if note else "yes")
         days = fig["days"]
         if fig["also"]:
             days += (f"; {' and '.join(fig['also'])} also ha{'s' if len(fig['also']) == 1 else 've'} "
@@ -673,6 +792,7 @@ def build_sets(rows, S):
                     "days": days, "figure_day": fig["day"], "n_figure_technologies": fig["n"],
                     "figure_technologies": "; ".join(fig["technologies"]),
                     "figure_datasets": "; ".join(sorted(r["dataset"] for r in fig["rows"])),
+                    "figure_technologies_part_only": "; ".join(t for t in fig["technologies"] if t not in fig_whole),
                     "_score": tuple(-value[c] for c in R["order"])})
     out.sort(key=lambda o: (o["qualifies"] != "yes", o["_score"], o["tissue"], o["organism_group"], o["stage"]))
     rank = 0
@@ -714,8 +834,10 @@ def figure_rule_words(S):
     F = S["figure_rule"]
     one_day = _list(F["one_day_stages"])
     normal = " or ".join(_list((S["ranking"] or {}).get("normal_disease"))) or "none"
-    return (f"at least {_n_tech(int(F['minimum_technologies']))} with a normal sample (disease: {normal}) that is "
-            f"a section of the whole organ; same region: {' or '.join(_list(F['same_region']))}"
+    sections = ("that is a section of the whole organ" if whole_organ_only(S) else
+                "that is a section of the whole organ or of one part of it")
+    return (f"at least {_n_tech(int(F['minimum_technologies']))} with a normal sample (disease: {normal}) "
+            f"{sections}; same region: {' or '.join(_list(F['same_region']))}"
             + (f"; {' and '.join(one_day)} sets: Datasets of one day" if one_day else ""))
 
 
@@ -734,10 +856,12 @@ def in_short(sets, S):
          f"{len(meet)} set{'s' if len(meet) != 1 else ''} meet{'s' if len(meet) == 1 else ''} the figure rule "
          f"(setting figure_rule: {figure_rule_words(S)})" + (":" if meet else ".")]
     for s in meet:
-        line = f"- {set_name(s)}: {_n_tech(s['n_figure_technologies'])} with a normal section of the whole organ"
+        line = f"- {set_name(s)}: {_n_tech(s['n_figure_technologies'])} with {counted_sample_words(S)}"
         if s["figure_day"]:
             line += f" on day {s['figure_day']}"
         line += f" ({s['figure_technologies']})"
+        if s["figure_technologies_part_only"]:
+            line += f"; from a section of one part of the organ only: {s['figure_technologies_part_only']}"
         if s["figure_day"] and s["days"] != f"one day: {s['figure_day']}":
             line += f"; only the Datasets of {s['figure_day']} count ({s['days']})"
         if s["qualifies"] != "yes":
@@ -745,9 +869,12 @@ def in_short(sets, S):
                      f"all the same")
         L.append(line)
     if meet:
-        L += ["", "Only the Datasets that count for the figure rule can be panels of its figure: column "
+        L += ["", "The panels of a figure start from the Datasets that count for the figure rule: column "
                   "counts_for_figure of survey.tsv says yes (or no, and why), and figure_datasets of "
-                  "survey_sets.tsv lists them."]
+                  "survey_sets.tsv lists them. A Dataset that does not count becomes a panel when the user asks "
+                  "for it (diseased beside normal, several days). After \"yes:\" it says what to keep in mind: a section of one part "
+                  "of the organ is a panel where it holds the regions of the figure; a stage not stated is marked "
+                  "so under the panel."]
     if fail:
         L += ["", f"{len(fail)} set{'s' if len(fail) != 1 else ''} with {n_min} or more technologies "
                  f"do{'es' if len(fail) == 1 else ''} not meet it:"]
@@ -755,7 +882,148 @@ def in_short(sets, S):
     return L
 
 
-def survey_markdown(rows, sets, S, source, settings_names, today=None):
+def _from(sources, path):
+    """Where the value of a rule came from: the option or the user's settings file that gave it, else the default
+    of data/catalog_survey.yaml. `sources` names the keys whose values were given (load_settings, the options).
+    The rule's own key is looked at first, then the keys that hold it, then the parts of it (for a rule that is a
+    whole table, such as tissue_merge); a rule of RULE_KEYS looks only at the parts it reads."""
+    sources = sources or {}
+    for key in RULE_KEYS.get(path, (path,)):
+        parts = key.split(".")
+        for i in range(len(parts), 0, -1):
+            got = sources.get(".".join(parts[:i]))
+            if got:
+                return got
+    below = [v for key in RULE_KEYS.get(path, (path,)) for k, v in sources.items() if k.startswith(key + ".")]
+    below = list(dict.fromkeys(v for v in below if v))
+    return "; ".join(below) if below else DEFAULT_FROM
+
+
+def _few(values, n=6):
+    """A list in a few words: the first n, and how many more."""
+    v = _list(values)
+    return ", ".join(v[:n]) + (f" and {len(v) - n} more" if len(v) > n else "") if v else "none"
+
+
+def rules_applied(rows, sets, S, sources=None):
+    """One dict of RULE_COLUMNS per rule of the run: the rule in plain words, its value, where the value came from
+    (`sources`, as load_settings and the options fill it; a key it does not name is a default of
+    data/catalog_survey.yaml), three numbers of Datasets (RULE_COUNTS: left out of the survey; kept but with no
+    figure by this rule; kept and only marked), and what the rule did to them. A rule has its number in one of the
+    three and 0 in the others. About 15 lines, in the order the rules act."""
+    inc = [r for r in rows if r["decision"] == "included"]
+    normal = [x.lower() for x in _list((S["ranking"] or {}).get("normal_disease"))]
+    F = S["figure_rule"]
+    whole = whole_organ_only(S)
+    n_rule = {}
+    for r in rows:
+        if r["decision"] == "excluded":
+            n_rule[r["rule"]] = n_rule.get(r["rule"], 0) + 1
+    C, P = (S["exclude"] or {}).get("cancer") or {}, (S["exclude"] or {}).get("protein") or {}
+    merged = {}
+    for given, to in (S["tissue_merge"] or {}).items():
+        merged.setdefault(str(to), []).append(str(given))
+    joins = _text(S.get("stage_not_stated_grouped_with"))
+    unstated = [r for r in inc if not r["stage_from"] and r["set_stage"] != r["stage"]]
+    # Datasets whose preparation is not stated, beside Datasets of their platform in their set that state one
+    known = {}
+    for r in inc:
+        if r["preparation"]:
+            known.setdefault((r["tissue"], r["set_stage"], r["organism_group"], r["platform_chemistry"]), 1)
+    no_prep = [r for r in inc if not r["preparation"] and (r["tissue"], r["set_stage"], r["organism_group"],
+                                                            r["platform_chemistry"]) in known]
+    counts_prep = bool((S["technology"] or {}).get("unstated_preparation_counts"))
+    low = [s for s in sets if s["qualifies"] != "yes"]
+    # sections of one part of the organ: those the figure rule counts, those it does not count because they are
+    # a part (whole organs only), and the normal ones that another rule (the day, say) does not count
+    parts = [r for r in inc if r["organ_part"] and r["disease"].lower() in normal]
+    parts_yes = [r for r in parts if r["counts_for_figure"].startswith("yes")]
+    parts_no = [r for r in parts if r["counts_for_figure"].startswith("no: a section of one part of the organ")]
+    parts_other = len(parts) - len(parts_yes) - len(parts_no)
+    # another day than the one counted, or no one day (a day with too few technologies is the minimum's)
+    by_day = [r for r in inc if r["counts_for_figure"] == "no: no one day stated"
+              or (r["counts_for_figure"].startswith("no: day ") and "; no one day has " not in r["counts_for_figure"])]
+
+    def in_sets(test):
+        """(Datasets that count for the figure rule in the sets that fail on `test`, number of those sets)."""
+        hit = [s for s in sets if s["meets_figure_rule"] != "yes" and test(s["figure_rule_failed"])]
+        names = {(s["tissue"], s["stage"], s["organism_group"]) for s in hit}
+        n = sum(1 for r in inc if (r["tissue"], r["set_stage"], r["organism_group"]) in names
+                and (not r["counts_for_figure"].startswith("no") or "; no one day has " in r["counts_for_figure"]))
+        return n, len(hit)
+
+    few_n, few_sets = in_sets(lambda t: t.startswith(("only ", "at most ")))
+    same_n, same_sets = in_sets(lambda t: "same region is '" in t)
+    sets_word = lambda n: f"{n} set{'s' if n != 1 else ''}"  # noqa: E731
+    out, fig, mark = RULE_COUNTS
+    L = [
+        ("Cancer and tumour samples are left out (disease field or name)", "exclude.cancer",
+         _few(_list(C.get("words")) + _list(C.get("whole_words"))), out, n_rule.get("cancer", 0), "left out"),
+        ("An id that says cancer while the name and disease field do not", "exclude.cancer.id_last_part_words",
+         _few(C.get("id_last_part_words")), out, n_rule.get("label conflict", 0),
+         "left out (the labels contradict)"),
+        ("Protein-only data are left out; RNA with protein is kept for its RNA", "exclude.protein",
+         f"platforms {_few(P.get('platforms'))}; name words {_few(P.get('name_words'))}; channels starting "
+         f"{P.get('channel_prefix') or '-'}", out, n_rule.get("protein", 0),
+         f"left out; {sum(1 for r in inc if r['n_protein_channels'])} kept for their RNA part"),
+        ("Organisms are compared only inside one group", "organism_groups",
+         _few([g.get("group") for g in S["organism_groups"] or []]), out, n_rule.get("organism", 0),
+         "left out (organism in no group, or mixed)"),
+        ("Tissue names of one organ are merged", "tissue_merge",
+         "; ".join(f"{', '.join(v)} -> {k}" for k, v in merged.items()) or "none", mark,
+         sum(1 for r in inc if r["tissue_given"].lower() != r["tissue"] and r["tissue_given"]),
+         "tissue renamed; none left out"),
+        ("A Dataset whose name states no stage", "stage_not_stated_grouped_with",
+         f"taken as {joins}" if joins else "sets of their own", mark, len(unstated) if joins else
+         sum(1 for r in inc if not r["stage_from"]),
+         (f"put with the {joins} Datasets and marked 'stage not stated'; none left out" if joins else
+          "in sets of their own; none left out")),
+        ("Two preparations of one platform are two technologies", "technology.unstated_preparation_counts",
+         "an unstated preparation counts" if counts_prep else "an unstated preparation adds no technology", mark,
+         0 if counts_prep else len(no_prep),
+         "state no preparation beside one that does: add no technology of their own; none left out"),
+        ("Likely copies of one deposit are marked", "likely_duplicates.same",
+         _few((S.get("likely_duplicates") or {}).get("same")), mark, sum(1 for r in inc if r["likely_duplicates"]),
+         "marked; none left out"),
+        ("Fewest technologies for a set to be listed and ranked", "minimum_technologies",
+         str(S["minimum_technologies"]), mark, sum(s["n_datasets"] for s in low),
+         f"in {sets_word(len(low))} with fewer technologies: listed, not ranked; none left out"),
+        ("Only a normal sample counts for a figure", "ranking.normal_disease", _few(normal), fig,
+         sum(1 for r in inc if r["disease"].lower() not in normal), "not counted for a figure; kept in their sets"),
+        ("A section of one part of the organ", "figure_rule.whole_organ_only",
+         "only whole organs count" if whole else "a part counts where it holds the regions",
+         fig if whole else mark, len(parts_no) if whole else len(parts_yes),
+         ("not counted for a figure; kept in their sets" if whole else
+          "counted for a figure, marked with the part; none left out")
+         + (f" ({parts_other} more normal part sections are not counted by another rule)" if parts_other else "")),
+        ("Embryonic and fetal sets: Datasets of one day", "figure_rule.one_day_stages",
+         _few(F.get("one_day_stages")), fig, len(by_day), "not counted for a figure (another day, or no one day)"),
+        ("Fewest technologies for a figure", "figure_rule.minimum_technologies", str(F["minimum_technologies"]),
+         fig, few_n, f"in {sets_word(few_sets)} with fewer technologies: no figure"),
+        ("Same region in the sections of a set (a person's judgement)", "figure_rule.same_region",
+         _few(F.get("same_region")), fig, same_n, f"in {sets_word(same_sets)} not judged so: no figure"),
+    ]
+    return [{"rule": rule, "value": value, "from": _from(sources, setting),
+             **{c: n if c == kind else 0 for c in RULE_COUNTS}, "effect": effect, "setting": setting}
+            for rule, setting, value, kind, n, effect in L]
+
+
+def rules_markdown(rules):
+    """The section 'Rules applied' of SURVEY.md: the table of rules_applied."""
+    L = ["## Rules applied", "",
+         "Each rule of this run, its value, where the value came from, and three numbers of Datasets. Left out: "
+         "excluded from the survey. Kept, no figure: kept in their set, but not counted for a figure, or in a set "
+         "that this rule gives no figure. Kept, only marked: kept and counted as before; the rule renamed, "
+         f"regrouped or marked them. A value marked {DEFAULT_FROM} is a default: nobody set it for this run, or "
+         "the user's settings file gives the same value. The same table is `rules_applied.tsv`.", "",
+         "| Rule | Value | From | Left out | Kept, no figure | Kept, only marked | What it did |",
+         "|---|---|---|---|---|---|---|"]
+    L += [f"| {r['rule']} (`{r['setting']}`) | {r['value']} | {r['from']} | {r['left_out']} | {r['no_figure']} | "
+          f"{r['marked_only']} | {r['effect']} |" for r in rules]
+    return L
+
+
+def survey_markdown(rows, sets, S, source, settings_names, today=None, sources=None):
     """The text of SURVEY.md."""
     today = today or datetime.date.today().isoformat()
     inc = [r for r in rows if r["decision"] == "included"]
@@ -774,7 +1042,9 @@ def survey_markdown(rows, sets, S, source, settings_names, today=None):
          "`survey.tsv` gives, for every Dataset, whether it was included and the reason; `survey_sets.tsv` gives "
          "every set.", "", "## In short", ""] + in_short(sets, S) + [
          "", "A set is one merged tissue, one stage and one organism group. Columns meets_figure_rule and "
-         "figure_rule_failed of `survey_sets.tsv` say the same for every set.", "", "## Included and excluded", "", "| Decision | Why | Datasets |", "|---|---|---|",
+         "figure_rule_failed of `survey_sets.tsv` say the same for every set.", ""] + rules_markdown(
+        rules_applied(rows, sets, S, sources)) + [
+         "", "## Included and excluded", "", "| Decision | Why | Datasets |", "|---|---|---|",
          f"| included | normal sample | {sum(1 for r in inc if r['disease'].lower() in normal)} |",
          f"| included | not a normal sample, and not cancer | "
          f"{sum(1 for r in inc if r['disease'].lower() not in normal)} |"]
@@ -806,19 +1076,23 @@ def survey_markdown(rows, sets, S, source, settings_names, today=None):
         L.append("| - | no set qualifies | | | | | | | | | | | | |")
     n_unstated = sum(1 for r in inc if not r["stage_from"])
     L += ["", f"Stage: {n_unstated} of the {len(inc)} included Datasets state no stage in their name or id. "
-          + unstated_sentence(S) + " Check the stage of the ones you choose."]
+          + unstated_sentence(S) + " In a figure, mark their panels \"stage not stated\"."]
     if any(s["technologies_part_only"] for s in good):
         L += ["", "Technologies with a section of the whole organ: a section whose tissue or name says it holds one "
-              "part of the organ only (setting part_of_organ) counts in its set, but not in this number."]
+              "part of the organ only (setting part_of_organ) counts in its set, but not in this number"
+              + (", nor for the figure rule (setting figure_rule.whole_organ_only)." if whole_organ_only(S) else
+                 ". It counts for the figure rule, and is a panel where it holds the regions of the figure.")]
     if any(s["n_likely_extra_copies"] for s in good):
         L += ["", "Likely extra copies: Datasets that agree with another one of the set on "
               + _said(_list((S.get("likely_duplicates") or {}).get("same")))
               + " (setting likely_duplicates). None is dropped: see the list below."]
     shown = [s for s in sets if s["qualifies"] == "yes" or s["meets_figure_rule"] == "yes"]
     L += ["", "## The Datasets of each qualifying set, and of each set that meets the figure rule", "",
-          "Column 'Counts for the figure rule': yes for a Dataset that the figure rule counts (a normal section of "
-          "the whole organ, of the day the rule counts in an embryonic or fetal set); only these can be panels of "
-          "the set's figure. The others say why not.", ""]
+          f"Column 'Counts for the figure rule': yes for a Dataset that the figure rule counts ({counted_sample_words(S)}"
+          + ("" if whole_organ_only(S) else ", a section of the whole organ or of one part of it")
+          + ", of the day the rule counts in an embryonic or fetal set); the panels of the set's "
+          "figure start from these. After \"yes:\" it names the part of the organ a section holds (a panel only where it holds the "
+          "regions of the figure) and a stage that is not stated. The others say why not.", ""]
     for s in shown:
         head = f"{s['rank']}." if s["rank"] != "" else "Not ranked:"
         L += [f"### {head} {s['tissue']}, {s['stage']}, {s['organism_group']}", ""]
@@ -837,7 +1111,8 @@ def survey_markdown(rows, sets, S, source, settings_names, today=None):
               "Address | Note |", "|---|---|---|---|---|---|---|---|---|---|"]
         mine = [r for r in inc if (r["tissue"], r["set_stage"], r["organism_group"]) ==
                 (s["tissue"], s["stage"], s["organism_group"])]
-        for r in sorted(mine, key=lambda r: (r["counts_for_figure"] != "yes", r["technology"], r["dataset"])):
+        for r in sorted(mine, key=lambda r: (not r["counts_for_figure"].startswith("yes"), r["technology"],
+                                             r["dataset"])):
             n = r["n_rna_genes"] if r["n_rna_genes"] != "" else r["n_genes_index"]
             note = []
             if r["organ_part"]:
@@ -867,8 +1142,9 @@ def survey_markdown(rows, sets, S, source, settings_names, today=None):
           "- Whether a section is the tissue its label says: look at its top genes and an overview first.",
           "- Whether the Datasets of a set show the same region: `same_region` is a person's judgement kept in the "
           "settings, and a set with no line is 'not judged'.",
-          "- The stage, when the name does not state it, and whether a section holds the whole organ: both are read "
-          "from words of the name, the id and the tissue field.",
+          "- The stage, when the name does not state it, and which part of the organ a section holds: both are read "
+          "from words of the name, the id and the tissue field. Whether a section holds the regions of a figure is "
+          "seen on its overview.",
           "- Names are matched by words, so an unusual name can put a Dataset in the wrong group: read the reason "
           "column of `survey.tsv` for the sets you will use.", ""]
     return "\n".join(L)
@@ -888,16 +1164,19 @@ def unstated_sentence(S):
             f"column stage and in the tables of SURVEY.md.")
 
 
-def write_outputs(out_dir, rows, sets, S, source, settings_names):
+def write_outputs(out_dir, rows, sets, S, source, settings_names, sources=None):
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     _tsv(out / "survey.tsv", SURVEY_COLUMNS, rows)
     _tsv(out / "survey_sets.tsv", SET_COLUMNS, sets)
-    (out / "SURVEY.md").write_text(survey_markdown(rows, sets, S, source, settings_names), encoding="utf-8")
+    _tsv(out / "rules_applied.tsv", RULE_COLUMNS, rules_applied(rows, sets, S, sources))
+    (out / "SURVEY.md").write_text(survey_markdown(rows, sets, S, source, settings_names, sources=sources),
+                                   encoding="utf-8")
     (out / "survey_settings.yaml").write_text(
         "# The settings this run of catalog_survey.py used. Each rule is explained in the settings file\n"
         "# data/catalog_survey.yaml of cartoagent-lite and in the rules page of skill catalog-survey.\n" + miniyaml.dump(S), encoding="utf-8")
-    return [str(out / n) for n in ("survey.tsv", "survey_sets.tsv", "SURVEY.md", "survey_settings.yaml")]
+    return [str(out / n) for n in ("survey.tsv", "survey_sets.tsv", "rules_applied.tsv", "SURVEY.md",
+                                    "survey_settings.yaml")]
 
 
 # ---------------------------------------------------------------- the script
@@ -907,7 +1186,8 @@ def _parser():
         description="Which tissues have comparable Datasets on two or more technologies, and which of these sets "
                     "can give a figure of one structure on several technologies? Reads the CartoStore index and each "
                     "Dataset's gene counts; every rule is a setting of the settings file data/catalog_survey.yaml, "
-                    "and the options below set the main ones.")
+                    "whose values are defaults for what the user did not say, and the options below set the main "
+                    "ones. rules_applied.tsv and SURVEY.md say which rule came from where.")
     p.add_argument("--out-dir", default="results/catalog-survey", help="where the tables, SURVEY.md and the "
                    "settings used are written (default: results/catalog-survey)")
     p.add_argument("--work", default="work", help="working folder; the gene counts read are kept in "
@@ -917,8 +1197,12 @@ def _parser():
     p.add_argument("--min-technologies", type=int, help="the fewest technologies a set needs to be listed as "
                    "qualifying and ranked (setting minimum_technologies; 2 in data/catalog_survey.yaml)")
     p.add_argument("--figure-min-technologies", type=int, help="figure rule: the fewest technologies that each "
-                   "have a normal sample that is a section of the whole organ (on one day, for an embryonic or "
-                   "fetal set) (setting figure_rule.minimum_technologies; 3 in data/catalog_survey.yaml)")
+                   "have a normal sample, a section of the whole organ or of one part of it (on one day, for an "
+                   "embryonic or fetal set) (setting figure_rule.minimum_technologies; 3 in "
+                   "data/catalog_survey.yaml)")
+    p.add_argument("--figure-whole-organ-only", action="store_true", help="figure rule: count only sections of "
+                   "the whole organ, not a section of one part of it such as a hippocampus (setting "
+                   "figure_rule.whole_organ_only; false in data/catalog_survey.yaml: a section of one part counts)")
     p.add_argument("--figure-same-region", nargs="+", metavar="VALUE", help="figure rule: the values of the "
                    "column same_region that pass, such as same, partly, 'not judged'; a value no set can have "
                    "stops the run (setting figure_rule.same_region; same in data/catalog_survey.yaml)")
@@ -945,30 +1229,44 @@ def main(argv=None):
     """The script: exit 0 done, 2 a stop (one sentence on stderr after 'error: ')."""
     args = _parser().parse_args(argv)
     try:
-        S = load_settings(args.settings)
+        sources, notes = {}, []
+        S = load_settings(args.settings, sources=sources, notes=notes)
         names = "the settings file data/catalog_survey.yaml" + (f", with {args.settings}" if args.settings else "")
+
+        def given(key, option, text):
+            nonlocal names
+            sources[key] = f"option {option}"
+            names += f", {text}".rstrip()
         if args.min_technologies is not None:
             S["minimum_technologies"] = args.min_technologies
-            names += f", --min-technologies {args.min_technologies}"
+            given("minimum_technologies", "--min-technologies", f"--min-technologies {args.min_technologies}")
         F = dict(S["figure_rule"])
         if args.figure_min_technologies is not None:
             F["minimum_technologies"] = args.figure_min_technologies
-            names += f", --figure-min-technologies {args.figure_min_technologies}"
+            given("figure_rule.minimum_technologies", "--figure-min-technologies",
+                  f"--figure-min-technologies {args.figure_min_technologies}")
+        if args.figure_whole_organ_only:
+            F["whole_organ_only"] = True
+            given("figure_rule.whole_organ_only", "--figure-whole-organ-only", "--figure-whole-organ-only")
         if args.figure_same_region is not None:
             F["same_region"] = list(args.figure_same_region)
-            names += f", --figure-same-region {' '.join(args.figure_same_region)}"
+            given("figure_rule.same_region", "--figure-same-region",
+                  f"--figure-same-region {' '.join(args.figure_same_region)}")
         if args.figure_one_day_stages is not None:
             F["one_day_stages"] = list(args.figure_one_day_stages)
-            names += f", --figure-one-day-stages {' '.join(args.figure_one_day_stages)}".rstrip()
+            given("figure_rule.one_day_stages", "--figure-one-day-stages",
+                  f"--figure-one-day-stages {' '.join(args.figure_one_day_stages)}")
         S["figure_rule"] = F
         S["ranking"] = dict(S["ranking"])
         if args.normal_disease is not None:
             S["ranking"]["normal_disease"] = [v.strip().lower() for v in args.normal_disease]
-            names += f", --normal-disease {' '.join(args.normal_disease)}"
+            given("ranking.normal_disease", "--normal-disease", f"--normal-disease {' '.join(args.normal_disease)}")
         if args.wt_min_genes is not None:
             S["ranking"]["whole_transcriptome_min_genes"] = args.wt_min_genes
-            names += f", --wt-min-genes {args.wt_min_genes}"
+            given("ranking.whole_transcriptome_min_genes", "--wt-min-genes", f"--wt-min-genes {args.wt_min_genes}")
         check_settings(S)
+        for line in notes if not args.figure_whole_organ_only else []:
+            print(line, flush=True)
         source = cartostore.index_source(args.index)
         index_rows = cartostore.load_index(args.index).datasets()
         if args.tissue:
@@ -979,7 +1277,7 @@ def main(argv=None):
         counts = {} if args.no_gene_counts else read_gene_counts(index_rows, S, args.work, jobs=args.jobs,
                                                                  timeout=args.timeout)
         rows, sets = survey(index_rows, counts, S)
-        files = write_outputs(args.out_dir, rows, sets, S, source, names)
+        files = write_outputs(args.out_dir, rows, sets, S, source, names, sources)
     except (SurveyError, cartostore.StoreError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

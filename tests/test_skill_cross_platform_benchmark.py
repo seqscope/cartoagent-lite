@@ -2,15 +2,16 @@
 # Provenance: authored for cartoagent-lite 2026-12-02 (the cross-platform panels). Transform: author. Offline (the
 #   --help checks need numpy, pandas, matplotlib and Pillow).
 """The cross-platform-benchmark skill: SKILL.md names no script and no option, says which commands page to follow,
-where it runs, what it does not do and whose judgement the choices are, and carries the method in its own words:
-a figure needs the same regions on at least three technologies, normal samples of one stage and one group of
-organisms; exactly one figure per set, combining the regions; a set that cannot give one gets one line and no
-steps; every gene on every panel and what a targeted panel that lacks a marker means; the check per panel and
-region after drawing; each number as the default of a named setting; no ratio of counts as sensitivity, the halo
-rule and the picture of where the fields lie. reference/lite.md names only options the script has, every option
-of each command, the three numbers with their options and defaults, two steps per set with the overview drawn
-into the gene table's step, the files written with their columns, and the keys of the spec; the skill stays
-generic.
+where it runs, what it does not do and whose judgement the choices are, and carries the method in its own words.
+It keeps two kinds of rule visibly apart: what makes the comparison sound (always: the same genes on every panel,
+one field size, one dot size and opacity per gene, a scale bar, no ratio of counts as sensitivity, no cause for a
+halo) and the defaults for when the user did not say (a table: default, value, how a request changes it). It tells
+the agent to say which defaults it applies before it starts, not to be stricter than the rules, to choose the
+regions before the Datasets, to take part sections, and what to do with a specific request (two technologies, one
+region and one gene, diseased beside normal, several days). No default is worded as absolute, and the word
+"shipped" does not appear. reference/lite.md names only options the script has, every option of each command, the
+defaults with their options, the command lines of each specific request with full s3:// addresses, the files
+written with their columns, and the keys of the spec; the skill stays generic.
 
 Run: python3 tests/test_skill_cross_platform_benchmark.py
 """
@@ -47,6 +48,22 @@ def options(sub, script=SCRIPT):
     return set(OPT.findall(r.stdout)) | {"--help"}
 
 
+SOUND = "## What makes the comparison sound (always)"
+DEFAULTS_HEAD = "## Defaults, when the user did not say"
+# a default worded as if nothing could change it; none of these may be in the skill
+ABSOLUTE = ("never a panel", "exactly one figure", "no second figure", "is never a panel", "Never two panels",
+            "are never in one figure", "When the stages differ there is no figure", "Make no figure options", "and no steps",
+            "Never use the draw command's override", "Choose only among the Datasets the survey counts",
+            "counts_for_figure", "meets_figure_rule", "whole organ only is", "must be whole")
+
+
+def section(text, head):
+    """The text of one '## ' section of a page."""
+    assert text.count(head + "\n") == 1, head
+    body = text.split(head + "\n", 1)[1]
+    return body.split("\n## ", 1)[0]
+
+
 def check_skill_md():
     for f in FILES:
         assert os.path.isfile(os.path.join(SKILL_DIR, f)), f
@@ -57,87 +74,145 @@ def check_skill_md():
     desc = " ".join(m.group(1).split())
     assert len(desc) <= 450 and 'Use for "' in desc and "cartoagent" not in desc, len(desc)
     assert "spread" not in desc and "diffusion" not in desc, "the spread measure is skill boundary-spread"
-    assert "three or more technologies" in desc and "one figure per tissue" in desc
+    assert "three or more" not in desc and "one figure per tissue" not in desc, "a default is not the skill's purpose"
     assert FOLLOW in text and "**Where it runs.**" in text and "**What it does not do.**" in text
     assert not re.search(r"\.py\b", text), "SKILL.md names no script"
     assert not OPT.search(text), "SKILL.md names no option: the commands are in reference/"
     assert len(text.splitlines()) < 500
+    # 1. the two kinds of rule are two sections, in this order, after the note on saying the defaults first
+    heads = [ln for ln in text.splitlines() if ln.startswith("## ")]
+    assert heads[:4] == ["## Before you start: say which defaults you apply", SOUND, DEFAULTS_HEAD,
+                         "## What to do with a specific request"], heads[:4]
+    assert heads.index("## 1 · The regions and the candidate genes, first") < \
+        heads.index("## 2 · The Datasets: one per technology, among all whose section holds the regions"), \
+        "the regions are chosen before the Datasets"
+    before = " ".join(section(text, heads[0]).split())
+    for words in ("Before the first command, tell the user in a few lines which defaults you apply",
+                  "how to state another", "A default must not silently remove or reshape what the user asked for",
+                  "the request wins, and you say where they differed",
+                  "**Do not be stricter than the rules.**", "is kept, and the doubt is said",
+                  "where it came from (the user's request, a default, or always kept for the rules of the next section) and how many Datasets it left out"):
+        assert words in before, words
+    sound = " ".join(section(text, SOUND).split())
+    for words in ("**The same genes on every panel.**", "A gene is never swapped for another on one panel.",
+                  "**One field size in µm**", "**One dot size and one opacity per gene,**",
+                  "**A scale bar on every panel,**", "**No ratio of counts as sensitivity.**",
+                  "**No cause for a halo or a blur.**", "This override is for such a picture only",
+                  "It is not the way to change a default"):
+        assert words in sound, words
+    for words in ("at least 3", "normal only", "one stage", "at most 5"):
+        assert words not in sound, f"a default among the soundness rules: {words}"
+    dflt = section(text, DEFAULTS_HEAD)
+    assert "| Default | Value | How a request changes it |" in dflt
+    rows = [[c.strip() for c in ln.strip("|").split("|")] for ln in dflt.splitlines()
+            if ln.startswith("| ") and not ln.startswith("| Default") and not ln.startswith("|---")]
+    assert len(rows) == 16 and all(len(r) == 3 and all(r) for r in rows), rows
+    values = {r[0]: r[1] for r in rows}
+    assert values["Technologies in a figure"] == "at least 3" and values["Regions in a figure"].startswith("at least 2")
+    assert values["Genes in a figure"].startswith("at most 5") and values["Samples"].startswith("normal only")
+    assert values["Stage"].startswith("one stage") and values["Figures per tissue"].startswith("one")
+    assert values["Section"] == "any section that holds the regions, whole organ or part"
+    assert values["A stage that is not stated"] == 'taken as adult, and the panel is marked "stage not stated"'
+    assert values["How many technologies are shown"] == "every technology that qualifies, however many"
+    # what could remove or reshape a request is a default with a way to change it, not a rule in the text
+    assert values["Genes per region"] == "one" and values["Which regions"].startswith("named pieces of anatomy")
+    assert values["A region that few panels show"].startswith("taken out when it is seen on fewer panels")
+    assert values["A preparation that is not stated"].startswith("the Dataset stays as a panel")
+    assert "two sections side by side on one technology" in {r[0]: r[2] for r in rows}["Panels per technology"]
+    assert all(re.search(r"The user (names|asks|sets|gives|says)", r[2]) for r in rows), "each default says how a request changes it"
+    for words in ("same genes on every panel", "scale bar"):
+        assert words not in dflt, f"a soundness rule among the defaults: {words}"
+    dflt = " ".join(dflt.split())
+    for words in ("**A section can be a panel when it holds the regions of the figure,** whether it is the whole "
+                  "organ or a part of it.", "A hippocampus-only section is a good panel for a hippocampus figure.",
+                  "Do not leave a Dataset out because its section is a half, a core, a strip or a capture area.",
+                  "Do not ask for a published source of the age.", "Do not split them further"):
+        assert words in dflt, words
+    # 2. no default is worded as absolute, and no rule is said to be hidden in the package
+    for gone in ABSOLUTE:
+        assert gone.lower() not in flat.lower(), f"a default worded as absolute: {gone}"
+    for cell in values.values():
+        assert not re.search(r"\b(never|always|exactly|must|only ever)\b", cell, re.I), f"absolute wording in a default: {cell}"
+    assert not re.search(r"shipped|built-in rule|implicit rule", text, re.I), "no rule is said to be hidden in the package"
+    # 3. the specific requests, each as a normal result with one sentence on what the figure can and cannot show
+    req = section(text, "## What to do with a specific request")
+    assert "as a normal result and not as working material" in " ".join(req.split())
+    asked = [ln for ln in req.splitlines() if ln.startswith("- **")]
+    assert [re.match(r"- \*\*(.*?)\*\*", ln).group(1) for ln in asked] == [
+        "Two named technologies.", "One region and one gene on every technology.",
+        "Diseased beside normal on one technology.", "Several days of an embryo.",
+        "Two sections of one technology."]
+    for item in req.split("\n**When a name")[0].split("\n- **")[1:]:
+        said = re.findall(r"\*(It shows [^*]+)\*", " ".join(item.split()))
+        assert len(said) == 1 and re.search(r" (cannot|not|no|only) ", said[0]), item[:60]
     for words in (
             "No browser and no screenshot", "The skill draws no page of its own", "one summary page and one ZIP",
             "no git commit", "never text inside it", "this skill does not offer one",
-            # the rules of a figure, each number the default of a named setting
-            "**exactly one figure per set**", "Every number is the default of a setting with a name",
-            "a prompt that states one is followed",
-            "| The same regions are shown on at least this many technologies | 3 | minimum panels |",
-            "| The figure combines at least this many named regions | 2 | minimum regions |",
-            "| The figure shows at most this many genes, one colour each | 5 | maximum genes |",
-            "**Normal samples only.** A diseased, injured, inflamed, reactive or mutant sample is never a panel.",
-            "**One stage.**", "only when they are of the same day", "When the stages differ there is no figure.",
-            "human with other primates, mouse with rat and other rodents",
-            "**Every gene on every panel.**", "A gene is never swapped for another on one panel.",
-            "**Exactly one figure per set.** It combines the regions.", "Make no figure options",
-            "no second figure for the same field with other genes",
-            "**A set that cannot give such a figure gets one line, and no steps.**",
-            "gets no gene table, no overview and no figure", "\"No figure\" is a result.",
-            "Never use the draw command's override to get a picture for such a set.",
-            # the Datasets
-            "**Keep one Dataset per technology:**", "Check that each section is the tissue its label says",
-            "**Likely copies and unstated stages.**", "**Expansion assays.**",
-            # regions, genes, the advice and a targeted panel
-            "**One field holds 2 to 4 named regions that lie next to each other,**",
+            "**Whose judgement.** The user's request comes first.",
+            # regions, then Datasets
+            "Choose the regions before the Datasets.", "**Take the regions the user named.**",
+            "choose the group of named regions that the most technologies hold",
             "**The neighbouring regions are each other's landmarks.**",
             "**One marker gene and one colour per region.**",
+            "**Consider every Dataset of the tissue whose section holds the regions,** part sections included.",
+            "The survey's tables are a list to start from, not a filter",
+            "**Show every technology that qualifies,** however many, unless the user set a limit.",
+            "**Leave a Dataset out only when its section does not hold the regions at all,**",
+            "Check that each section is the tissue its label says", "**Likely copies.**", "**Expansion assays.**",
+            # the gene table
             "1. For each region take a gene that is measured on every Dataset.",
             "is left out, named, as long as the minimum number of technologies stays",
             "3. A region that still has no gene on every Dataset that stays is dropped.",
-            "4. With fewer regions than the minimum there is no figure",
+            "the user named the regions and did not name the technologies: keep the regions",
+            "and the regions were your choice: follow the advice as printed",
+            "the user named both and did not say which to prefer: this choice changes the result",
+            "Never leave out a region or a technology the user named without saying so there.",
+            # a request is not reshaped by a rule for the agent's own choice
+            "**Regions the user named are taken as named,**", "Do not choose a kind of tissue",
+            "**When a name the user gave covers several technologies.**",
+            "The number of panels the user asked for stands", "Do not turn two panels into five without a word",
+            "I take a region out when fewer than 3 panels show it",
+            "it is not counted as one technology more",
             "**What a targeted panel that lacks a marker means.**",
             "because it was not measured", "nothing about the sensitivity of the platform",
-            "never show the region on that one panel through another gene",
+            "do not show the region on that one panel through another gene",
             "**Listed is not measured.**",
+            "A gene listed without counts is not taken for a gene the Dataset lacks",
             # fields
-            "**Find the fields on one overview sheet**", "so that the set has one working step",
-            "**Take the fields where the regions are cut the same way.**", "**Check where each field lies.**",
-            "never to count",
-            # dots, counts
+            "**Find the fields on one overview sheet**", "**Take the fields where the regions are cut the same way.**",
+            "**Check where each field lies.**", "never to count",
+            "the draw command does not draw a spec that still holds them",
+            '**Mark a panel that needs a word:** "stage not stated", "part section: hippocampus".',
+            # dots
             "one dot radius in µm and one opacity, the same in every panel",
-            "The legend then reads \"region: GENE\"",
-            "do not scale dots per panel unless the user asks", "full, nearly empty, or partly outside the tissue",
-            "**A ratio of counts between two panels describes those two fields.**",
-            "Never write it as the sensitivity or the depth of a platform, and give no cause",
+            "The legend then reads \"region: GENE\"", "full, nearly empty, or partly outside the tissue",
+            "A nearly empty panel stays in the figure", "**Many panels.**",
+            "By default two genes that name one region (in any capitals) stop the draw command",
             # after drawing
-            "stops, with one sentence for each rule that fails", "**Look at every panel and at the grid.**",
+            "The command first prints one line: the defaults it applied because no other value was stated",
+            "When the stop names a default and the user asked for this figure",
+            "**Look at every panel and at the grid.**",
             "**Write, for every panel and every region, \"seen: yes\", \"no\" or \"cannot tell\",**",
-            "**A region seen (\"yes\") on fewer panels than the minimum number of panels is taken out of the spec, "
-            "and the figure is drawn once more.**", "Once, not in rounds.",
-            "**With fewer regions left than the minimum, there is no figure:**",
+            "**A panel where a region is faint, or cannot be told, stays in the figure.**",
+            "A faint region is a finding about that technology on that sample.",
+            "A region the user named stays",
             "\"looks blurred in this picture\", \"has a halo in this picture\"", "Give no distance, and no cause",
             "Name the set as a candidate for the spread measure (skill `boundary-spread`)",
             "is measured by skill `boundary-spread`",
-            "## Steps: two per set", "One working step (the gene table, with the overview sheet drawn into the "
-            "same step) and one figure step.",
-            "The fields are chosen by eye", "**A spec in the earlier form**",
-            # what the check of the combined figure found: no choice is left without a default, every gene of every
-            # role on every panel, one panel per technology, a gene without counts is not a gene the panel lacks
-            "Species of one group share a figure unless the user asks for one species per figure",
-            "Unless the user asks otherwise, follow the advice as printed",
-            "Each gene of the figure, whatever its role, is measured",
-            "No gene is kept on the side to outline the tissue where a panel lacks it",
-            "**One panel per technology.** Never two panels of one Dataset or of one technology in a figure; the "
-            "minimum counts technologies.",
-            "A gene listed without counts is not taken for a gene the Dataset lacks",
-            "the draw command does not draw a spec that still holds them",
-            "Two genes that name one region (in any capitals) stop the draw command",
-            "a field with no molecule of the genes, or a gene with molecules in the fields of fewer panels than the "
-            "minimum"):
+            "**When there is no figure.**", "says which default could be changed to get a figure",
+            "\"No figure\" is a result.",
+            "## Steps", "By default two per figure",
+            "A second figure the user asked for is a figure step of its own.",
+            "**Do not write a wrapper around the script.**", "say which option is missing",
+            "The fields are chosen by eye", "**A spec in the earlier form**"):
         assert " ".join(words.split()) in flat, words
-    for gone in ("is the user's choice", "taking that other way is a choice"):
-        assert gone not in flat, f"a choice left open for an unattended run: {gone}"
-    for gone in ("Prefer a normal sample", "put the stage in every panel's label", "split the content into two figures",
+    for gone in ("is not a region:", "say what differs in the spec (commands page)",
+                 "is the user's choice", "taking that other way is a choice", "Prefer a normal sample",
+                 "put the stage in every panel's label", "split the content into two figures",
                  "Rank the gene sets", "show the options", "Draw a second figure only", "Fewer than two",
-                 "### 3b", "Include one **context** gene", "at least one main or added gene"):
-        assert gone not in flat, f"the earlier text that led to many figures is gone: {gone}"
-    assert not re.search(r"shipped|built-in rule", text, re.I), "no rule is said to be hidden in the package"
+                 "### 3b", "Include one **context** gene", "at least one main or added gene",
+                 "adult by genes", "read it from the genes"):
+        assert gone not in flat, f"earlier text is gone: {gone}"
     assert "## 8 ·" not in text and "edge width" not in text, "the spread measure is in skill boundary-spread"
     assert not re.search(r"locali[sz]ation score", text, re.I), "no score of its own is offered"
     assert "contrast is part of the comparison" not in text and "70-fold" not in text, \
@@ -160,7 +235,29 @@ def check_lite_md():
     lite = read("reference", "lite.md")
     have = {sub: options(sub) for sub in SUBCOMMANDS}
     calls = [line for line in code_blocks(lite) if "platform_panels.py" in line and line.lstrip().startswith("python3")]
-    assert len(calls) == 6, calls
+    assert len(calls) == 18, len(calls)
+    basic, asked = ([ln for ln in code_blocks(part) if "platform_panels.py" in ln and ln.lstrip().startswith("python3")]
+                    for part in lite.split("## 5 · A specific request"))
+    assert len(basic) == 6 and len(asked) == 12, (len(basic), len(asked))
+    # each specific request has its command lines, with options alone and full s3:// addresses
+    request = " ".join(lite.split("## 5 · A specific request")[1].split("## Not here")[0].split())
+    for head, opts in (("**Two named technologies.**", ("--min-panels 2",)),
+                       ("**One region and one gene on every technology.**", ("--min-regions 1",)),
+                       ("**Diseased beside normal on one technology.**", ("--compare condition",)),
+                       ("**Several days of an embryo.**", ("--compare day",)),
+                       ("**Two sections of one technology.**", ("--compare section", "`section: TODO`")),
+                       ("**Two genes of one region.**", ("--genes-per-region 2",)),
+                       ("**Panels named as the user's survey named them.**", ("--survey-settings",)),
+                       ("**A part section, or a stage that is not stated.**", ("`mark:`",))):
+        assert head in request, head
+        body = request.split(head, 1)[1].split(" **", 1)[0] if head.startswith("**A part") else \
+            request.split(head, 1)[1].split("``` ", 1)[0]
+        assert all(o in body for o in opts), (head, opts)
+    assert sum("--min-panels 2" in c for c in asked) == 2 and sum("--min-regions 1" in c for c in asked) == 2
+    assert all("s3://<bucket>/<path" in c for c in asked if " genes " in c)
+    assert "Write no script around this one" in request and "--draw-anyway" not in request, \
+        "a request is drawn as a result, with options alone"
+    calls_all, calls = calls, basic
     over = [c for c in calls if " overview " in c]
     assert len(over) == 2 and sum("--spec" in c for c in over) == 1, "the overview sheet of the spec, and a crop"
     assert all("--out-dir results/<NN>-genes" in c and "--step" not in c for c in over), \
@@ -174,7 +271,7 @@ def check_lite_md():
     assert "--spec results/<NN>-<set 1>" in several[0] and " results/<NN>-<set 2>" in several[0], \
         "the specs lie inside the results folder, so that the ZIP holds them"
     used = set()
-    for line in calls:
+    for line in calls_all:
         m = re.search(r"platform_panels\.py\"?\s+(\w+)", line)
         assert m and m.group(1) in SUBCOMMANDS, line
         used.add(m.group(1))
@@ -202,8 +299,17 @@ def check_lite_md():
         "the spec shown is a combined one: a region per gene"
     # the three numbers: each with its option and the default the script has
     for opt, default in (("--min-panels N", P.MIN_PANELS), ("--min-regions N", P.MIN_REGIONS),
-                         ("--max-genes N", P.MAX_GENES)):
+                         ("--max-genes N", P.MAX_GENES), ("--genes-per-region N", P.GENES_PER_REGION),
+                         ("--compare technology", P.COMPARE[0])):
         assert f"| `{opt}` | {default} |" in lite, opt
+    assert P.MIN_PANELS_BY["condition"] == P.MIN_PANELS_BY["day"] == P.MIN_PANELS_BY["section"] == 2 and \
+        "the default is 2" in lite and P.COMPARE == ("technology", "condition", "day", "section")
+    one_line = " ".join(lite.split())
+    assert f"no taller than {P.PAGE_SHAPE:g} times its width" in one_line and \
+        f"at most {P.MARK_MAX_CHARS} characters" in one_line
+    assert [P.columns_for(n, 300, 200) for n in (5, 9, 15, 20)] == [2, 3, 3, 4], "the columns the page gives as examples"
+    assert "5 panels of 3:2 make 2 columns, 9 make 3, 15 make 3 columns and 5 rows, 20 make 4 columns" in " ".join(lite.split())
+    assert S["columns"] == 3 and S["compare"] == "technology" and S["panels"][0]["mark"] == "stage not stated"
     assert f"at most {P.REGION_MAX_CHARS} characters" in lite
     assert f"at most {P.MAX_GENES}" in lite and f"default {P.DEFAULTS['um_per_px']:g}" in lite
     assert f"default {P.DEFAULTS['radius_um']:g}" in lite and f"default {P.DEFAULTS['opacity']:g}" in lite
@@ -220,10 +326,25 @@ def check_lite_md():
                   "nothing is written into the picture", 'under the heading "Settings"', "on a dark box",
                   '"<structure> on N technologies"', '"<tissue>: <region>, <region> on N technologies"',
                   "`NAME-<the spec's folder>`", "without counts",
-                  "**Steps: two per set.**", 'The run prints "step <NN> again"',
+                  "**Steps: two per figure.**", 'The run prints "step <NN> again"',
                   "Do not give an overview a `--step` of its own",
                   "**every gene of the figure, whatever its role, is measured on every panel.**",
-                  "**one panel per technology:** two panels of one Dataset, or of one technology, stop it",
+                  "**one panel per technology,** unless the spec or `--compare` says that the panels differ in "
+                  "condition, day or section", "two panels of one Dataset, or of one technology, stop it",
+                  "the option `--compare` does not overrule it, and one line says so",
+                  f"`{P.SURVEY_COPY}`", "`mark: preparation not stated`", "`unstated_preparation_counts: true`",
+                  '"... on N technologies (M panels)"', '"one figure on 3 technologies (4 panels: ...)"',
+                  "Without it the words are still written into the panel's label",
+                  "Where the number is a default, the line says so",
+                  "They apply only where the user did not say", "the figure is a result like any other",
+                  '"defaults applied, since no other value was stated: ..."', 'put them in the notes under "Rules applied"',
+                  "What is not a default and has no option", "Do not use it to change a default",
+                  "part sections included", "However many technologies there are, they all go into one call",
+                  "A sentence that names an option (`--min-panels`, `--min-regions`, `--genes-per-region`) is "
+                  "about a default",
+                  "`survey_settings.yaml`", "`rules`",
+                  f"widened to a grid of {P.READ_GRID_UM:g} µm", "read nothing again",
+                  "the figure is still complete and one line says so",
                   "a panel's `technology:` overrules it", "**One Dataset per technology.** A Dataset given twice",
                   "It is never taken for a gene the Dataset lacks", "every centre is `[0, 0]`", "`color: TODO`",
                   "`--draw-anyway` does not overrule this", "**every field holds molecules of the genes, and every gene "
@@ -238,7 +359,6 @@ def check_lite_md():
                   'the line reads "no figure"', "No spec is started then",
                   "**A spec in the earlier form** is still read",
                   'the legend entry of the gene reads "region: GENE"',
-                  "Do not use it to give a set a figure that the rules refuse",
                   "it is not the sensitivity of a platform", "It proposes no field",
                   '"<what it shows>: N panels, not a comparison (drawn anyway)"', "`figure.spec.yaml`"):
         assert " ".join(words.split()) in " ".join(lite.split()), words      # wherever the lines break

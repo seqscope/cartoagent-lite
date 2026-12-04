@@ -2,12 +2,14 @@
 #
 # The survey answers: which tissues have comparable Datasets on two or more technologies, and which of these
 # sets can give a figure of the same regions on several technologies (figure_rule, at the end of this part)?
-# Every rule the script applies is in this file. Nothing else decides. The values here are a starting point, not
-# a choice of the user: a rule the user states is set with an option of the script (--min-technologies,
-# --figure-min-technologies, --figure-same-region, --figure-one-day-stages, --normal-disease, --wt-min-genes) or
-# with a settings file of their own, given with --settings (a top-level key in that file replaces the whole of the
-# same key here: give all of it, with the parts you change).
-# Each run writes the settings it used next to its tables (survey_settings.yaml).
+# Every rule the script applies is in this file. Nothing else decides. The values here are defaults, for what the
+# user did not say; they are not a choice of the user. A rule the user states is set with an option of the script
+# (--min-technologies, --figure-min-technologies, --figure-whole-organ-only, --figure-same-region,
+# --figure-one-day-stages, --normal-disease, --wt-min-genes) or with a settings file of their own, given with
+# --settings (a top-level key in that file replaces the whole of the same key here: give all of it, with the parts
+# you change). A rule is never made stricter than the user wrote it.
+# Each run writes the settings it used next to its tables (survey_settings.yaml), and one line per rule with where
+# its value came from and how many Datasets it left out (rules_applied.tsv).
 #
 # How words are matched, everywhere in this file (case is ignored):
 #   words        the text holds the word, also as part of a longer word ("tumor" fits "tumors");
@@ -129,16 +131,19 @@ stages:
   - stage: not stated
 
 # A Dataset whose stage is not stated is put in the sets of this stage (column set_stage of survey.tsv), and
-# stays marked "not stated" (column stage) in survey.tsv and in SURVEY.md, so that the sets do not fall apart: most names state no stage,
-# and most of those are adult. It must be one of the stages above, or empty ("") to give such Datasets sets of
+# stays marked "not stated" (column stage) in survey.tsv and in SURVEY.md, so that the sets do not fall apart: most
+# names state no stage, and most of those are adult. It counts for the figure rule of that set; its
+# counts_for_figure says "yes: stage not stated, taken as adult", so that its panel is marked. It must be one of the stages above, or empty ("") to give such Datasets sets of
 # their own; then the same_region lines below, which name the stage adult, do not apply to those sets: they are
 # "not judged" and rank lower than they would with a judgement.
 stage_not_stated_grouped_with: adult
 
 # ---------------------------------------------------------------- sections of one part of an organ
 # Per merged tissue: a section whose tissue as given, or whose name, says it holds only one part of the organ
-# (an olfactory bulb, a hippocampus) still counts in its set, but not among the technologies that hold the whole
-# organ (column n_technologies_whole_organ of survey_sets.tsv). The first word that fits is written as the part.
+# (an olfactory bulb, a hippocampus). It counts in its set and for the figure rule (it is a panel where it holds the
+# regions of the figure; see figure_rule.whole_organ_only), but not among the technologies that hold the whole
+# organ (column n_technologies_whole_organ of survey_sets.tsv). The first word that fits is written as the part
+# (column organ_part of survey.tsv).
 
 part_of_organ:
   brain:
@@ -205,11 +210,17 @@ minimum_technologies: 2
 # A set meets it when all of these hold:
 figure_rule:
   # At least this many technologies each have a normal sample (disease one of ranking.normal_disease, option
-  # --normal-disease) that is a section of the whole organ (not a section of one part: part_of_organ). Counted
+  # --normal-disease): a section of the whole organ, or of one part of it (see whole_organ_only). Counted
   # per technology: column n_figure_technologies, with the names in figure_technologies and the Datasets in
   # figure_datasets; column counts_for_figure of survey.tsv says yes or no, and why, for every Dataset.
   # Option --figure-min-technologies.
   minimum_technologies: 3
+  # false: a section of one part of the organ (part_of_organ: a hippocampus, an olfactory bulb) counts, since it is
+  # a good panel for a figure of the regions it holds; counts_for_figure then says "yes:" and names the part.
+  # true: only sections of the whole organ count. Option --figure-whole-organ-only. A figure_rule without this key
+  # takes the value here, and the run prints one line that says so. A settings file of a run made before this key
+  # existed has none, and that run counted whole organs only: add "whole_organ_only: true" to get its result again.
+  whole_organ_only: false
   # The set's same_region value is one of these; a set with no line below is "not judged". A value that no set
   # can have (not a value of same_region below, of ranking.same_region_points, or "not judged") stops the run.
   # Option --figure-same-region.

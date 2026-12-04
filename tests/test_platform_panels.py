@@ -20,6 +20,10 @@ the combined figure found: every gene of every role on every panel, one panel pe
 started spec (TODO, centres of [0, 0]) never drawn, a field without molecules of the genes, a gene listed without
 counts kept by the advice, one gene per region whatever the capitals, more genes than colours, and a legend entry
 wider than the figure wrapped.
+What the check of the requests found: a Dataset whose preparation is not stated stays as a panel
+and adds no technology, as the catalog survey counts them; two sections of one technology (compare: section); the
+survey settings file copied with a copied spec; a panel's condition written into its label also without compare:;
+two genes of one region with an option; and the wording of three messages.
 
 Run: python3 tests/test_platform_panels.py   (needs numpy, pandas, matplotlib and Pillow)
 """
@@ -44,6 +48,7 @@ from PIL import Image  # noqa: E402
 
 import pmtiles_toy as ptoy  # noqa: E402
 from cartoagent_lite import bookmark_file as bf  # noqa: E402
+from cartoagent_lite import molecules as M  # noqa: E402
 from cartoagent_lite import platform_panels as P  # noqa: E402
 from cartoagent_lite import pmtiles_read as T  # noqa: E402
 
@@ -155,7 +160,7 @@ def check_spec():
     S = P.normalize_spec(raw)
     assert [g["gene"] for g in S["genes"]] == ["Nphs2", "Ptgds", "Umod"]
     assert [g["role"] for g in S["genes"]] == ["main", "added", "context"]
-    assert S["genes"][2]["opacity"] == P.DEFAULTS["opacity"] and S["columns"] == 2 and S["um_per_px"] == 0.5
+    assert S["genes"][2]["opacity"] == P.DEFAULTS["opacity"] and S["columns"] is None and S["um_per_px"] == 0.5
     assert [p["tag"] for p in S["panels"]] == ["platform_a_whole_transcriptome", "platform_b_targeted"]
     assert S["panels"][0]["rotate"] == 0 and S["panels"][0]["flip"] is False
     # defaults: colours in order, a round scale bar of at most a quarter of the width
@@ -1066,7 +1071,9 @@ def check_combined_figure():
     two_panels = write("two-panels", dict(raw, panels=raw["panels"][:2]))
     msg = raises(lambda: P.run_draw(args3(spec=two_panels, no_field_picture=True), opener=opener, binary=False))
     assert msg.startswith("Not drawn. The spec has 2 panels, and a comparison of technologies needs at least 3 "
-                          "(option --min-panels). Mend the spec"), msg
+                          "(option --min-panels). A number with an option beside it is a default for when the "
+                          "user did not say: where the user asked for this figure, give the option with their "
+                          "number, and the figure is a normal result. Mend the spec"), msg
     assert os.listdir(os.path.dirname(two_panels)) == ["panels.json"], "nothing is written"
     with contextlib.redirect_stdout(io.StringIO()):
         assert P.run_draw(args3(spec=two_panels, no_field_picture=True, min_panels=2), opener=opener,
@@ -1094,9 +1101,9 @@ def check_combined_figure():
     assert "must be 1 or more" in raises(lambda: P.run_draw(args3(spec=sp, min_panels=0), opener=opener, binary=False))
     # the command line takes the three numbers
     ns = P._parser().parse_args(["draw", "--spec", sp, "--min-panels", "4", "--min-regions", "3", "--max-genes", "2"])
-    assert P.figure_limits(ns) == {"min_panels": 4, "min_regions": 3, "max_genes": 2}
+    assert P.figure_limits(ns) == {"min_panels": 4, "min_regions": 3, "max_genes": 2, "genes_per_region": 1}
     assert P.figure_limits(P._parser().parse_args(["draw", "--spec", sp])) == \
-        {"min_panels": 3, "min_regions": 2, "max_genes": 5}
+        {"min_panels": 3, "min_regions": 2, "max_genes": 5, "genes_per_region": 1}
     assert "at most 1" in raises(lambda: P.run_draw(args3(spec=sp, max_genes=1), opener=opener, binary=False))
 
     # 5. the legend wraps: with long regions on a narrow figure it takes more rows, and every swatch is drawn
@@ -1156,7 +1163,10 @@ def check_genes_by_region():
     c = choose(two, {"G2": ["d1", "d2"]})
     assert not c["figure"] and c["chosen"] == [("R1", "G1")] and c["dropped"][0][0] == "R2" and not c["left_out"]
     assert c["advice"] == ("no figure: 1 of the 2 regions has a gene measured on at least 3 technologies (R1: G1), and "
-                           "a figure needs at least 2 regions (--min-regions)"), c["advice"]
+                           "a figure needs at least 2 regions (--min-regions; this number is a default: where the "
+                           "user asked for a figure of this one region, give --min-regions 1)"), c["advice"]
+    c = choose(two, {"G2": ["d1", "d2"]}, stated=("min_regions",))
+    assert c["advice"].endswith("a figure needs at least 2 regions (--min-regions)"), "a stated number is no default"
     # ... but a third region keeps the figure, and the dropped region is named
     c = choose(dict(two, R3=["G3"]), {"G2": ["d1", "d2"]})
     assert c["figure"] and c["chosen"] == [("R1", "G1"), ("R3", "G3")] and "region dropped: R2 (" in c["advice"]
@@ -1172,7 +1182,10 @@ def check_genes_by_region():
     assert choose(two, {"G2": ["d1", "d2"]}, min_panels=2)["figure"]
     assert choose(two, {"G2": ["d1", "d2"]}, min_regions=1)["figure"]
     c = choose(two, {}, n=2)
-    assert not c["figure"] and c["advice"] == "no figure: 2 technologies, and a comparison needs at least 3 (--min-panels)"
+    assert not c["figure"] and c["advice"] == (
+        "no figure: 2 technologies, and a comparison needs at least 3 (--min-panels; this number is a default: "
+        "where the user asked for a figure of these 2, give --min-panels 2)"), c["advice"]
+    assert choose(two, {}, n=2, stated=("min_panels",))["advice"].endswith("needs at least 3 (--min-panels)")
     c = choose({f"R{i}": [f"G{i}"] for i in range(1, 5)}, {}, max_genes=3)
     assert [r for r, _ in c["chosen"]] == ["R1", "R2", "R3"] and c["dropped"] == [("R4", "a figure shows at most 3 genes (--max-genes)")]
 
@@ -1217,7 +1230,7 @@ def check_genes_by_region():
     with contextlib.redirect_stdout(buf):
         P.run_genes(args3(datasets=list(cats)[:2], genes=None, tissue="", out_dir=none,
                           regions="glomerulus=Ptgds; thick ascending limb=Umod"), opener=opener)
-    assert "advice: no figure: 2 technologies, and a comparison needs at least 3 (--min-panels)" in buf.getvalue()
+    assert "advice: no figure: 2 technologies, and a comparison needs at least 3 (--min-panels; this number is a default" in buf.getvalue()
     assert "panels.yaml was not started" in buf.getvalue() and not os.path.exists(os.path.join(none, "panels.yaml"))
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):                               # ... unless the prompt states two
@@ -1288,8 +1301,8 @@ def check_what_the_combined_check_found():
         "'Platform B, targeted' are of one technology (Platform X)" in msg and "technology: <name>" in msg, msg
     # the technology comes from the CartoStore index (as the survey names it); a panel's technology: overrules it
     real = P.technology_name
-    P.technology_name = lambda cat, row: {"toy-a": "Tech 1", "toy-b": "Tech 1"}.get(cat.address.catalog_id,
-                                                                                    cat.address.catalog_id)
+    P.technology_name = lambda cat, row, naming=None: {"toy-a": "Tech 1", "toy-b": "Tech 1"}.get(
+        cat.address.catalog_id, cat.address.catalog_id)
     try:
         assert "are of one technology (Tech 1)" in raises(lambda: draw(write("by-index", raw)))
         fixed = write("by-index-fixed", dict(raw, panels=[dict(raw["panels"][0], technology="Tech 2")]
@@ -1309,7 +1322,7 @@ def check_what_the_combined_check_found():
         assert f"note: {A} is given twice; it is counted once" in said and "Candidate genes in 3 Datasets" in \
             P.TITLES["genes"], said
         assert "note: toy-b is of the same technology as toy-a (Tech 1)" in said, said
-        assert "advice: no figure: 2 technologies, and a comparison needs at least 3 (--min-panels)" in said, said
+        assert "advice: no figure: 2 technologies, and a comparison needs at least 3 (--min-panels; this number is a default" in said, said
         with contextlib.redirect_stdout(io.StringIO()):
             P.run_genes(args3(datasets=[A, B, E], genes=None, tissue="toy kidney", out_dir=out, min_panels=2,
                               regions="glomerulus=Ptgds; thick ascending limb=Umod"), opener=opener)
@@ -1420,10 +1433,534 @@ def check_what_the_combined_check_found():
     assert im.shape[0] > Image.open(f2).size[1] + 40, "the long entries take more lines"
 
 
+def many_datasets(n):
+    """n toy Datasets that all measure G1 (a cluster) and G2 (a line): a set of n technologies."""
+    cats = {}
+    for i in range(n):
+        pts = [(60 + dx, 60 + dy, "G1", 1) for dx in (-6, 0, 6) for dy in (-6, 0, 6)]
+        pts += [(20 + 5 * k, 100, "G2", 1 + i % 3) for k in range(10)]
+        c = toy_dataset(f"toy-m{i + 1:02d}", {"G1": 100 + i, "G2": 300 + i}, pts)
+        cats[c.address.address] = c
+    return cats
+
+
+def request_spec(n, **more):
+    spec = {"tissue": "toy brain", "field_um": [120, 80], "um_per_px": 0.5, "scalebar_um": 20,
+            "genes": [{"gene": "G1", "region": "region one", "radius_um": 2, "opacity": 1},
+                      {"gene": "G2", "region": "region two", "radius_um": 1.5}],
+            "panels": [{"label": f"Technology {i + 1}", "dataset": f"s3://toy-bucket/data/toy-m{i + 1:02d}/catalog.yaml",
+                        "center": [60, 70]} for i in range(n)]}
+    spec.update(more)
+    return spec
+
+
+def check_requests_and_many_panels():
+    """What a user can ask for is done with options and spec keys alone, as a normal result: two technologies, one
+    region with one gene, conditions or days side by side on one technology; a panel's mark in its label;
+    technologies named by the user's survey settings; a figure of 15 panels on a grid near the shape of a page,
+    with wrapped labels; the line that says which defaults a run applied; and the advice of the gene table gives
+    the chosen genes a Dataset lacks as the reason, and keeps a Dataset that has them all."""
+    cats = many_datasets(15)
+    P.tile_source = lambda catalog, file: catalog.local
+    opener = cats.__getitem__
+    base = os.path.join(TMP, "requests")
+
+    def write(folder, spec):
+        os.makedirs(os.path.join(base, folder), exist_ok=True)
+        path = os.path.join(base, folder, "panels.json")
+        with open(path, "w") as fh:
+            json.dump(spec, fh)
+        return path
+
+    def draw(spec, **kw):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = P.run_draw(args3(spec=spec, no_field_picture=True, **kw), opener=opener, binary=False)
+        assert rc == 0
+        with open(os.path.join(os.path.dirname(spec), "settings.json")) as fh:
+            return buf.getvalue(), json.load(fh)
+
+    # 1. the columns of a grid when the spec gives none: the fewest, from 2, at which the grid is no taller than
+    # a page; a spec that gives columns keeps them (an old spec says columns: 2 or 3)
+    assert [P.columns_for(n, 300, 200) for n in (1, 2, 3, 4, 5, 6, 9, 15, 20)] == [1, 2, 2, 2, 2, 2, 3, 3, 4]
+    assert P.columns_for(16, 200, 200) == 4 and P.columns_for(15, 100, 300) == 7, "square and tall panels"
+    assert P.normalize_spec(request_spec(3))["columns"] is None
+    assert P.normalize_spec(request_spec(3, columns=3))["columns"] == 3
+
+    # 2. fifteen technologies in one figure: 3 columns and 5 rows, every label drawn, the legend below
+    long_label = "Technology 7 with a chemistry and a preparation that take many words to name"
+    spec15 = request_spec(15, um_per_px=0.2)       # panels of 600 x 400 pixels
+    spec15["panels"][6]["label"] = long_label
+    spec15["panels"][2]["mark"] = "stage not stated"
+    out, st = draw(write("fifteen", spec15))
+    assert st["columns"] == 3 and len(st["panels"]) == 15 and st["not_a_comparison"] == []
+    assert P.TITLES["draw"] == "toy brain: region one, region two on 15 technologies" and P.STEP_ROLES["draw"] == "result"
+    fig = Image.open(os.path.join(base, "fifteen", "figure.png"))
+    W, H = 600, 400
+    assert fig.size[0] == 3 * W + 2 * 10 and 5 * H < fig.size[1] <= P.PAGE_SHAPE * fig.size[0], fig.size
+    a = np.asarray(fig.convert("RGB")).astype(int)
+    assert (a[-12:, :, :] == 255).all() or (a[-40:, :, :].sum(axis=2) < 3 * 255).any(), "the legend is below"
+    # the long label is wrapped onto lines above its panel: the band above every panel holds more than one line
+    one_line = Image.open(os.path.join(base, "fifteen", "figure.png")).size[1]
+    short = request_spec(15, um_per_px=0.2)
+    draw(write("fifteen-short", short))
+    assert one_line > Image.open(os.path.join(base, "fifteen-short", "figure.png")).size[1], "room for the wrapped label"
+    # 3. a panel's mark is written into its label, the caption and the coverage table; a long mark stops
+    assert st["panels"][2]["title"] == "Technology 3 (stage not stated)" and st["panels"][2]["label"] == "Technology 3"
+    cap = open(os.path.join(base, "fifteen", "figure.caption.md"), encoding="utf-8").read()
+    assert "- **Technology 3 (stage not stated)**: stage not stated" in cap
+    with open(os.path.join(base, "fifteen", "coverage.tsv"), newline="") as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
+    assert {r["panel"] for r in rows if r["dataset"] == "toy-m03"} == {"Technology 3 (stage not stated)"}
+    bad = request_spec(3)
+    bad["panels"][0]["mark"] = "x" * (P.MARK_MAX_CHARS + 1)
+    assert "a mark is a few words of at most 40" in raises(lambda: P.normalize_spec(bad))
+    part = request_spec(3)
+    part["panels"][0]["mark"] = "part section: hippocampus"
+    assert P.normalize_spec(part)["panels"][0]["title"] == "Technology 1 (part section: hippocampus)"
+
+    # 4. the line of a run: the defaults it applied because nobody stated another, and what was stated
+    assert out.startswith("defaults applied, since no other value was stated: at least 3 technologies "
+                          "(--min-panels N); at least 2 regions (--min-regions N); at most 5 genes (--max-genes N); "
+                          "one panel per technology"), out[:300]
+    assert [r["from"] for r in st["rules"]] == ["default"] * 6 and st["compare"] == "technology"
+    assert st["rules"][5] == {"rule": "one gene per region", "option": "--genes-per-region N", "from": "default"}
+    assert st["technologies"] == 15 and st["genes_per_region"] == 1
+
+    # 5. two named technologies: the option states the number, and the figure is a result like any other
+    two = write("two", request_spec(2))
+    msg = raises(lambda: draw(two))
+    assert "needs at least 3 (option --min-panels)" in msg and "is a default for when the user did not say" in msg \
+        and "give the option with their number, and the figure is a normal result" in msg, msg
+    out, st = draw(two, min_panels=2)
+    assert P.STEP_ROLES["draw"] == "result" and P.TITLES["draw"].endswith("on 2 technologies")
+    assert st["not_a_comparison"] == [] and st["rules"][0] == {
+        "rule": "at least 2 technologies", "option": "--min-panels N", "from": "the option"}
+    assert "Stated: at least 2 technologies (from the option)." in out
+    assert "Not a comparison" not in open(os.path.join(base, "two", "figure.caption.md"), encoding="utf-8").read()
+
+    # 6. one region and one gene on every technology
+    one = request_spec(4)
+    one["genes"] = one["genes"][:1]
+    one = write("one-region", one)
+    assert "needs at least 2 (option --min-regions)" in raises(lambda: draw(one))
+    out, st = draw(one, min_regions=1)
+    assert P.STEP_ROLES["draw"] == "result" and P.TITLES["draw"] == "toy brain: region one on 4 technologies"
+
+    # 7. diseased beside normal on one technology: compare: condition, each panel says its condition; two panels
+    # is enough, they may share a technology and a label, and the label of each says what differs
+    cond = request_spec(2, compare="condition")
+    for pn, said in zip(cond["panels"], ("normal", "diabetic kidney disease")):
+        pn.update(label="Technology X", technology="Technology X", condition=said)
+    S = P.normalize_spec(cond)
+    assert [p["title"] for p in S["panels"]] == ["Technology X, normal", "Technology X, diabetic kidney disease"]
+    assert [p["tag"] for p in S["panels"]] == ["technology_x_normal", "technology_x_diabetic_kidney_disease"]
+    out, st = draw(write("condition", cond))
+    assert P.STEP_ROLES["draw"] == "result", "a figure the user asked for is a result, not working material"
+    assert P.TITLES["draw"] == "toy brain: region one, region two: 2 panels by condition (normal, diabetic kidney disease)"
+    assert st["compare"] == "condition" and st["min_panels"] == 2 and st["not_a_comparison"] == []
+    assert {"rule": "the panels differ in condition; two may be of one technology",
+            "option": "--compare condition | day | section, or compare: in the spec", "from": "the spec"} in st["rules"]
+    cap = open(os.path.join(base, "condition", "figure.caption.md"), encoding="utf-8").read()
+    assert "in 2 panels that differ in condition (normal, diabetic kidney disease), all of one technology " \
+        "(Technology X).**" in cap and "Not a comparison" not in cap
+    assert "A difference between two panels can come from the condition, from the sample or from the place of " \
+        "the field" in cap and "it tests nothing" in cap
+    assert sorted(os.listdir(os.path.join(base, "condition", "out"))) == [
+        "technology_x_diabetic_kidney_disease.json", "technology_x_diabetic_kidney_disease.png",
+        "technology_x_normal.json", "technology_x_normal.png"]
+    # without compare the same two panels are refused, and the sentence names the key
+    plain = dict(cond)
+    del plain["compare"]
+    plain["panels"] = [dict(pn, label=f"Technology X {i}") for i, pn in enumerate(cond["panels"])]
+    msg = raises(lambda: draw(write("condition-plain", plain), min_panels=2))
+    assert "are of one technology (Technology X)" in msg and "write compare: section, compare: condition or compare: day" in msg, msg
+    # ... and the option says it for a spec that has no such key
+    out, st = draw(write("condition-option", plain), compare="condition")
+    assert st["compare"] == "condition" and {r["from"] for r in st["rules"]} == {"default", "the option --compare"}
+    # every panel says its condition, and two of them differ
+    silent = json.loads(json.dumps(cond))
+    del silent["panels"][1]["condition"]
+    msg = raises(lambda: draw(write("condition-silent", silent)))
+    assert "does not say its condition: write condition: <a few words> into every panel" in msg, msg
+    same = json.loads(json.dumps(cond))
+    same["panels"][1].update(condition="normal", label="Technology X again")
+    assert "every panel has the same condition (normal)" in raises(lambda: draw(write("condition-same", same)))
+    # one Dataset may give two panels (two sections of one slide), not one field twice
+    twice = json.loads(json.dumps(cond))
+    twice["panels"][1]["dataset"] = twice["panels"][0]["dataset"]
+    assert "show one field of one Dataset (toy-m01)" in raises(lambda: draw(write("condition-twice", twice)))
+    twice["panels"][1]["center"] = [62, 70]
+    draw(write("condition-two-fields", twice))
+    assert "compare must be one of technology, condition, day" in raises(
+        lambda: P.normalize_spec(request_spec(3, compare="sex")))
+
+    # 8. several days of an embryo on one technology
+    days = request_spec(3, compare="day")
+    for pn, said in zip(days["panels"], ("E11.5", "E12.5", "E13.5")):
+        pn.update(label="Technology Y", technology="Technology Y", day=said)
+    out, st = draw(write("days", days))
+    assert P.TITLES["draw"] == "toy brain: region one, region two: 3 panels by day (E11.5, E12.5, E13.5)"
+    assert [p["title"] for p in st["panels"]] == ["Technology Y, E11.5", "Technology Y, E12.5", "Technology Y, E13.5"]
+    assert P.STEP_ROLES["draw"] == "result"
+
+    # 9. the gene table for such a request keeps every Dataset and starts the spec with the key
+    out_dir = os.path.join(base, "genes-condition")
+    ns = types.SimpleNamespace(datasets=list(cats)[:2], regions="region one=G1; region two=G2", genes=None, tissue="toy",
+                               out_dir=out_dir, work=os.path.join(TMP, "work"), punkst=None, min_panels=None,
+                               min_regions=None, max_genes=None, compare="condition", survey_settings=None)
+    real = P.technology_name
+    P.technology_name = lambda cat, row, naming=None: "Technology X"
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert P.run_genes(ns, opener=opener) == 0
+    finally:
+        P.technology_name = real
+    said = buf.getvalue()
+    assert "advice: one figure on 2 panels with region one: G1; region two: G2" in said and "same technology" not in said
+    assert "at least 2 panels that differ in condition (--min-panels N)" in said
+    started = open(os.path.join(out_dir, "panels.yaml"), encoding="utf-8").read()
+    assert "compare: condition" in started and started.count("    condition: TODO") == 2 and "columns:" not in started
+    assert started.count("- label: ") == 2, "both Datasets of the one technology have a panel"
+    msg = raises(lambda: P.load_spec(os.path.join(out_dir, "panels.yaml")))
+    assert "the spec still says TODO for" in msg and "condition of panel" in msg, msg
+    assert len(P.load_spec(os.path.join(out_dir, "panels.yaml"), draft=True)["panels"]) == 2, "overview reads it"
+
+    # 10. technologies are named as the user's survey named them: its settings file, by option or by the spec
+    from cartoagent_lite import catalog_survey as CS
+    cat = cats[list(cats)[0]]
+    row = {"platform": "VisiumHD", "name": "A fresh frozen sample", "N": {"n_genes": 18000}}
+    assert P.technology_name(cat, row) == CS.technology("VisiumHD", row["name"], "toy-m01", 18000, CS.load_settings())[0]
+    mine = os.path.join(base, "my_survey.yaml")
+    with open(mine, "w", encoding="utf-8") as fh:
+        fh.write("technology:\n  chemistry: []\n  preparation: []\n  unstated_preparation_counts: false\n")
+    assert P.technology_name(cat, row, P.survey_settings(mine)) == "VisiumHD", "no chemistry, no preparation"
+    assert "was not found" in raises(lambda: P.survey_settings(os.path.join(base, "none.yaml")))
+    S = P.normalize_spec(request_spec(3, survey_settings="my_survey.yaml"))
+    sp = write("named", request_spec(3, survey_settings="../my_survey.yaml"))
+    assert os.path.samefile(P.spec_survey_file(sp, P.load_spec(sp), types.SimpleNamespace()), mine)
+    assert P.spec_survey_file(sp, S, types.SimpleNamespace(survey_settings="/x/y.yaml")) == "/x/y.yaml"
+    out, st = draw(sp)
+    assert st["survey_settings"].endswith("my_survey.yaml") and st["rules"][4]["from"] == "a settings file that was given"
+    ns = types.SimpleNamespace(**dict(vars(ns), out_dir=os.path.join(base, "genes-named"), compare=None,
+                                      survey_settings=mine, datasets=list(cats)[:3]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert P.run_genes(ns, opener=opener) == 0
+    assert "survey_settings: survey_settings.yaml" in open(os.path.join(ns.out_dir, "panels.yaml")).read()
+    assert open(os.path.join(ns.out_dir, "survey_settings.yaml")).read() == open(mine).read(), "kept beside the spec"
+    for sub in ("genes", "draw"):
+        got = P._parser().parse_args([sub] + (["--datasets", "s3://b/p/catalog.yaml"] if sub == "genes" else ["--spec", "x"])
+                                     + ["--compare", "day", "--survey-settings", "f.yaml"])
+        assert (got.compare, got.survey_settings) == ("day", "f.yaml")
+    lines = P._one_step_per_spec(["draw", "--spec", "a/panels.yaml", "b/panels.yaml", "--step", "figure", "--compare",
+                                  "day", "--survey-settings", "f.yaml"])
+    assert all("--compare" in ln and "day" in ln and "--survey-settings" in ln and "f.yaml" in ln for ln in lines)
+
+    # 11. the advice: the reason of a Dataset left out names the chosen genes it lacks, and a Dataset that has
+    # every chosen gene is not left out
+    ids = ["d1", "d2", "d3", "d4", "d5"]
+    has = {"A1": ["d1", "d2", "d3", "d4"], "A2": ["d1", "d2", "d3", "d5"], "B1": ["d1", "d2", "d3", "d4"]}
+    c = P.choose_by_region({"R1": ["A1", "A2"], "R2": ["B1"]}, ids, lambda d, g: d in has[g])
+    assert c["figure"] and c["chosen"] == [("R1", "A1"), ("R2", "B1")] and c["datasets"] == ["d1", "d2", "d3", "d4"]
+    assert c["left_out"] == [("d5", "lacks A1, the gene of R1 and B1, the gene of R2")], c["left_out"]
+    c = P.choose_by_region({"R1": ["A1"], "R2": ["B1"]}, ids[:2], lambda d, g: True, min_panels=2, unit="panels")
+    assert c["advice"] == "one figure on 2 panels with R1: A1; R2: B1"
+
+    # 12. tuning the dots, or moving a field a little, reads nothing again: the box read for a field is widened to
+    # a grid, and a complete earlier read whose box holds the one asked for is used
+    assert P.read_box((101.5, 250.0, 3104.2, 2399.9)) == (100.0, 200.0, 3200.0, 2400.0)
+    assert P.read_box((-50.5, -0.1, 49.0, 0.1)) == (-100.0, -100.0, 100.0, 100.0)
+    folder = os.path.join(base, "reads")
+    os.makedirs(folder)
+    for name in ("bin1.box_0.0_0.0_500.0_400.0.zmax", "bin1.box_0.0_0.0_900.0_900.0.z12", "bin2.box_0.0_0.0_900.0_900.0.zmax"):
+        for ext in (".tsv", ".done"):
+            open(os.path.join(folder, name + ext), "w").close()
+    open(os.path.join(folder, "bin1.box_0.0_0.0_2000.0_2000.0.zmax.tsv"), "w").close()      # not complete: no .done
+    hit = P._read_that_holds(folder, "bin1", (100.0, 100.0, 400.0, 300.0), "zmax")
+    assert hit is not None and hit.name == "bin1.box_0.0_0.0_500.0_400.0.zmax"
+    assert P._read_that_holds(folder, "bin1", (100.0, 100.0, 600.0, 300.0), "zmax") is None, "not held; z12 is another zoom"
+    reads = []
+    real_export = M.export
+    M.export = lambda *a, **k: (reads.append(k.get("box")), real_export(*a, **k))[1]
+    try:
+        moved = request_spec(3)
+        fresh = os.path.join(TMP, "work-moved")               # a work folder that holds no read yet
+
+        def draw_fresh(spec):
+            with contextlib.redirect_stdout(io.StringIO()):
+                assert P.run_draw(args3(spec=spec, no_field_picture=True, work=fresh), opener=opener, binary=False) == 0
+        draw_fresh(write("moved", moved))
+        first = len(reads)
+        assert first and all(b[0] % 100 == 0 and b[2] % 100 == 0 for b in reads), reads
+        moved["genes"][0]["radius_um"] = 4                     # larger dots: a wider margin, the same grid box
+        for pn in moved["panels"]:
+            pn["center"] = [62, 71]                            # ... and the field moved by 2 µm
+        draw_fresh(write("moved", moved))
+        assert len(reads) == first, "nothing is read again"
+    finally:
+        M.export = real_export
+
+    # 13. a read that fails for the picture of where the fields lie does not fail the figure that was drawn
+    real_fl = P.field_locations
+
+    def broken(*a, **k):
+        raise OSError("the network did not answer")
+    P.field_locations = broken
+    try:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert P.run_draw(args3(spec=write("no-picture", request_spec(3))), opener=opener, binary=False) == 0
+    finally:
+        P.field_locations = real_fl
+    assert "the picture of where the fields lie was not drawn (the network did not answer); the figure is complete" \
+        in buf.getvalue()
+    assert os.path.isfile(os.path.join(base, "no-picture", "figure.png"))
+
+def check_what_the_request_check_found():
+    """What the check of the requests found. A Dataset whose preparation is not stated stays in the figure and
+    adds no technology beside Datasets of its platform whose preparation is stated, as the catalog survey counts
+    them; two sections of one technology are a figure of their own (compare: section); the survey settings file
+    is copied with a copied spec, so that the copy is drawn again as it is; a panel's condition is written into
+    its label also without compare:, and one line says so; two genes of one region are a default with an option;
+    and the wording of three messages."""
+    cats = many_datasets(8)
+    P.tile_source = lambda catalog, file: catalog.local
+    base = os.path.join(TMP, "request-check")
+    rows = {"toy-m01": {"platform": "VisiumHD", "name": "Mouse kidney fresh frozen"},
+            "toy-m02": {"platform": "VisiumHD", "name": "Mouse kidney FFPE"},
+            "toy-m03": {"platform": "Xenium", "name": "Mouse kidney FFPE"},
+            "toy-m04": {"platform": "VisiumHD", "name": "Mouse kidney"},
+            "toy-m05": {"platform": "Xenium", "name": "Mouse kidney FFPE, second section"},
+            "toy-m06": {"platform": "Stereo-seq", "name": "Mouse kidney"},
+            "toy-m07": {"platform": "Seq-Scope", "name": "Mouse kidney"}}
+    real = P.open_dataset, P.index_row
+    P.open_dataset = cats.__getitem__
+    P.index_row = lambda cat, index=None: rows.get(cat.address.catalog_id, {})
+
+    def ds(n):
+        return f"s3://toy-bucket/data/toy-m{n:02d}/catalog.yaml"
+
+    def write(folder, spec, name="panels.json"):
+        os.makedirs(os.path.join(base, folder), exist_ok=True)
+        path = os.path.join(base, folder, name)
+        with open(path, "w") as fh:
+            json.dump(spec, fh)
+        return path
+
+    def draw(spec, **kw):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert P.run_draw(args3(spec=spec, no_field_picture=True, **kw), opener=P.open_dataset, binary=False) == 0
+        folder = kw.get("out_dir") or os.path.dirname(spec)
+        with open(os.path.join(folder, "settings.json")) as fh:
+            st = json.load(fh)
+        with open(os.path.join(folder, "figure.caption.md"), encoding="utf-8") as fh:
+            return buf.getvalue(), st, fh.read()
+
+    def genes(folder, which, regions="region one=G1; region two=G2", **kw):
+        ns = types.SimpleNamespace(datasets=[ds(n) for n in which], regions=regions, genes=None, tissue="toy kidney",
+                                   out_dir=os.path.join(base, folder), work=os.path.join(TMP, "work"), punkst=None,
+                                   min_panels=None, min_regions=None, max_genes=None, genes_per_region=None,
+                                   compare=None, survey_settings=None)
+        for k, v in kw.items():
+            setattr(ns, k, v)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert P.run_genes(ns, opener=P.open_dataset) == 0
+        path = os.path.join(ns.out_dir, "panels.yaml")
+        return buf.getvalue(), open(path, encoding="utf-8").read() if os.path.isfile(path) else None
+
+    def spec_of(which, **more):
+        spec = request_spec(len(which), **more)
+        for pn, n in zip(spec["panels"], which):
+            pn["dataset"] = ds(n)
+        return spec
+
+    try:
+        # 1. a preparation that is not stated. The survey's setting unstated_preparation_counts is false: beside
+        # VisiumHD FF and FFPE, a VisiumHD Dataset that states none adds no technology. It stays as a panel.
+        from cartoagent_lite import catalog_survey as CS
+        assert not CS.load_settings()["technology"]["unstated_preparation_counts"]
+        assert P.panels_not_counted([("A", "FF"), ("A", ""), ("B", ""), None, ("a", "")]) == [False, True, False, False, True]
+        assert P.panels_not_counted([("A", ""), ("A", "")]) == [False, False], "no stated one beside it: it counts"
+        assert P.panels_not_counted([("A", "FF"), ("A", "")], {"technology": {"unstated_preparation_counts": True}}) \
+            == [False, False]
+        said, started = genes("prep-three", (1, 2, 4))
+        assert "advice: no figure: 2 technologies (the preparation of toy-m04 is not stated, and beside a Dataset " \
+            "of the same platform whose preparation is stated it adds no technology), and a comparison needs at " \
+            "least 3 (--min-panels; this number is a default" in said and started is None, said
+        said, started = genes("prep-four", (1, 2, 4, 3))
+        assert "advice: one figure on 3 technologies (4 panels: the preparation of toy-m04 is not stated, so it " \
+            "stays in the figure and adds no technology) with region one: G1; region two: G2" in said, said
+        assert "note: the name of toy-m04 does not state its preparation" in said
+        assert started.count("- label: ") == 4 and started.count("mark: preparation not stated") == 1
+        assert started.index("toy-m04") < started.index("mark: preparation not stated") < started.index("toy-m03")
+        three = spec_of((1, 2, 4))
+        msg = raises(lambda: draw(write("prep-draw-three", three)))
+        assert "The spec has 3 panels of 2 technologies (the preparation of 'Technology 3' is not stated, and beside " \
+            "a panel of the same platform whose preparation is stated it adds no technology, as the catalog survey " \
+            "counts them), and a comparison of technologies needs at least 3 (option --min-panels)." in msg, msg
+        out, st, cap = draw(write("prep-draw-four", spec_of((1, 2, 4, 3))))
+        assert P.TITLES["draw"] == "toy brain: region one, region two on 3 technologies (4 panels)", P.TITLES["draw"]
+        assert st["technologies"] == 3 and [p["technology_counted"] for p in st["panels"]] == [True, True, False, True]
+        vhd = st["panels"][2]["technology"]                # the platform with its chemistry, no preparation
+        assert vhd.startswith("VisiumHD") and [p["technology"] for p in st["panels"]][:3] == [
+            f"{vhd} FF", f"{vhd} FFPE", vhd], [p["technology"] for p in st["panels"]]
+        assert "in 4 Datasets of 3 technologies.**" in cap and "one per technology" not in cap
+        assert "- **Technology 3**: preparation not stated: not counted as a technology of its own beside the " \
+            f"other panels of {vhd}" in cap, cap
+        assert st["rules"][-1]["from"] == "default" and "adds no technology" in st["rules"][-1]["rule"] and \
+            "unstated_preparation_counts: true" in st["rules"][-1]["option"] and "copy of the survey's settings file" in st["rules"][-1]["option"]
+        assert "note: the preparation of 'Technology 3' is not stated. It stays in the figure and adds no technology" in out
+        # a preparation that is not stated, with no Dataset of its platform beside it that states one, counts
+        out, st, cap = draw(write("prep-alone", spec_of((1, 3, 6))))
+        assert P.TITLES["draw"].endswith("on 3 technologies") and "Datasets, one per technology" in cap
+        assert len(st["rules"]) == 6 and st["technologies"] == 3
+        # the user's survey counts it: its settings file says so; or the panel names its technology
+        mine = os.path.join(base, "counts.yaml")
+        with open(os.path.join(REPO_ROOT, "data", "catalog_survey.yaml"), encoding="utf-8") as fh:
+            own = fh.read()
+        assert own.count("unstated_preparation_counts: false") == 1
+        with open(mine, "w", encoding="utf-8") as fh:      # a copy of the survey's settings, this one setting changed
+            fh.write(own.replace("unstated_preparation_counts: false", "unstated_preparation_counts: true"))
+        out, st, cap = draw(write("prep-counts", three), survey_settings=mine)
+        assert P.TITLES["draw"].endswith("on 3 technologies") and st["technologies"] == 3
+        named = json.loads(json.dumps(three))
+        named["panels"][2]["technology"] = "VisiumHD fixed frozen"
+        out, st, cap = draw(write("prep-named", named))
+        assert P.TITLES["draw"].endswith("on 3 technologies") and st["panels"][2]["technology_counted"] is True
+
+        # 2. two sections of one technology: compare: section, and every panel says which section it is
+        said, started = genes("sections", (3, 5), compare="section")
+        assert "advice: one figure on 2 panels" in said and "same technology" not in said
+        assert "compare: section" in started and started.count("    section: TODO") == 2
+        two = spec_of((3, 5), compare="section")
+        for pn, which in zip(two["panels"], ("section 1", "section 2")):
+            pn.update(label="Xenium FFPE", section=which)
+        out, st, cap = draw(write("sections-draw", two))
+        assert P.TITLES["draw"] == "toy brain: region one, region two: 2 panels by section (section 1, section 2)"
+        assert P.STEP_ROLES["draw"] == "result" and st["min_panels"] == 2 and st["technologies"] is None
+        assert [p["title"] for p in st["panels"]] == ["Xenium FFPE, section 1", "Xenium FFPE, section 2"]
+        assert "in 2 panels that differ in section (section 1, section 2), all of one technology (Xenium FFPE).**" in cap
+        assert "on 2 technologies" not in cap and "Not a comparison" not in cap
+        plain = spec_of((3, 5))
+        msg = raises(lambda: draw(write("sections-plain", plain), min_panels=2))
+        assert "are of one technology (Xenium FFPE)" in msg and "write compare: section" in msg, msg
+        out, st, cap = draw(write("sections-option", dict(plain, panels=[
+            dict(pn, section=f"donor {i}") for i, pn in enumerate(plain["panels"])])), compare="section")
+        assert st["compare"] == "section" and st["panels"][1]["title"] == "Technology 2, donor 1"
+        silent = json.loads(json.dumps(two))
+        del silent["panels"][1]["section"]
+        assert "does not say its section" in raises(lambda: draw(write("sections-silent", silent)))
+        assert P._parser().parse_args(["draw", "--spec", "x", "--compare", "section"]).compare == "section"
+
+        # 3. a spec copied beside its figure is drawn again as it is: its survey settings file is copied too
+        os.makedirs(os.path.join(base, "g"))
+        with open(os.path.join(base, "g", "survey_settings.yaml"), "w", encoding="utf-8") as fh:
+            fh.write("technology:\n  preparation: []\n")
+        sp = write("g", spec_of((1, 3, 6), survey_settings="survey_settings.yaml"))
+        fig = os.path.join(base, "fig")
+        out, st, cap = draw(sp, out_dir=fig)
+        assert {"figure.spec.json", P.SURVEY_COPY} <= set(os.listdir(fig)) and P.SURVEY_COPY in P.FIGURE_FILES
+        assert open(os.path.join(fig, P.SURVEY_COPY)).read() == "technology:\n  preparation: []\n"
+        bare = [p["technology"] for p in st["panels"]]     # the platform alone, by that settings file
+        assert bare == ["VisiumHD", "Xenium", "Stereo-seq"], bare
+        out, st2, cap = draw(os.path.join(fig, "figure.spec.json"))
+        assert [p["technology"] for p in st2["panels"]] == bare
+        assert st2["survey_settings"].endswith(P.SURVEY_COPY) and st2["rules"][4]["from"] == "a settings file that was given"
+        # ... also when the option gave the file and the spec names none
+        fig2 = os.path.join(base, "fig2")
+        draw(write("g2", spec_of((1, 3, 6))), out_dir=fig2, survey_settings=os.path.join(base, "g", "survey_settings.yaml"))
+        out, st2, cap = draw(os.path.join(fig2, "figure.spec.json"))
+        assert [p["technology"] for p in st2["panels"]] == bare
+        # ... and a later draw without a settings file does not leave the earlier copy behind
+        draw(write("g2", spec_of((1, 3, 6))), out_dir=fig2)
+        assert P.SURVEY_COPY not in os.listdir(fig2)
+
+        # 4. what a panel says of itself is never dropped. Conditions without compare: the labels and the caption
+        # say them, the title names them, and one line says how the figure was checked
+        mixed = spec_of((1, 3))
+        for pn, cond in zip(mixed["panels"], ("normal", "diseased")):
+            pn["condition"] = cond
+        out, st, cap = draw(write("cond-nokey", mixed), min_panels=2)
+        assert [p["title"] for p in st["panels"]] == ["Technology 1, normal", "Technology 2, diseased"]
+        assert P.TITLES["draw"] == "toy brain: region one, region two on 2 technologies (condition: normal, diseased)"
+        assert "note: the panels say their condition (normal, diseased), and the spec does not say compare: " \
+            "condition: the figure is checked as a comparison of technologies" in out, out
+        assert "The panels also differ in condition (normal, diseased): a difference between two panels can come " \
+            "from that too." in cap
+        assert sorted(os.listdir(os.path.join(base, "cond-nokey", "out")))[0] == "technology_1.json", "file names as before"
+        # the option --compare does not overrule the spec, and one line says so
+        cond = spec_of((3, 5), compare="condition")
+        for pn, c in zip(cond["panels"], ("normal", "diseased")):
+            pn.update(label="X", technology="X", condition=c)
+        out, st, cap = draw(write("cond-option", cond), compare="technology")
+        assert st["compare"] == "condition" and "note: the spec says compare: condition, and that is used; the " \
+            "option --compare technology is not" in out, out
+        assert "note: the spec says" not in draw(write("cond-option", cond), compare="condition")[0]
+
+        # 5. one gene per region is a default: two genes of one region stop with the option, and are drawn with it
+        both = spec_of((1, 3, 6))
+        both["genes"][1]["region"] = "region one"
+        sp = write("two-genes", both)
+        msg = raises(lambda: draw(sp, min_regions=1))
+        assert "The region region one is named by 2 genes (G1, G2); a figure has one gene and one colour per region " \
+            "(option --genes-per-region)" in msg and "is a default for when the user did not say" in msg, msg
+        out, st, cap = draw(sp, min_regions=1, genes_per_region=2)
+        assert P.STEP_ROLES["draw"] == "result" and P.TITLES["draw"] == "toy brain: region one on 3 technologies"
+        assert st["not_a_comparison"] == [] and st["genes_per_region"] == 2 and st["rules"][5] == {
+            "rule": "at most 2 genes per region", "option": "--genes-per-region N", "from": "the option"}
+        assert "- **region one: G1** (magenta)" in cap and "- **region one: G2** (yellow)" in cap
+        assert P.legend_entries(P.normalize_spec(both)) == [("region one: G1", "#ff00ff"), ("region one: G2", "#ffff00")]
+        said, started = genes("two-genes-table", (1, 3, 6), regions="region one=G1,G2", min_regions=1)
+        assert "advice: one figure on 3 technologies with region one: G1\n" in said and started.count("- gene: ") == 1
+        assert "note: the spec takes one gene per region, the first listed that every Dataset measures " \
+            "(--genes-per-region N takes more); also measured on every Dataset: region one: G2" in said, said
+        said, started = genes("two-genes-both", (1, 3, 6), regions="region one=G1,G2", min_regions=1, genes_per_region=2)
+        assert "advice: one figure on 3 technologies with region one: G1; region one: G2\n" in said
+        assert started.count("- gene: ") == 2 and started.count("region: region one") == 2 and "also measured" not in said
+        c = P.choose_by_region({"R1": ["A", "B"], "R2": ["C", "D"]}, ["d1", "d2", "d3"], lambda d, g: True,
+                               genes_per_region=2, max_genes=3)
+        assert c["chosen"] == [("R1", "A"), ("R1", "B"), ("R2", "C")], "the first gene of every region comes first"
+        got = P._parser().parse_args(["genes", "--datasets", "s3://b/p/catalog.yaml", "--genes-per-region", "2"])
+        assert got.genes_per_region == 2 and "must be 1 or more" in raises(
+            lambda: P.figure_limits(types.SimpleNamespace(genes_per_region=0)))
+        lines = P._one_step_per_spec(["draw", "--spec", "a/panels.yaml", "b/panels.yaml", "--step", "figure",
+                                      "--genes-per-region", "2"])
+        assert all("--genes-per-region" in ln for ln in lines)
+
+        # 6. the wording of three messages
+        out, st, cap = draw(write("single", spec_of((1,))), min_panels=1)
+        assert "Stated: at least 1 technology (from the option)" in out and "1 technologies" not in out
+        assert P.rules_in_use({"min_panels": 1, "min_regions": 1, "max_genes": 1}, "day")[0]["rule"] == \
+            "at least 1 panel that differs in day"
+        # two technologies that share the gene of one region only: the advice says that the number is a default
+        lacks = toy_dataset("toy-lacks", {"G1": 100}, [(60, 60, "G1", 1)])
+        rows["toy-lacks"] = {"platform": "CosMx", "name": "Mouse kidney FFPE"}
+        cats[lacks.address.address] = lacks
+        ns_out, started = genes("one-shared", (1,), min_panels=2, datasets=[ds(1), "s3://toy-bucket/data/toy-lacks/catalog.yaml"])
+        assert "advice: no figure: 1 of the 2 regions has a gene measured on at least 2 technologies (region one: " \
+            "G1), and a figure needs at least 2 regions (--min-regions; this number is a default: where the user " \
+            "asked for a figure of this one region, give --min-regions 1)" in ns_out and started is None, ns_out
+        # two normal donors beside one diseased, all with one label: the message asks for labels, not conditions
+        donors = spec_of((3, 5, 7), compare="condition")
+        for pn, c in zip(donors["panels"], ("normal", "normal", "diseased")):
+            pn.update(label="X", technology="X", condition=c)
+        msg = raises(lambda: P.normalize_spec(donors))
+        assert msg == ("Two panels of the spec have the same label and the same condition ('X', normal); give each "
+                       "a label of its own, such as the technology with the donor or the number of the section."), msg
+        assert "or the condition of each panel (condition: ...)" in raises(lambda: P.normalize_spec(
+            dict(donors, panels=[dict(pn, condition="") for pn in donors["panels"]])))
+    finally:
+        P.open_dataset, P.index_row = real
+
+
 CHECKS = [check_names_and_expansion, check_spec, check_geometry, check_render, check_commands, check_script_stops,
           check_states_and_rules, check_shares_and_squares, check_scalebar_box, check_draw_rules,
           check_old_panel_files, check_what_the_check_found, check_combined_figure, check_genes_by_region,
-          check_what_the_combined_check_found]
+          check_what_the_combined_check_found, check_requests_and_many_panels,
+          check_what_the_request_check_found]
 
 
 def main():

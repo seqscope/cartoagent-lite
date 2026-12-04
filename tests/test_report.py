@@ -11,6 +11,8 @@ nothing fetched from the network and no link to a file, the same page on a secon
 converter; the ZIP (one top folder, the step folders in order, the page, index.md and a list of every file with
 its size), the files it leaves out and the option that puts them in, file names that are used twice, the session
 name, a note for a step that does not exist, a run that failed, and titles with Markdown signs in index.md.
+The section "Rules applied" of the notes under the summary, the line printed when it is missing, and a step's
+rules_applied.tsv shown in its place.
 No network, no punkst.
 
 Run: python3 tests/test_report.py
@@ -1006,10 +1008,196 @@ def check_the_panel_script_and_the_page():
     assert R.caption_html("Plain.\n") == "<p>Plain.</p>"
 
 
+RULES_NOTES = """# Kidney on three technologies
+
+One figure of the kidney (step 2).
+
+## Rules applied
+- Normal samples only (the user's request): left out 12 Datasets.
+- At least 3 technologies (a default; state another number to change it): left out 0 Datasets.
+
+## Step 2
+The figure.
+
+## Not verified
+- The names are drafts.
+"""
+RULES_TSV = ("rule\tvalue\tsource\tdatasets_left_out\n"
+             "normal samples only\tyes\tthe user's request\t12\n"
+             "technologies at least\t3\tdefault\t0\n"
+             "a rule with <b> and | in it\t*x*\tdefault\t1\n")
+
+
+def check_rules_applied():
+    """The section "Rules applied" of the notes is a block of its own under the summary and above the main
+    figures, on the page and in index.md, and not at the end of the page. Without the section, after a survey or
+    a panel figure, one line says that it is missing and what belongs in it, and the page is written; a step's
+    rules_applied.tsv is then shown in the block."""
+    global ROOT
+    saved = ROOT
+
+    def session(name, survey=True, table=False, notes=None):
+        global ROOT
+        ROOT = os.path.join(TMP, name, "results")
+        files = [write("01-survey/tissues.tsv", "tissue\tn\nkidney\t3\n")]
+        if table:
+            files.append(write("01-survey/rules_applied.tsv", RULES_TSV))
+        SL.append(ROOT, entry(1, "Survey of the catalog", "01-survey", files,
+                              script="catalog_survey.py" if survey else "datasets.py"))
+        SL.append(ROOT, entry(2, "Kidney on 3 technologies", "02-kidney", [
+            picture("02-kidney/figure.png"), write("02-kidney/figure.caption.md", "The kidney.\n")],
+            script="platform_panels.py" if survey else "overlay.py", command="draw" if survey else None))
+        if notes:
+            write(SL.NOTES_NAME, notes)
+        code, out, err = _report(ROOT, "--name", name)
+        assert code == 0 and err == "", (code, err)
+        page = open(os.path.join(ROOT, f"{name}-summary.html"), encoding="utf-8").read()
+        assert R.page_problems(page) == []
+        return out, page, open(os.path.join(ROOT, "index.md"), encoding="utf-8").read()
+
+    try:
+        # 1. the section of the notes: its own block, under the summary, above the main figures
+        out, page, md = session("rules-notes", notes=RULES_NOTES)
+        assert "Rules applied" not in out, out
+        heads = re.findall(r"<h2>(.*?)</h2>", page)
+        assert heads == ["Summary", "Rules applied", "1. Survey of the catalog", "2. Kidney on 3 technologies",
+                         "Not verified"], heads
+        assert page.index("<h2>Summary</h2>") < page.index('<section class="rules">') < \
+            page.index('<nav class="main">') < page.index("<nav>")
+        block = page[page.index('<section class="rules">'):page.index('<nav class="main">')]
+        assert "<li>Normal samples only (the user's request): left out 12 Datasets.</li>" in block and \
+            "(a default; state another number to change it)" in block, block
+        assert page.count("Normal samples only") == 1 and 'href="#more-1">Not verified' in page
+        assert md.index("\n## Summary\n") < md.index("\n## Rules applied\n") < md.index("\n## Main figures\n")
+        assert md.count("## Rules applied") == 1 and "- Normal samples only (the user's request)" in md
+        with zipfile.ZipFile(os.path.join(ROOT, "rules-notes-results.zip")) as z:
+            inside = z.read("rules-notes-results/index.md").decode("utf-8")
+        assert inside.index("\n## Summary\n") < inside.index("\n## Rules applied\n") < inside.index("\n## Main figures\n")
+        notes = R.read_notes(os.path.join(ROOT, SL.NOTES_NAME))
+        assert notes["rules"].startswith("- Normal samples only") and [h for h, _ in notes["more"]] == ["Not verified"]
+        assert R.read_notes(os.path.join(saved, SL.NOTES_NAME))["rules"] == ""       # notes without it: as before
+
+        # 2. no section after a survey: one line says so and what belongs there; the page is written
+        out, page, md = session("rules-none", notes="Summary.\n\n## Step 2\nThe figure.\n")
+        line = [ln for ln in out.splitlines() if "Rules applied" in ln]
+        assert len(line) == 1 and line[0].startswith("note: ") and "has no '## Rules applied' section" in line[0] \
+            and "catalog_survey.py and platform_panels.py" in line[0] and "where it came from (the user's request, " \
+            "a default, or always kept)" in line[0] and "how many Datasets it left out" in line[0] and "Until then" not in line[0], out
+        assert "Rules applied" not in page and "Rules applied" not in md and '<nav class="main">' in page
+
+        # 3. no section, and the survey's own table is in its step folder: the block shows that table
+        out, page, md = session("rules-table", table=True, notes="Summary.\n")
+        line = [ln for ln in out.splitlines() if "Rules applied" in ln]
+        assert len(line) == 1 and line[0].endswith("Until then the page shows the table 01-survey/rules_applied.tsv "
+                                                   "of step 1 in its place."), out
+        assert page.index("<h2>Summary</h2>") < page.index('<section class="rules">') < page.index('<nav class="main">')
+        block = page[page.index('<section class="rules">'):page.index('<nav class="main">')]
+        assert "The notes hold no list of the rules. This is the table that step 1 wrote itself " \
+               "(<code>rules-table-results/01-survey/rules_applied.tsv</code>)." in block, block
+        # the table says where a value was set, not who stated the rule: the page says so beside it
+        assert R.RULES_TABLE_NOTE in block and R.RULES_TABLE_NOTE in md and \
+            "A rule that the user stated with the value of a default reads as a default in it." == \
+            R.RULES_TABLE_NOTE.split(". ", 1)[1], block
+        assert "<th>rule</th><th>value</th><th>source</th><th>datasets_left_out</th>" in block and \
+            "<td>normal samples only</td><td>yes</td><td>the user's request</td><td>12</td>" in block and \
+            "<td>a rule with &lt;b&gt; and | in it</td><td>*x*</td>" in block, block
+        assert md.index("\n## Summary\n") < md.index("\n## Rules applied\n") < md.index("\n## Main figures\n")
+        assert "| rule | value | source | datasets_left_out |" in md and "(`01-survey/rules_applied.tsv`)" in md and \
+            "| a rule with <b> and \\| in it | *x* | default | 1 |" in md, md[:900]
+        # a long table: the first rows, and how many more
+        write("01-survey/rules_applied.tsv", "rule\tsource\n" + "".join(f"r{i}\tdefault\n" for i in range(R.RULES_ROWS + 3)))
+        (t,) = R.rules_tables(ROOT, SL.read_log(ROOT))
+        assert (t["step"], len(t["rows"]), t["more"]) == (1, R.RULES_ROWS, 3)
+        write("01-survey/rules_applied.tsv", "rule\tsource\n")                       # a header alone: no table
+        assert R.rules_tables(ROOT, SL.read_log(ROOT)) == []
+
+        # 4. the section and the table: the words of the notes are shown, and nothing is printed
+        out, page, md = session("rules-both", table=True, notes=RULES_NOTES)
+        assert "Rules applied" not in out and "The notes hold no list" not in page and \
+            "<li>Normal samples only (the user's request)" in page
+
+        # the skill and the page of the docs say the same about the section, in the same words
+        texts = [" ".join(open(os.path.join(REPO_ROOT, *parts), encoding="utf-8").read().split())
+                 for parts in (("skills", "present-results", "SKILL.md"), ("docs", "presenting_results.md"))]
+        para = [t[t.index("**Rules applied.**"):t.index("the page is written all the same.")] for t in texts]
+        assert para[0] == para[1], "skills/present-results/SKILL.md and docs/presenting_results.md differ"
+        for words in ("One line per rule: the rule, where it came from, and how many Datasets it left out.",
+                      "There are three kinds of rule, and each line says which it is:",
+                      "**The user's request**: a rule the user stated. It is the user's also when it says the same "
+                      "as a default and no setting had to change.",
+                      "**A default**: a rule that applied because the user said nothing. Say how to state another.",
+                      "**Always kept**: a rule that a skill keeps because a comparison is not sound without it",
+                      "Do not say that it can be changed, and do not call it a default.",
+                      "take the counts from it, but not the kind: the table says where each value was set",
+                      "directly under the summary, above \"Main figures\"", "`rules_applied.tsv`"):
+            assert words in para[0], words
+        for t in texts:
+            assert "## Rules applied - Normal samples only (the user's request): left out 41 Datasets." in t
+            assert "- The same genes on every panel (always kept): left out 2 technologies." in t
+            assert not re.search(r"\bshipped\b", t, re.I)
+
+        # 5. a session without a survey or a panel figure: no such line
+        out, page, md = session("rules-other", survey=False, notes="Summary.\n")
+        assert "Rules applied" not in out and "Rules applied" not in page, out
+
+        # 6. other ways to write the heading: the list is found, shown once under the summary, and nothing is said
+        item = "- Normal samples only (the user's request): left out 12 Datasets."
+        for i, (head, tail) in enumerate((("### Rules applied", ""), ("## Rules", ""), ("## Applied rules", ""),
+                                          ("## Rules:", ""), ("#### The rules applied in the survey", ""),
+                                          ("## Rules Applied:", "\n## Rules applied\n- A second part.\n"))):
+            text = f"Summary.\n\n{head}\n{item}\n\n## Step 2\nThe figure.\n{tail}"
+            out, page, md = session(f"rules-head{i}", table=True, notes=text)
+            assert "Rules applied" not in out and "The notes hold no list" not in page, (head, out)
+            assert re.findall(r"<h[1-6]>([^<]*[Rr]ules[^<]*)</h[1-6]>", page) == ["Rules applied"], head
+            block = page[page.index('<section class="rules">'):page.index('<nav class="main">')]
+            assert "<li>Normal samples only (the user's request): left out 12 Datasets.</li>" in block and \
+                page.count("Normal samples only (the user") == 1 and md.count("## Rules applied") == 1, head
+            summary = page[page.index('<section class="summary">'):page.index('<section class="rules">')]
+            assert "Normal samples" not in summary and ("A second part." in block) == bool(tail), head
+        # a heading that only begins with the word is not the list, and neither is a deeper heading of a step
+        notes_file = os.path.join(TMP, "heads.md")
+        with open(notes_file, "w", encoding="utf-8") as fh:
+            fh.write("Summary.\n\n### Detail\nStays in the summary.\n\n## Rules of thumb\nNot the list.\n\n"
+                     "## Step 2\nThe figure.\n\n### Rules for the field\nStays in the step.\n")
+        notes = R.read_notes(notes_file)
+        assert notes["rules"] == "" and notes["rules_head"] is None and "### Detail" in notes["summary"] and \
+            [h for h, _ in notes["more"]] == ["Rules of thumb"] and "### Rules for the field" in notes["steps"][2], notes
+
+        # 7. the heading with nothing under it: the line says that, not that the section is missing
+        out, page, md = session("rules-empty", table=True, notes="Summary.\n\n## Rules applied\n\n## Step 2\nThe figure.\n")
+        line = [ln for ln in out.splitlines() if "Rules applied" in ln]
+        assert len(line) == 1 and "has nothing under its heading 'Rules applied', and this session ran" in line[0] \
+            and "has no '## Rules applied' section" not in line[0] and \
+            line[0].endswith("the table 01-survey/rules_applied.tsv of step 1 in its place."), out
+        assert page.count("<h2>Rules applied</h2>") == 1 and "The notes hold no list of the rules." in page
+
+        # 8. two steps with a table each: one sentence above both, each table under its step, and the line names both
+        out, page, md = session("rules-two", table=True, notes="Summary.\n")
+        SL.append(ROOT, entry(3, "A second survey", "03-survey", [
+            write("03-survey/rules_applied.tsv", "rule\tsource\nwhole organs only\tthe user's request\n")],
+            script="catalog_survey.py"))
+        code, out, err = _report(ROOT, "--name", "rules-two")
+        assert code == 0 and err == "", (code, err)
+        page = open(os.path.join(ROOT, "rules-two-summary.html"), encoding="utf-8").read()
+        md = open(os.path.join(ROOT, "index.md"), encoding="utf-8").read()
+        line = [ln for ln in out.splitlines() if "Rules applied" in ln]
+        assert len(line) == 1 and line[0].endswith("Until then the page shows the tables 01-survey/rules_applied.tsv of "
+                                                   "step 1 and 03-survey/rules_applied.tsv of step 3 in their place."), out
+        block = page[page.index('<section class="rules">'):page.index('<nav class="main">')]
+        assert block.count("The notes hold no list of the rules.") == 1 and \
+            "These are the tables that steps 1 and 3 wrote themselves. " + R.RULES_TABLE_NOTE in block and \
+            "Step 1 (<code>rules-two-results/01-survey/01-survey.rules_applied.tsv</code>)" in block and \
+            "Step 3 (<code>rules-two-results/03-survey/03-survey.rules_applied.tsv</code>)" in block and \
+            "<td>whole organs only</td>" in block and R.page_problems(page) == [], block
+        assert md.count("The notes hold no list of the rules.") == 1 and "\nStep 3 (`03-survey/rules_applied.tsv`)\n" in md
+    finally:
+        ROOT = saved
+
+
 CHECKS = [check_markdown, check_page, check_zip, check_names_and_large_files, check_notes_failed_runs_and_titles,
           check_options_and_stops, check_what_the_review_found, check_a_failed_run_without_step,
           check_a_session_of_many_figures, check_the_size_limit_holds, check_a_step_without_a_mark_keeps_its_size,
-          check_the_panel_script_and_the_page]
+          check_the_panel_script_and_the_page, check_rules_applied]
 
 
 def main():

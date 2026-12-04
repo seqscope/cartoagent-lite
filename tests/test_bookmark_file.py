@@ -162,6 +162,29 @@ def check_fetchers():
         assert e.status == 404 and e.url == "https://x/y"
     else:
         raise AssertionError("no FetchError")
+    # a read that times out is tried once more; another failure is not
+    calls = []
+
+    def slow_once(req, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        return Resp(body, 200)
+
+    assert bf.http_fetcher(urlopen=slow_once)("https://x/y") == body and len(calls) == 2
+    for error, tries in ((TimeoutError("timed out"), 2), (urllib.error.URLError("refused"), 1)):
+        calls.clear()
+
+        def failing(req, timeout, error=error):
+            calls.append(1)
+            raise error
+
+        try:
+            bf.http_fetcher(urlopen=failing)("https://x/y")
+        except bf.FetchError as e:
+            assert len(calls) == tries and e.status is None, (error, calls)
+        else:
+            raise AssertionError("no FetchError")
     ff = fetcher("igan")
     assert ff(IGAN_HTTPS + "/genes_all.pmtiles", 0, 7) == b"PMTiles"
     for url in (IGAN_HTTPS + "/nothing.tsv", IGAN_HTTPS + "/../x", "https://elsewhere/x"):

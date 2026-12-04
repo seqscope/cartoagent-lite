@@ -349,7 +349,61 @@ def check_one_file_is_one_file():
     assert "note: 1 file (" in said and "was left out of the ZIP" in said and "1 files" not in said, said
 
 
-CHECKS = [check_the_steps_of_the_commands_page, check_several_specs_name_the_one_not_drawn,
+def check_a_request_is_a_result_step():
+    """What the user asked for is done with options alone, run as the script runs, and filed as a result: two
+    technologies with the option that states the number, and two conditions on one technology from the gene table
+    to the figure, with the spec the gene table started."""
+    import json
+    cats = TP.many_datasets(2)
+    P.tile_source = lambda catalog, file: catalog.local
+    opener = cats.__getitem__
+    root = os.path.join(TMP, "request", "results")
+    work = os.path.join(TMP, "request", "work")
+    two = os.path.join(TMP, "request", "two.json")
+    os.makedirs(os.path.dirname(two), exist_ok=True)
+    with open(two, "w") as fh:
+        json.dump(TP.request_spec(2), fh)
+    # without the option the stop says that the number is a default, and names the option
+    rc, out, err = run_script(["draw", "--spec", two, "--out-dir", root, "--work", work, "--step", "two",
+                               "--no-field-picture"], opener)
+    assert rc == 2 and "(option --min-panels)" in err and "is a default for when the user did not say" in err, err
+    rc, out, err = run_script(["draw", "--spec", two, "--out-dir", root, "--work", work, "--step", "two",
+                               "--no-field-picture", "--min-panels", "2"], opener)
+    assert rc == 0 and "Stated: at least 2 technologies (from the option)." in out, (out, err)
+    last = SL.read_log(root)[-1]
+    assert (last["command"], last.get("role")) == ("draw", "result") and last["title"].endswith("on 2 technologies")
+    # conditions: genes --compare condition starts the spec; the agent fills in the centres and the conditions
+    real = P.technology_name
+    P.technology_name = lambda cat, row, naming=None: "Technology X"
+    try:
+        rc, out, err = run_script(["genes", "--tissue", "toy", "--datasets", *cats, "--regions",
+                                   "region one=G1; region two=G2", "--compare", "condition",
+                                   "--out-dir", root, "--work", work, "--step", "genes"], opener)
+        assert rc == 0 and "advice: one figure on 2 panels" in out, (out, err)
+        spec = os.path.join(root, "02-genes", "panels.yaml")
+        text = open(spec, encoding="utf-8").read()
+        assert text.count("condition: TODO") == 2 and "compare: condition" in text
+        for said in ("normal", "injured"):
+            text = text.replace("condition: TODO", f"condition: {said}   #", 1)
+        text = text.replace("center: [0, 0]", "center: [60, 70]").replace("marks: TODO", "marks: a toy region") \
+            .replace("reference: TODO", "reference: none").replace("field_um: [1500, 1000]", "field_um: [120, 80]")
+        with open(spec, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        rc, out, err = run_script(["draw", "--spec", spec, "--out-dir", root, "--work", work, "--step", "figure",
+                                   "--no-field-picture"], opener)
+    finally:
+        P.technology_name = real
+    assert rc == 0, (out, err)
+    last = SL.read_log(root)[-1]
+    assert (last["command"], last.get("role")) == ("draw", "result"), last
+    assert last["title"] == "toy: region one, region two: 2 panels by condition (normal, injured)", last["title"]
+    cap = open(os.path.join(root, "03-figure", "figure.caption.md"), encoding="utf-8").read()
+    # the index of the toy Datasets gives no disease, so the started labels carry the Dataset id to tell them apart
+    assert "**Technology X, toy-m01, normal**" in cap and "**Technology X, toy-m02, injured**" in cap, cap
+    assert "Not a comparison" not in cap and "all of one technology (Technology X)" in cap
+
+
+CHECKS = [check_a_request_is_a_result_step, check_the_steps_of_the_commands_page, check_several_specs_name_the_one_not_drawn,
           check_one_panel_is_no_comparison, check_panel_labels, check_an_unpacked_zip_builds_its_page,
           check_without_pillow_and_the_notes, check_one_file_is_one_file]
 

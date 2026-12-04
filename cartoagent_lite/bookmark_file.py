@@ -238,29 +238,37 @@ def _cut(data, start, length, status):
 
 
 def http_fetcher(timeout=60, urlopen=None):
-    """fetcher(url, start=None, length=None) -> bytes: an anonymous GET (a range read with start/length)."""
+    """fetcher(url, start=None, length=None) -> bytes: an anonymous GET (a range read with start/length). A read
+    that times out is tried once more; any other failure is reported at once."""
     opener = urlopen or urllib.request.urlopen
+
+    def timed_out(e):
+        return isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)
 
     def fetch(url, start=None, length=None):
         headers = {"User-Agent": "cartoagent-lite"}
         if start is not None:
             headers["Range"] = f"bytes={start}-{start + length - 1}"
         req = urllib.request.Request(url, headers=headers)
-        try:
-            r = opener(req, timeout=timeout)
+        for attempt in (1, 2):
             try:
-                status = getattr(r, "status", None)
-                if status is None and hasattr(r, "getcode"):
-                    status = r.getcode()
-                data = r.read()
-            finally:
-                if hasattr(r, "close"):
-                    r.close()
-        except urllib.error.HTTPError as e:
-            raise FetchError(f"{url} could not be read (HTTP {e.code}).", url=url, status=e.code) from None
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            reason = getattr(e, "reason", None) or e
-            raise FetchError(f"{url} could not be read ({reason}).", url=url) from None
+                r = opener(req, timeout=timeout)
+                try:
+                    status = getattr(r, "status", None)
+                    if status is None and hasattr(r, "getcode"):
+                        status = r.getcode()
+                    data = r.read()
+                finally:
+                    if hasattr(r, "close"):
+                        r.close()
+                break
+            except urllib.error.HTTPError as e:
+                raise FetchError(f"{url} could not be read (HTTP {e.code}).", url=url, status=e.code) from None
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                if attempt == 1 and timed_out(e):
+                    continue
+                reason = getattr(e, "reason", None) or e
+                raise FetchError(f"{url} could not be read ({reason}).", url=url) from None
         if start is not None and status != 206 and len(data) <= length:
             return data
         return _cut(data, start, length, status)

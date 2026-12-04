@@ -97,8 +97,25 @@ The script only lays out. The words of judgement are the agent's: they are read 
     ## Step 2
     What step 2 shows, in a few sentences.
 
+    ## Rules applied
+    - A rule, where it came from (the user's request, a default, or always kept), and how many Datasets it
+      left out.
+
     ## Not verified
     Any other "## " heading is shown at the end of the page with its text.
+
+Rules applied. The section "## Rules applied" of the notes is shown as a block of its own directly under the
+summary and above the list of the main figures, also in index.md. It is a short list: each rule that decided
+which Datasets were used, where it came from, and how many Datasets it left out. A rule is of one of three
+kinds: the user's request (what the user stated, also when it says the same as a default), a default (it applied
+because the user said nothing, and the user can state another), or always kept (a comparison is not sound
+without it, and it cannot be changed). The heading may also read "Rules" or "Applied rules", and may have more
+than two "#" signs; the text runs to the next "## " heading. When the notes have no such section, or nothing
+under it, and step folders hold a table rules_applied.tsv (the survey writes one), the block shows these tables
+instead and says so. Such a table says where each value was set, so a rule that the user stated with the value
+of a default reads as a default in it. When the log holds a run of catalog_survey.py or platform_panels.py and
+the notes have no such list, one printed line says that it is missing and what belongs in it; the page is
+written all the same.
 
 A "## Step N" note for a step that the log does not have is shown at the end of the page under a heading that
 says so, and a warning is printed. The script prints which steps have no note (also when none has one). A run that
@@ -162,6 +179,16 @@ PARTS_FOLDERS = ("out", "panels")    # pictures in such a folder beside figure.p
 OLD_ROLES = {("platform_panels.py", "overview"): "working", ("platform_panels.py", "draw"): "result"}
 SCAN_BYTES = 1_000_000               # a larger settings or caption file is not read for its Datasets
 LEFT_OUT = "left out to keep this page under its size limit"
+RULES_HEAD = "Rules applied"         # the section of the notes that is shown directly under the summary
+RULES_TABLE = "rules_applied.tsv"    # a step's own table of its rules, shown when the notes have no such section
+RULES_SCRIPTS = ("catalog_survey.py", "platform_panels.py")   # a session with one of these chose among Datasets
+RULES_KINDS = "the user's request, a default, or always kept"    # the three kinds of rule, as the texts name them
+# a heading of the notes that holds the list: "Rules applied", "Applied rules", "Rules", with words after the first two
+RULES_HEADING = re.compile(r"(?:the\s+)?(?:rules\s+applied\b|applied\s+rules\b|rules\s*:?\s*$)", re.I)
+# where the notes are cut: every "## " heading, and a heading of 3 to 6 "#" only when it holds the list of the rules
+NOTES_HEADING = re.compile(r"(?mi)^(?:##|#{3,6}(?=[ \t]+(?:the[ \t]+)?(?:rules[ \t]+applied\b|applied[ \t]+rules\b|"
+                           r"rules[ \t]*:?[ \t]*$)))[ \t]+(.+?)[ \t]*$")
+RULES_ROWS, RULES_CELL = 60, 300     # rows of such a table that are shown; the longest text of one cell
 
 
 class ReportError(ValueError):
@@ -325,12 +352,16 @@ def table_html(header, rows, markdown=True):
 
 
 def read_notes(path):
-    """The notes file: {'title', 'summary', 'steps': {number: text}, 'more': [(heading, text)]}."""
-    notes = {"title": None, "summary": "", "steps": {}, "more": []}
+    """The notes file: {'title', 'summary', 'rules', 'rules_head', 'steps': {number: text}, 'more': [(heading,
+    text)]}. 'rules' is the text under the heading "Rules applied" ("" when there is none, or nothing under it);
+    'rules_head' is that heading as written (None when the notes have none). The heading may also read "Rules" or
+    "Applied rules" and may have three to six "#"; its text runs to the next "## " heading. build() adds
+    'rules_tables' (rules_tables) when the notes have no such text."""
+    notes = {"title": None, "summary": "", "rules": "", "rules_head": None, "steps": {}, "more": []}
     if not path or not Path(path).is_file():
         return notes
     text = Path(path).read_text(encoding="utf-8").replace("\r\n", "\n")
-    parts = re.split(r"(?m)^##[ \t]+(.+?)[ \t]*$", text)
+    parts = NOTES_HEADING.split(text)
     lead = parts[0]
     m = re.match(r"\s*#[ \t]+(.+?)[ \t]*\n", lead + "\n")
     if m:
@@ -342,6 +373,9 @@ def read_notes(path):
         if step:
             n = int(step.group(1))
             notes["steps"][n] = (notes["steps"].get(n, "") + "\n\n" + body.strip()).strip()
+        elif RULES_HEADING.match(heading.strip()):
+            notes["rules_head"] = notes["rules_head"] or heading.strip()
+            notes["rules"] = (notes["rules"] + "\n\n" + body.strip()).strip()
         else:
             notes["more"].append((heading.strip(), body.strip()))
     return notes
@@ -373,6 +407,66 @@ def read_table(path):
         return c if len(c) <= CELL_CHARS else c[:CELL_CHARS - 1] + "…"
     return ([short(c) for c in header[:TABLE_COLS]], [[short(c) for c in r[:TABLE_COLS]] for r in body[:TABLE_ROWS]],
             len(body), len(header))
+
+
+def rules_tables(root, entries):
+    """The tables rules_applied.tsv of the steps, in the order of the steps: [{'step', 'path' (from the results
+    folder), 'header', 'rows' (at most RULES_ROWS), 'more' (rows not shown)}]. Looked for among the files the log
+    lists for a step and directly in the step's folder. A table that is empty or cannot be read is passed over."""
+    root, found, seen = Path(root), [], set()
+    for e in merge_steps(entries):
+        folder = str(e.get("folder") or "")
+        paths = [f["path"] for f in e.get("files", []) if f["path"].rsplit("/", 1)[-1] == RULES_TABLE]
+        if folder not in ("", "."):
+            paths.append(f"{folder}/{RULES_TABLE}")
+        for path in paths:
+            if path in seen or not (root / path).is_file():
+                continue
+            seen.add(path)
+            try:
+                with open(root / path, encoding="utf-8", newline="") as fh:
+                    rows = [r for r in csv.reader((ln for ln in fh if not ln.startswith("##")), delimiter="\t",
+                                                  quoting=csv.QUOTE_NONE) if any(c.strip() for c in r)]
+            except (OSError, UnicodeDecodeError, csv.Error):
+                continue
+            if len(rows) < 2:
+                continue
+
+            def short(c):
+                c = str(c).strip()
+                return c if len(c) <= RULES_CELL else c[:RULES_CELL - 1] + "…"
+            width = len(rows[0])
+            body = [[short(c) for c in (r + [""] * width)[:width]] for r in rows[1:]]
+            found.append({"step": e["step"], "path": path, "header": [short(c).lstrip("#").strip() for c in rows[0]],
+                          "rows": body[:RULES_ROWS], "more": max(0, len(body) - RULES_ROWS)})
+    return found
+
+
+def rules_scripts(entries):
+    """The scripts among RULES_SCRIPTS that the session ran: after one of them the notes should say which rules
+    decided the Datasets."""
+    ran = {run.get("script") for e in entries for run in (e.get("runs") or [e])}
+    return [s for s in RULES_SCRIPTS if s in ran]
+
+
+RULES_TABLE_NOTE = ("A table says where each value was set. A rule that the user stated with the value of a default "
+                    "reads as a default in it.")
+
+
+def _rules_lead(tables):
+    """The sentence above the tables of rules that stand in for the list of the notes, without the path of one
+    table: (the sentence up to the path, True when it is one table)."""
+    if len(tables) == 1:
+        return f"The notes hold no list of the rules. This is the table that step {tables[0]['step']} wrote itself", True
+    numbers = sorted({t["step"] for t in tables})
+    return ("The notes hold no list of the rules. These are the tables that step"
+            + (f"s {_step_list(numbers)} wrote themselves." if len(numbers) > 1 else f" {numbers[0]} wrote itself.")), False
+
+
+def _rules_from(t, names=None, top=None):
+    """Where a table of rules is, in words: its step and its path (inside the ZIP when `names` is given)."""
+    path = (names or {}).get(t["path"], t["path"])
+    return t["step"], (f"{top}/{path}" if top and names is not None else path)
 
 
 def _size(n):
@@ -1003,6 +1097,7 @@ nav { border: 1px solid var(--line); border-radius: 8px; padding: .7rem 1rem; ma
 nav strong { display: block; margin-bottom: .2rem; }
 nav ol { list-style: none; padding-left: 0; }
 nav li { margin: .15rem 0; }
+section.rules { margin: 1.2rem 0; }
 section.step { border-top: 2px solid var(--line); margin-top: 2.2rem; padding-top: 1.1rem; }
 .note { border-left: 4px solid var(--link); padding: .1rem .9rem; margin: .7rem 0 1rem; background: var(--panel);
   border-radius: 0 6px 6px 0; }
@@ -1320,6 +1415,24 @@ def _page(root, steps, notes, title, max_mb, where, top, zip_name, failed, missi
     o.append("</header>")
     if notes["summary"]:
         o.append('<section class="summary"><h2>Summary</h2>' + markdown_html(notes["summary"]) + "</section>")
+    if notes.get("rules"):
+        o.append(f'<section class="rules"><h2>{RULES_HEAD}</h2>' + markdown_html(notes["rules"]) + "</section>")
+    elif notes.get("rules_tables"):
+        o.append(f'<section class="rules"><h2>{RULES_HEAD}</h2>')
+        lead, one = _rules_lead(notes["rules_tables"])
+        if not one:
+            o.append(f'<p class="meta">{_esc(lead)} {_esc(RULES_TABLE_NOTE)}</p>')
+        for t in notes["rules_tables"]:
+            n, path = _rules_from(t, placed if zipped else None, top)
+            o.append(f'<p class="meta">{_esc(lead)} (<code>{_esc(path)}</code>). {_esc(RULES_TABLE_NOTE)}</p>' if one
+                     else f'<p class="meta">Step {n} (<code>{_esc(path)}</code>)</p>')
+            o.append('<div class="scroll"><table><thead><tr>' + "".join(f"<th>{_esc(c)}</th>" for c in t["header"]) +
+                     "</tr></thead><tbody>" +
+                     "".join("<tr>" + "".join(f"<td>{_esc(c)}</td>" for c in r) + "</tr>" for r in t["rows"]) +
+                     "</tbody></table></div>")
+            if t["more"]:
+                o.append(f'<p class="meta">{_n(t["more"], "more row")} in the file.</p>')
+        o.append("</section>")
     main = _main_steps(steps)
     if main:
         o.append('<nav class="main"><strong>Main figures</strong><ol>')
@@ -1558,6 +1671,21 @@ def render_markdown(root, entries, notes, title=None, where=None, page_name="ind
           f"the folder that holds this page. The same content with the figures inside one file: `{page_name}`.", ""]
     if notes["summary"]:
         o += ["## Summary", "", notes["summary"], ""]
+    if notes.get("rules"):
+        o += [f"## {RULES_HEAD}", "", _lower_headings(notes["rules"]), ""]
+    elif notes.get("rules_tables"):
+        o += [f"## {RULES_HEAD}", ""]
+        lead, one = _rules_lead(notes["rules_tables"])
+        if not one:
+            o += [f"{lead} {RULES_TABLE_NOTE}", ""]
+        for t in notes["rules_tables"]:
+            n, path = _rules_from(t, where["names"] if zipped else None)
+            o += [f"{lead} (`{path}`). {RULES_TABLE_NOTE}" if one else f"Step {n} (`{path}`)", "",
+                  "| " + " | ".join(_md_cell(c) for c in t["header"]) + " |",
+                  "| " + " | ".join("---" for _ in t["header"]) + " |"] + \
+                 ["| " + " | ".join(_md_cell(c) for c in r) + " |" for r in t["rows"]] + [""]
+            if t["more"]:
+                o += [f"{_n(t['more'], 'more row')} in the file.", ""]
     main = _main_steps(steps)
     if main:
         o += ["## Main figures", ""] + [f"- {_md_text(_step_title(s['entry']))}" for s in main] + [""]
@@ -1701,7 +1829,10 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
     left as it is). `report`, when a dict is given, is filled with what a caller may print: 'name', 'figures',
     'not_shown', 'files_in_zip', 'left', 'renamed', 'same', 'lost_notes', 'no_notes', 'steps', 'failed',
     'problems', 'kept' (the names left as they were), 'names_back' (files of an unpacked ZIP given back the
-    names the log has: names_back)."""
+    names the log has: names_back), 'rules' ("notes" when the notes have a section "Rules applied", "table" when
+    a step's rules_applied.tsv is shown in its place, else None), 'rules_head' (the heading of that section as the
+    notes write it, also when nothing is under it; None without one), 'rules_tables' ([(step, path)] of such tables)
+    and 'rules_scripts' (the scripts the session ran after which that section is expected)."""
     root = Path(root)
     entries = merge_steps(SL.read_log(root))
     if not entries:
@@ -1711,6 +1842,7 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
     failed = SL.read_failed(root)
     notes = read_notes(notes_file or root / SL.NOTES_NAME)
     lost, bare = notes_for_steps(notes, entries)
+    notes["rules_tables"] = [] if notes["rules"] else rules_tables(root, entries)
     session = session_name(root, entries, name)
     top = session + "-results"
     page, archive = root / (session + SL.SUMMARY_END), root / (session + SL.ZIP_END)
@@ -1737,7 +1869,11 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
         paths.append(p)
     info.update(name=session, lost_notes=lost, no_notes=bare, steps=len(entries), failed=len(failed),
                 problems=page_problems(text), files_in_zip=0, left=[], renamed=0, same=[], kept=kept,
-                page_bytes=len(text.encode("utf-8")), max_mb=max_mb, names_back=back)
+                page_bytes=len(text.encode("utf-8")), max_mb=max_mb, names_back=back,
+                rules="notes" if notes["rules"] else "table" if notes["rules_tables"] else None,
+                rules_head=notes["rules_head"],
+                rules_tables=[(t["step"], t["path"]) for t in notes["rules_tables"]],
+                rules_scripts=rules_scripts(entries))
     if with_zip:
         log_text = (root / SL.LOG_NAME).read_text(encoding="utf-8", errors="replace")
         own = [(page.name, text.encode("utf-8")),
@@ -1817,6 +1953,15 @@ def main(argv=None):
     elif info["no_notes"]:
         print(f"note: no '## Step N' text in the notes for step{'s' if len(info['no_notes']) != 1 else ''} "
               f"{', '.join(str(n) for n in info['no_notes'])}.")
+    if info["rules"] != "notes" and info["rules_scripts"]:
+        shown = [f"{path} of step {n}" for n, path in info["rules_tables"]]
+        print(f"note: {notes_file} has " + (f"nothing under its heading '{info['rules_head']}'" if info["rules_head"]
+                                            else f"no '## {RULES_HEAD}' section")
+              + f", and this session ran {' and '.join(info['rules_scripts'])}. Write there a short list: each rule "
+              f"that decided which Datasets were used, where it came from ({RULES_KINDS}), and how many Datasets it "
+              "left out; then run report.py again."
+              + (f" Until then the page shows the table {shown[0]} in its place." if len(shown) == 1 else
+                 f" Until then the page shows the tables {', '.join(shown[:-1])} and {shown[-1]} in their place." if shown else ""))
     size = info.get("size")
     if size and size.get("no_pillow"):
         w, hidden = size["working"], info["not_shown"] - len(size["dropped"]) - size["working"]

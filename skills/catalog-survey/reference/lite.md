@@ -46,35 +46,49 @@ rule with their numbers, and the sets that do not, each with the reason. It writ
 
 | File | What it holds |
 |---|---|
-| `survey.tsv` | one row per Dataset: `dataset`, `name`, `platform`, `technology`, `organism_group`, `tissue` (as merged), `stage` ("not stated" when the name and id state none), `set_stage` (the stage of the set it is in), `decision` (included or excluded), `counts_for_figure` (yes when the figure rule of its set counts it: a normal section of the whole organ, of the set's `figure_day` in an embryonic or fetal set; only these can be panels; otherwise "no:" and why), `disease`, `likely_duplicates` (the Datasets it is likely a copy of), `organ_part` (the part of the organ, when the section holds one part only), `day` (the day of an embryonic or fetal Dataset, such as E14.5; empty when none is stated, or several), `platform_chemistry`, `preparation`, `organism`, `tissue_given`, `n_genes_index`, `n_rna_genes`, `n_protein_channels`, `n_molecules`, `rule` (which rule excluded it), `reason` (one sentence), `address` (the Catalog address), `stage_from` (the word that gave the stage; empty when the stage is not stated), `set_rank` (the rank of its set, when the set qualifies). The Datasets of the ranked sets come first, in rank order |
-| `survey_sets.tsv` | one row per set: `rank`, `tissue`, `stage`, `organism_group`, `qualifies` (at least the minimum number of technologies), `meets_figure_rule` (yes or no), `n_technologies`, `n_figure_technologies` (technologies that each have a normal sample that is a section of the whole organ, on `figure_day` in an embryonic or fetal set: the number the figure rule counts), `figure_day` (in an embryonic or fetal set, the day with the most such technologies, the one the rule counts), `same_region`, `figure_rule_failed` (which part of the figure rule the set fails, in plain words; empty when it meets it), `figure_technologies` (their names), `figure_datasets` (the Datasets that count: only these can be panels), `days` (for an embryonic or fetal set: one day or several, and which), `n_technologies_normal_whole_organ` (the same count over all days), `n_stage_not_stated` (its Datasets whose stage is not stated), `n_likely_extra_copies` (its Datasets that are likely extra copies of another), `n_technologies_whole_organ` (technologies with a section of the whole organ, normal or not), `n_technologies_normal` (technologies with a normal sample, of the whole organ or not), `n_datasets`, `technologies_normal_whole_organ`, `technologies_part_only` (technologies that only sections of one part give), `whole_transcriptome_reference`, `clear_structures`, `structures`, `technologies`, `note`, `datasets`. The columns of the figure rule come first, so that a summary page, which shows the first 12 columns, shows them |
-| `SURVEY.md` | a few lines first: the sets with the minimum number of technologies, those that meet the figure rule with the technologies (and day) that count, and those that do not with the reason; then the counts per reason, the ranked sets, the Datasets of each ranked set and of each set that meets the figure rule (also one under the listing minimum, marked "Not ranked") with their stage, day, whether each counts for the figure rule, and addresses, the likely duplicate deposits, the sets that do not qualify, the reads that failed |
+| `survey.tsv` | one row per Dataset: `dataset`, `name`, `platform`, `technology`, `organism_group`, `tissue` (as merged), `stage` ("not stated" when the name and id state none), `set_stage` (the stage of the set it is in), `decision` (included or excluded), `counts_for_figure` (yes when the figure rule of its set counts it: a normal sample, a section of the whole organ or of one part of it, of the set's `figure_day` in an embryonic or fetal set; the panels start from these, and another Dataset becomes a panel when the user asks for it. "yes:" is followed by what to keep in mind: "a section of one part of the organ (hippocampus)", a panel where it holds the regions of the figure, and "stage not stated, taken as adult", a panel to mark so. Otherwise "no:" and why), `disease`, `likely_duplicates` (the Datasets it is likely a copy of), `organ_part` (the part of the organ, when the section holds one part only; such a section counts for the figure rule unless whole organs only were asked for), `day` (the day of an embryonic or fetal Dataset, such as E14.5; empty when none is stated, or several), `platform_chemistry`, `preparation`, `organism`, `tissue_given`, `n_genes_index`, `n_rna_genes`, `n_protein_channels`, `n_molecules`, `rule` (which rule excluded it), `reason` (one sentence), `address` (the Catalog address), `stage_from` (the word that gave the stage; empty when the stage is not stated), `set_rank` (the rank of its set, when the set qualifies). The Datasets of the ranked sets come first, in rank order |
+| `survey_sets.tsv` | one row per set: `rank`, `tissue`, `stage`, `organism_group`, `qualifies` (at least the minimum number of technologies), `meets_figure_rule` (yes or no), `n_technologies`, `n_figure_technologies` (technologies that each have a normal sample, a section of the whole organ or of one part of it (whole organ only with `--figure-whole-organ-only`), on `figure_day` in an embryonic or fetal set: the number the figure rule counts), `figure_day` (in an embryonic or fetal set, the day with the most such technologies, the one the rule counts), `same_region`, `figure_rule_failed` (which part of the figure rule the set fails, in plain words; empty when it meets it), `figure_technologies` (their names), `figure_datasets` (the Datasets that count: the panels start from these), `figure_technologies_part_only` (technologies the figure rule counts that only a section of one part of the organ gives: check on the overview that it holds the regions), `days` (for an embryonic or fetal set: one day or several, and which), `n_technologies_normal_whole_organ` (technologies with a normal section of the whole organ, over all days), `n_stage_not_stated` (its Datasets whose stage is not stated), `n_likely_extra_copies` (its Datasets that are likely extra copies of another), `n_technologies_whole_organ` (technologies with a section of the whole organ, normal or not), `n_technologies_normal` (technologies with a normal sample, of the whole organ or not), `n_datasets`, `technologies_normal_whole_organ`, `technologies_part_only` (technologies that only sections of one part give), `whole_transcriptome_reference`, `clear_structures`, `structures`, `technologies`, `note`, `datasets`. The columns of the figure rule come first, so that a summary page, which shows the first 12 columns, shows them |
+| `SURVEY.md` | a few lines first: the sets with the minimum number of technologies, those that meet the figure rule with the technologies (and day) that count, and those that do not with the reason; then the rules applied; then the counts per reason, the ranked sets, the Datasets of each ranked set and of each set that meets the figure rule (also one under the listing minimum, marked "Not ranked") with their stage, day, whether each counts for the figure rule, and addresses, the likely duplicate deposits, the sets that do not qualify, the reads that failed |
+| `rules_applied.tsv` | one line per rule (about 15): `rule` (in plain words), `value`, `from` (`default (data/catalog_survey.yaml)`, `option --...` or `settings file <path>`, decided value by value: a value of the user's settings file that equals the default is a default), then three numbers of Datasets, of which a rule has one and 0 in the others: `left_out` (excluded from the survey), `no_figure` (kept in their set, but not counted for a figure, or in a set this rule gives no figure) and `marked_only` (kept and counted as before: renamed, taken as adult, marked as a likely copy, or listed without a rank), `effect` (what it did to them), `setting` (the key). `SURVEY.md` holds the same table near its top, under *Rules applied*: copy it into the notes of the session under `## Rules applied` (a value the table marks as from an option or a settings file is "the user's request", one it marks as a default is "a default"; only `left_out` is "left out", and the three numbers are never added together) |
 | `survey_settings.yaml` | every setting this run used |
 
 ## Change a rule
 
-The settings file is `$LITE/data/catalog_survey.yaml`; each rule is explained there and in
-[rules.md](rules.md), whose table *How a prompt states a rule* gives the option or the key for each rule. Do not
-edit that file for an analysis. Copy it, or write a file with only the keys you change, and give it:
+The settings file is `$LITE/data/catalog_survey.yaml`: its values are defaults, for what the user did not say.
+Each rule is explained there and in [rules.md](rules.md), whose table *How a prompt states a rule* gives the
+option or the key for each rule. Do not edit that file for an analysis. Copy it, or write a file with only the keys you change, and give it:
 
 ```bash
 python3 "$LITE/cartoagent_lite/catalog_survey.py" --settings my_survey.yaml --out-dir results/catalog-survey-mine
 ```
 
 A top-level key of your file replaces the whole of the same key of `data/catalog_survey.yaml` (give the complete
-list or table for that key: `figure_rule` with all four of its keys, `ranking` with all four of its keys; one given
-in part stops the run and names what is missing). These values also have options:
+list or table for that key: `figure_rule` with its four required keys `minimum_technologies`, `same_region`,
+`one_day_stages` and `day_patterns`, `ranking` with all four of its keys; one given in part stops the run and names
+what is missing). In such a key, only the values you changed are marked as yours in `rules_applied.tsv`; the
+others stay defaults.
+
+`figure_rule` has a fifth key, `whole_organ_only`, that may be left out: the default (false) then applies, a
+section of one part of the organ counts for a figure, and the run prints one line that says so. A
+`survey_settings.yaml` written before this key existed has no such line in its `figure_rule`, and that run counted
+sections of the whole organ only: to get its result again, add `whole_organ_only: true` to its `figure_rule`, or
+give `--figure-whole-organ-only`.
+
+These values also have options:
 
 - `--min-technologies N`: the fewest technologies for a set to be listed and ranked (2 in the settings file);
-- `--figure-min-technologies N`: the fewest technologies, each with a normal sample that is a section of the whole
-  organ, for a set to meet the figure rule (3 in the settings file);
+- `--figure-min-technologies N`: the fewest technologies, each with a normal sample (a section of the whole organ
+  or of one part of it), for a set to meet the figure rule (3 in the settings file; a user who names two
+  technologies gets 2);
+- `--figure-whole-organ-only`: count only sections of the whole organ for the figure rule (in the settings file a
+  section of one part, such as a hippocampus, counts);
 - `--figure-same-region VALUE ...`: the `same_region` values that pass the figure rule (`same` in the settings
   file; `"not judged"` is the value of a set nobody judged);
 - `--figure-one-day-stages STAGE ...`: the stages whose Datasets must be of one day (embryonic and fetal in the
   settings file; give the option with no stage to compare all days together); a word that is not a stage of the
   settings, like a same-region value that no set can have, stops the run;
 - `--normal-disease VALUE ...`: the values of the disease field that count as a normal sample, for the figure rule
-  and the ranking (normal in the settings file);
+  and the ranking (normal in the settings file; for diseased beside normal, give their disease values too);
 - `--wt-min-genes N`: the fewest RNA genes of a whole-transcriptome reference (10000 in the settings file).
 
 ```bash

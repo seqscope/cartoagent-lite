@@ -103,6 +103,11 @@ The answer to what was asked, in one or two sentences.
 - First question or set: the answer in one line (step 4).
 - Second question or set: the answer in one line, and what could not be compared (step 7).
 
+## Rules applied
+- Normal samples only (the user's request): left out 41 Datasets.
+- At least 3 technologies for a tissue (a default; state another number to change it): left out 6 Datasets.
+- The same genes on every panel (always kept): left out 2 technologies.
+
 ## Step 4
 What this step shows.
 
@@ -118,9 +123,29 @@ faint, and where it is absent or was not compared. Do not fill the summary with 
 a search, settings, code and file paths belong in the note of their step. The page puts a list "Main figures"
 under the summary by itself, with a link to every result step.
 
+**Rules applied.** When rules decided which Datasets were used (a survey of the catalog, a comparison across
+technologies), list them under `## Rules applied` in `notes.md`. One line per rule: the rule, where it came from,
+and how many Datasets it left out. There are three kinds of rule, and each line says which it is:
+
+- **The user's request**: a rule the user stated. It is the user's also when it says the same as a default and
+  no setting had to change. Read the request again for this, line by line.
+- **A default**: a rule that applied because the user said nothing. Say how to state another.
+- **Always kept**: a rule that a skill keeps because a comparison is not sound without it (the same genes on
+  every panel, one field size, one dot size per gene). Do not say that it can be changed, and do not call it a
+  default. The skill says which rules these are.
+
+Where a default gave way to the request, say so in the line of that rule. Keep the list short: a count per rule,
+not the Datasets; a rule that left out none still gets its line. The page shows the list as a block of its own
+directly under the summary, above "Main figures". When the survey wrote a table `rules_applied.tsv` in its step
+folder, take the counts from it, but not the kind: the table says where each value was set (the settings file,
+an option, a file of the user's), so a rule that the user stated with the value of a default reads as a default
+there. Until you write the section, the page shows that table in its place. After a survey or a comparison
+figure, `report.py` prints one line when the section is missing; the page is written all the same.
+
 The text before the first `## ` heading is the summary. `## Step N` is shown with step N: write one for every
 step, since it is the short finding a reader sees first (the script prints which steps have none, also when no
-step has one). Any other `## `
+step has one). `## Rules applied` is shown directly under the summary; the script also takes a heading that reads
+"Rules" or "Applied rules", or one with more `#` signs, and its text runs to the next `## ` heading. Any other `## `
 heading is shown at the end of the page. A `## Step N` for a step that the log does not have is shown at the end
 under a heading that says so, with a warning. The script only lays the page out; the words are yours.
 
@@ -128,7 +153,7 @@ under a heading that says so, with a warning. The script only lays the page out;
 
 | File | What it is |
 | --- | --- |
-| `<name>-summary.html` | The page to view. One file: your summary, the list of the main figures, the Datasets, then the steps in the order of their numbers with title, what was run and your note, every figure inside the file, its caption under it, the first rows of the small tables with the number of rows, and the commands of each step. Working steps are folded. It opens without a network and runs no script. It has no link to a file: a file is named by its path inside the ZIP. |
+| `<name>-summary.html` | The page to view. One file: your summary, the rules applied, the list of the main figures, the Datasets, then the steps in the order of their numbers with title, what was run and your note, every figure inside the file, its caption under it, the first rows of the small tables with the number of rows, and the commands of each step. Working steps are folded. It opens without a network and runs no script. It has no link to a file: a file is named by its path inside the ZIP. |
 | `<name>-results.zip` | All the results under one top folder `<name>-results/`: the page, `index.md`, `notes.md`, the log, the step folders in order, and `MANIFEST.tsv`, which lists every file with its size and step. |
 | `index.html` | The same page under its old name. Not in the ZIP. Do not hand it over. Not written when the results folder holds an `index.html` that `report.py` did not write: that file is left as it is, goes into the ZIP, and a warning says so (the same for `index.md`). |
 | `index.md` | The same content as Markdown, for reading in a terminal. |

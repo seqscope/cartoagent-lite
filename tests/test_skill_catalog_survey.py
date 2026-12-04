@@ -5,7 +5,10 @@
 runs and what it does not do, and points to the rules page; reference/lite.md names only options the script has,
 every option of the script, the files it writes with their columns, and the settings file; rules.md says which
 option or setting states each rule; no page says "shipped" or that the settings file is what the user wants; the
-skill stays generic.
+user's request comes first: the skill says to state the defaults before the run (with the setting of each), never to
+make a rule stricter, to keep a doubtful Dataset, to add no words, stage evidence or technology names of the agent's
+own, and to copy the rules applied into the summary; a section of one part of the organ counts and a stage not stated
+is taken as adult; the skill stays generic.
 
 Run: python3 tests/test_skill_catalog_survey.py
 """
@@ -54,10 +57,29 @@ def check_skill_md():
                   "is a person's judgement", "Ask the user before you change a rule",
                   "not the user's choice", "*How a prompt states a rule*", "A rule the user's prompt states",
                   "Which sets can give a figure is decided from the tables", "counted per technology",
-                  "sections of different days are not comparable", "A set that fails gets one line"):
+                  "sections of different days are not comparable", "A set that fails gets one line",
+                  # the user's request comes first (decided 2026-12-04)
+                  "## The user's request comes first", "a list of defaults, **not the user's choice**",
+                  "A default applies\nonly where the user said nothing",
+                  "**Never make a rule stricter than the user wrote it.**",
+                  "**Keep a doubtful Dataset and say the doubt.**",
+                  "**A default never removes or reshapes what the user asked for.**",
+                  "## Before you start: say which defaults you apply", "*Rules applied*",
+                  "Do not split a technology further unless the user asks",
+                  "Do not look for a published age unless the user\n  asks",
+                  "A section of one part of the organ counts unless the user asked"):
+        assert words in text, words
+    # the table of defaults names the setting of each default a user most often wants changed
+    start = text.index("## Before you start: say which defaults you apply")
+    table = text[start:text.index("## Every rule is a setting")]
+    for key in ("`exclude`", "`ranking.normal_disease`", "`figure_rule.whole_organ_only`",
+                "`stage_not_stated_grouped_with`", "`figure_rule.minimum_technologies`", "`figure_rule.same_region`"):
+        assert key in table, key
+    for words in ("partial sections, evidence for a", "finer technology names"):
         assert words in text, words
     # the agent is never told that the values of the settings file are what the user wants
-    for words in ("shipped", "excluded by rule", "Ask the user before you change a rule;"):
+    for words in ("shipped", "excluded by rule", "Ask the user before you change a rule;", "look at its source",
+                  "starting point"):
         assert words not in text, words
 
 
@@ -82,11 +104,27 @@ def check_lite_md():
     calls = [line for line in code_blocks(lite) if "catalog_survey.py" in line and line.lstrip().startswith("python3")]
     assert len(calls) == 3, calls
     rules = read("reference", "rules.md")
-    assert "## How a prompt states a rule" in rules
+    assert "## How a prompt states a rule" in rules and "## Rules applied" in rules
+    assert "| What the prompt says | Default | Option | Setting |" in rules
+    assert "Never make a rule stricter than the prompt wrote it" in rules and "`rules_applied.tsv`" in lite
+    from cartoagent_lite import catalog_survey as CS
+    for col in CS.RULE_COLUMNS:
+        assert f"`{col}`" in lite, f"the column {col} of rules_applied.tsv is not explained"
     for opt in sorted(have - {"--help", "--out-dir", "--work", "--tissue", "--index", "--no-gene-counts", "--jobs",
                               "--timeout", "--top"}):
         assert f"`{opt}" in rules, f"rules.md does not say which rule {opt} states"
     assert "shipped" not in (lite + rules).lower()
+    # the Datasets that count are where panels start, never a filter on what the user asked for
+    for name in FILES:
+        assert "can be panels" not in read(name), f"{name}: the Datasets that count are a list to start from"
+    assert "a list to start from, not a filter" in rules and "becomes a panel when the user asks for it" in rules
+    # figure_rule has four required keys and one that may be left out; a file of an older run is explained
+    assert "all four of its keys, `ranking`" not in lite and "its four required keys" in lite
+    for page in (lite, rules):
+        assert "whole_organ_only: true" in page and "counted" in page, "how to get an older run's result again"
+    # the three numbers of the rules table are told apart, and where a value came from is per value
+    for page in (lite, rules, read("SKILL.md")):
+        assert "value by value" in page and "added together" in page.replace("add the three together", "added together")
     from cartoagent_lite import catalog_survey as S
     for col in S.SURVEY_COLUMNS + S.SET_COLUMNS:
         assert f"`{col}`" in lite, f"the column {col} is not explained"
