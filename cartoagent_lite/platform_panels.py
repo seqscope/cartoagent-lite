@@ -4,54 +4,73 @@
 #   optional turn and flip in place of three landmarks, molecules are read with punkst or lite's Python reader,
 #   the discs are composited with one convolution per gene, the caption is a file beside the figure, the spec is
 #   YAML. See PROVENANCE.tsv.
-"""platform_panels — the same structure in every platform at one magnification, with the same few genes.
+"""platform_panels — the same regions in every platform at one magnification, with the same few genes.
 
-    python3 cartoagent_lite/platform_panels.py genes --datasets <address> <address> ... --genes G1,G2,G3
-    python3 cartoagent_lite/platform_panels.py overview --dataset <address> [<address> ...] --genes G1,G2
-    python3 cartoagent_lite/platform_panels.py overview --spec results/cross-platform/panels.yaml
-    python3 cartoagent_lite/platform_panels.py draw --spec results/cross-platform/panels.yaml [<more specs>]
+    python3 cartoagent_lite/platform_panels.py genes --datasets <address> <address> <address> \
+        --regions "<region 1>=G1,G2; <region 2>=G3,G4"
+    python3 cartoagent_lite/platform_panels.py overview --spec results/01-genes/panels.yaml --out-dir results/01-genes
+    python3 cartoagent_lite/platform_panels.py draw --spec results/01-genes/panels.yaml --out-dir results --step figure
 
-genes     which candidate genes each Dataset has and how many molecules (gene_table.tsv). It also starts
-          SELECTION.md (the Datasets, for the reasons of the choice) and panels.yaml (the spec `draw` reads), when
-          they are not there yet.
+genes     which candidate genes each Dataset has and how many molecules (gene_table.tsv). One Dataset per
+          technology: a Dataset given twice counts once, and of two Datasets of one technology the first given is
+          used and the other named. With --regions (the candidate genes grouped by the region each marks) it
+          prints, per region, the genes measured on every Dataset and, for the others, the Datasets that lack
+          them, then one line of advice: for each region a gene measured on every Dataset (a gene listed without
+          counts passes, and is named, to be looked at on the overview); while fewer than --min-regions regions
+          (default 2) have one, the Datasets that lack the gene of one more region are left out, each by name, as
+          long as --min-panels technologies stay (default 3); a region that still has none is dropped, and the
+          line says when leaving Datasets out would keep it; with fewer than --min-regions regions there is no
+          figure. It also starts SELECTION.md (the Datasets, for the reasons of the choice) and panels.yaml (the
+          spec `draw` reads, with the chosen genes and their regions), when they are not there yet.
 overview  a working picture of a few genes over a whole Sample (a thinned zoom level) or over a box (every
-          molecule), with axes in the Dataset's µm, to find the field that holds the structure. Several Datasets,
+          molecule), with axes in the Dataset's µm, to find the field that holds the regions. Several Datasets,
           or the Datasets of a spec, are drawn on one sheet, each under its own title.
 draw      one panel per Dataset: the same field size in tissue µm, the same dot size per gene and a scale bar on
           every panel; the panels in <out-dir>/out/, the grid as figure.png and figure_preview.png (2000 px
-          wide), coverage.tsv (which panel lacks which gene, which relies on an added marker, how much of each
+          wide), coverage.tsv (per panel and gene: its region, whether it is measured, how much of each
           field the dots and the tissue cover), figure.caption.md, settings.json, and field_locations.png (each
-          Dataset's whole Sample with the field drawn as a box). It does not draw, and says why in one sentence,
-          when no main or added gene is measured on every panel or a panel has fewer than two of the genes;
-          --draw-anyway overrules that, the caption then begins by saying so and the step is working material. A
-          figure that is not drawn writes nothing, and takes away the figure an earlier run left in its folder.
-          Several specs are drawn in one call. A spec that lies outside the figure's folder is copied beside the
-          figure (figure.spec.yaml).
+          Dataset's whole Sample with the field drawn as a box). It stops when the spec still holds a TODO or a
+          centre of [0, 0] (the values the gene table leaves to be filled in). It does not draw, and says why with
+          one sentence per rule, unless every gene of the figure, whatever its role, is measured (listed, with
+          molecules) on every panel; the panels are one per technology (the CartoStore index names it; a panel's
+          `technology:` overrules) and at least --min-panels of them (default 3); a spec whose genes name regions
+          names at least --min-regions of them (default 2), each with one gene; every panel has two of the genes;
+          and, once the fields are read, every field holds molecules of the genes and every gene has molecules in
+          the fields of at least --min-panels panels. A gene is never swapped from one panel to the next.
+          --draw-anyway overrules the rules (not the TODO values), the caption then begins by saying so and the
+          step is working material. A figure that is not drawn writes nothing, and takes away the figure an earlier
+          run left in its folder. Several specs are drawn in one call. A spec that lies outside the figure's
+          folder is copied beside the figure (figure.spec.yaml).
 
 The spec (panels.yaml):
 
-    structure: glomeruli of the kidney cortex
+    tissue: <tissue>              # the title and the caption begin with it
     field_um: [1500, 1000]        # width and height of every panel, in tissue µm
     um_per_px: 0.5                # default 0.5
     scalebar_um: 200              # default: a round length of at most a quarter of the width
     columns: 2                    # default 2
-    genes:                        # at most 5; the first is drawn on top
+    genes:                        # at most 5 (--max-genes); the first is drawn on top
       - gene: <GENE>
+        region: <region>          # the region it marks, a short name: the legend reads "region: GENE"
         color: "#ff00ff"          # default: magenta, yellow, cyan, white, orange, in this order
         radius_um: 4              # default 3; one value for every panel
         opacity: 0.9              # default 0.85
-        role: main                # main, context, or added (a marker added for a panel that lacks the main one)
-        marks: <the structure it marks>
+        role: main                # main (default) or context; the rules treat every role alike
+        marks: <a longer description of what it marks, for the caption>
         reference: <where that is known from>
     panels:
       - label: <technology, as the panel is titled>
         dataset: s3://<bucket>/<path>/catalog.yaml
+        technology: <name>        # only to overrule the technology the CartoStore index gives (one panel each)
         center: [<x>, <y>]        # the field's centre, in the Dataset's own µm (as `overview` and maps.py show them)
         rotate: 0                 # degrees the picture is turned, counter-clockwise as seen (default 0)
         flip: false               # mirrored left to right after the turn (default false)
         expansion: 3              # only to overrule data/expansion.tsv (expansion assays)
         bin_um: 2                 # only to overrule what the script finds: the side of the platform's squares,
                                   # in the Dataset's coordinates (0: the molecules have places of their own)
+
+A spec without regions (structure: <one structure>, genes without region) is still read: its legend names the
+genes only, and its title and caption are built from `structure`.
 
 An expansion assay's coordinates are tissue µm times its factor (data/expansion.tsv): its panel covers factor x the
 field in its own coordinates, which is the same tissue area, at the same pixels, and the scale bar is in tissue µm.
@@ -75,7 +94,10 @@ if __package__ in (None, ""):  # direct script invocation: put the cartoagent-li
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPANSION_TABLE = ROOT / "data" / "expansion.tsv"
-MAX_GENES = 5                    # every colour must be told apart at a glance
+MAX_GENES = 5                    # every colour must be told apart at a glance (option --max-genes)
+MIN_PANELS = 3                   # a comparison of technologies needs this many panels (option --min-panels)
+MIN_REGIONS = 2                  # a figure whose genes name regions needs this many regions (option --min-regions)
+REGION_MAX_CHARS = 40            # a region is a short name: it is written into the legend
 COLOURS = ("#ff00ff", "#ffff00", "#00ffff", "#ffffff", "#ff8c00")     # magenta, yellow, cyan, white, orange
 ROLES = ("main", "context", "added")
 DEFAULTS = {"um_per_px": 0.5, "radius_um": 3.0, "opacity": 0.85, "columns": 2}
@@ -83,9 +105,10 @@ PREVIEW_WIDTH = 2000
 MAX_PANEL_PIXELS = 40_000_000
 OVERVIEW_LEVELS_UP = 4           # a whole Sample is read this many zoom levels above the deepest one
 GENE_TABLE = ("dataset", "platform", "organism", "disease", "n_genes", "n_molecules", "gene", "on_panel",
-              "name_in_dataset", "molecules", "rank", "state")
+              "name_in_dataset", "molecules", "rank", "state", "region")
 COVERAGE = ("panel", "dataset", "gene", "role", "on_panel", "name_in_dataset", "molecules_in_dataset",
-            "molecules_in_field", "relies_on", "state", "field_share_dots", "field_share_tissue", "panel_notes")
+            "molecules_in_field", "relies_on", "state", "field_share_dots", "field_share_tissue", "panel_notes",
+            "region")
 
 # What a gene is in a Dataset. Only MEASURED counts for "on every panel".
 MEASURED = "measured"                    # listed, with molecules
@@ -108,7 +131,7 @@ SHEET_COLUMNS = 3
 COLOUR_WORDS = {"#ff00ff": "magenta", "#ffff00": "yellow", "#00ffff": "cyan", "#ffffff": "white",
                 "#ff8c00": "orange"}
 TITLES = {"genes": "Candidate genes in each Dataset", "overview": "Working picture of a few genes",
-          "draw": "The same structure in every platform", None: "Cross-platform panels"}   # run-time titles replace these
+          "draw": "The same regions in every platform", None: "Cross-platform panels"}   # run-time titles replace these
 STEP_ROLES = {"draw": "result", "overview": "working", "genes": "working"}   # what a step of each command is on the page
 
 
@@ -285,8 +308,9 @@ def read_points(catalog, names, box, work, binary, zoom=None, say=print, everyth
 
 # ---------------------------------------------------------------- the spec
 
-def load_spec(path):
-    """The spec with every default filled in; PanelsError names what is wrong in one sentence."""
+def load_spec(path, max_genes=MAX_GENES, draft=False):
+    """The spec with every default filled in; PanelsError names what is wrong in one sentence. draft: the spec
+    as the gene table started it may still hold its TODO values (for overview, which helps to fill them in)."""
     from cartoagent_lite import miniyaml
     p = Path(path)
     try:
@@ -295,7 +319,51 @@ def load_spec(path):
         raise PanelsError(f"The spec {path} was not found.") from None
     except (ValueError, miniyaml.YamlError) as e:
         raise PanelsError(f"The spec {path} is not read: {e}.") from None
-    return normalize_spec(raw)
+    return normalize_spec(raw, max_genes, draft)
+
+
+TODO = "TODO"                    # what the started spec writes where a value is still to be filled in
+UNSET_CENTER = (0.0, 0.0)        # the centre the started spec writes for every panel, to be filled in
+
+
+def _is_todo(v):
+    return isinstance(v, str) and v.strip().upper() == TODO
+
+
+def todo_problems(raw):
+    """Where a spec still holds a value the gene table left to be filled in: TODO, or a centre of [0, 0]. One
+    sentence, or ''."""
+    where = [k for k in ("tissue", "structure", "field_um", "um_per_px", "scalebar_um", "columns")
+             if _is_todo(raw.get(k))]
+    for g in raw.get("genes") or []:
+        if isinstance(g, dict):
+            where += [f"{k} of {g.get('gene')}" for k in ("gene", "region", "color", "marks", "reference")
+                      if _is_todo(g.get(k))]
+    centres = []
+    for pn in raw.get("panels") or []:
+        if isinstance(pn, dict):
+            where += [f"{k} of panel '{pn.get('label')}'" for k in ("label", "dataset", "technology")
+                      if _is_todo(pn.get(k))]
+            c = pn.get("center")
+            if _is_todo(c):
+                centres.append(str(pn.get("label")))
+            else:
+                try:
+                    if tuple(float(v) for v in c) == UNSET_CENTER:
+                        centres.append(str(pn.get("label")))
+                except (TypeError, ValueError):
+                    pass
+    out = []
+    if centres:
+        out.append(f"The centre of {', '.join(repr(c) for c in centres)} is still [0, 0], the value the gene table "
+                   "leaves to be filled in: give each field's centre in its Dataset's µm, read off the overview")
+    if where:
+        out.append(f"the spec still says TODO for {', '.join(where)}: fill these in, or delete the lines of marks "
+                   "and reference")
+    if not out:
+        return ""
+    text = "; ".join(out)
+    return text[0].upper() + text[1:] + "."
 
 
 def _pair(v, what):
@@ -306,7 +374,9 @@ def _pair(v, what):
     return [a, b]
 
 
-def normalize_spec(raw):
+def normalize_spec(raw, max_genes=MAX_GENES, draft=False):
+    """The spec with every default filled in. max_genes None: no limit (overview shows every gene of a spec).
+    draft: TODO values and centres of [0, 0] are let through (overview); otherwise they stop with one sentence."""
     if not isinstance(raw, dict):
         raise PanelsError("The spec holds no settings (it must be a list of 'key: value').")
     known = {"tissue", "structure", "field_um", "um_per_px", "scalebar_um", "columns", "genes", "panels"}
@@ -314,6 +384,20 @@ def normalize_spec(raw):
     if extra:
         raise PanelsError(f"The spec has a key this script does not know ({extra[0]}); the keys are "
                           f"{', '.join(sorted(known))}.")
+    unfilled = todo_problems(raw)
+    if unfilled and not draft:
+        raise PanelsError(unfilled)
+    if draft:          # what overview needs of a started spec: its genes, colours, Datasets and labels
+        raw = dict(raw)
+        for k in ("tissue", "structure"):
+            if _is_todo(raw.get(k)):
+                raw[k] = ""
+        if _is_todo(raw.get("field_um")):
+            raw["field_um"] = [1500, 1000]
+        raw["genes"] = [dict(g, color=None) if isinstance(g, dict) and _is_todo(g.get("color")) else g
+                        for g in raw.get("genes") or []]
+        raw["panels"] = [dict(pn, center=list(UNSET_CENTER)) if isinstance(pn, dict) and _is_todo(pn.get("center"))
+                         else pn for pn in raw.get("panels") or []]
     S = {"tissue": str(raw.get("tissue") or ""), "structure": str(raw.get("structure") or "")}
     S["field_um"] = _pair(raw.get("field_um"), "field_um (the width and height of every panel in tissue µm)")
     if min(S["field_um"]) <= 0:
@@ -330,9 +414,10 @@ def normalize_spec(raw):
     genes = raw.get("genes") or []
     if not isinstance(genes, list) or not genes:
         raise PanelsError("The spec lists no genes.")
-    if len(genes) > MAX_GENES:
-        raise PanelsError(f"The spec lists {len(genes)} genes; a figure shows at most {MAX_GENES}, so that every "
-                          "colour can be told apart: drop the weakest context gene or make two figures.")
+    if max_genes is not None and len(genes) > max_genes:
+        raise PanelsError(f"The spec lists {len(genes)} genes; a figure shows at most {max_genes} (option "
+                          "--max-genes), so that every colour can be told apart: take out a region, or the "
+                          "weakest context gene.")
     S["genes"] = []
     for i, g in enumerate(genes):
         g = {"gene": g} if isinstance(g, str) else dict(g or {})
@@ -341,17 +426,28 @@ def normalize_spec(raw):
         role = str(g.get("role") or "main")
         if role not in ROLES:
             raise PanelsError(f"The role of {g['gene']} must be one of {', '.join(ROLES)}, not {role}.")
-        entry = {"gene": str(g["gene"]), "color": str(g.get("color") or COLOURS[i]).lower(),
+        if not g.get("color") and i >= len(COLOURS) and not draft:
+            raise PanelsError(f"{g['gene']} is gene {i + 1} of the spec and the script has {len(COLOURS)} colours "
+                              "of its own: give it a colour (color: \"#rrggbb\").")
+        own = g.get("color") or (COLOURS[i] if i < len(COLOURS) else "")
+        if draft and _is_todo(own):
+            own = ""
+        entry = {"gene": str(g["gene"]), "color": str(own).lower(),
                  "radius_um": float(g.get("radius_um") or DEFAULTS["radius_um"]),
                  "opacity": float(g["opacity"] if g.get("opacity") is not None else DEFAULTS["opacity"]),
-                 "role": role, "marks": str(g.get("marks") or ""), "reference": str(g.get("reference") or "")}
-        if not (len(entry["color"]) == 7 and entry["color"][0] == "#"):
+                 "role": role, "region": " ".join(str(g.get("region") or "").split()),
+                 "marks": str(g.get("marks") or ""), "reference": str(g.get("reference") or "")}
+        if len(entry["region"]) > REGION_MAX_CHARS:
+            raise PanelsError(f"The region of {entry['gene']} has {len(entry['region'])} characters; a region is a "
+                              f"short name of at most {REGION_MAX_CHARS}, as it is written into the legend (the "
+                              "longer description goes into marks).")
+        if not (len(entry["color"]) == 7 and entry["color"][0] == "#") and not (draft and not entry["color"]):
             raise PanelsError(f"The colour of {entry['gene']} must be written as #rrggbb, not {entry['color']}.")
         if not 0 < entry["opacity"] <= 1 or entry["radius_um"] <= 0:
             raise PanelsError(f"{entry['gene']}: opacity must be above 0 and at most 1, radius_um above 0.")
         S["genes"].append(entry)
     names = [g["gene"].lower() for g in S["genes"]]
-    cols = [g["color"] for g in S["genes"]]
+    cols = [g["color"] for g in S["genes"] if g["color"]]
     if len(set(names)) < len(names) or len(set(cols)) < len(cols):
         raise PanelsError("Each gene of the spec must be listed once and have a colour of its own.")
     panels = raw.get("panels") or []
@@ -368,6 +464,7 @@ def normalize_spec(raw):
                             "center": _pair(pn["center"], f"The center of panel '{pn['label']}'"),
                             "rotate": float(pn.get("rotate") or 0), "flip": bool(pn.get("flip")),
                             "expansion": pn.get("expansion"), "relies_on": str(pn.get("relies_on") or ""),
+                            "technology": " ".join(str(pn.get("technology") or "").split()),
                             "bin_um": _bin_um(pn.get("bin_um"), pn["label"]),
                             "tag": safe_name(pn.get("tag") or pn["label"])})
     tags = [p["tag"] for p in S["panels"]]
@@ -551,8 +648,9 @@ class _Scale:
 
 def assemble(spec, panels, out_png):
     """The grid: a line of text above each panel (its label; the genes it lacks, in grey), the panels with their
-    scale bars, one legend row below. panels: [{"png", "label", "missing": [...], "note": str}]. No title and no
-    caption are drawn. Returns (figure path, preview path)."""
+    scale bars, and the legend below: one entry per gene, "region: GENE" where the spec names the region the gene
+    marks, on as many rows as the figure's width asks for. panels: [{"png", "label", "missing": [...], "note":
+    str}]. No title and no caption are drawn. Returns (figure path, preview path)."""
     from PIL import Image, ImageDraw
     from cartoagent_lite import maps as M
     ims = [Image.open(p["png"]).convert("RGB") for p in panels]
@@ -571,9 +669,20 @@ def assemble(spec, panels, out_png):
     hl, hn = height(f_lab), height(f_note)
     band = hl + (hn if any(p.get("note") for p in panels) else 0) + gap // 2
     FW = cols * W + (cols - 1) * gap
-    legend = [(g["gene"], g["color"]) for g in spec["genes"]]
     sw = int(hl * 0.7)
-    leg_h = hl + gap
+    lead = sw + sw // 2
+    # (lines, colour, x, first line): a new row when an entry does not fit beside the others, and an entry wider
+    # than the figure is wrapped onto lines of its own, so that the gene name is never cut off
+    legend, lx, top, tall = [], 0, 0, 1
+    for text, colour in legend_entries(spec):
+        lines = wrap_text(text, FW - lead, lambda s: probe.textlength(s, font=f_lab))
+        wide = lead + int(max(probe.textlength(s, font=f_lab) for s in lines))
+        if lx and lx + wide > FW:
+            lx, top, tall = 0, top + tall, 1
+        legend.append((lines, colour, lx, top))
+        tall = max(tall, len(lines))
+        lx += wide + 2 * sw
+    leg_h = (top + tall) * hl + gap
     FH = rows * (band + H) + (rows - 1) * gap + gap + leg_h
     fig = Image.new("RGB", (FW, FH), "white")
     d = ImageDraw.Draw(fig)
@@ -583,11 +692,11 @@ def assemble(spec, panels, out_png):
         if p.get("note"):
             d.text((x, y + hl), p["note"], fill="#666666", font=f_note)
         fig.paste(im, (x, y + band))
-    x, y = 0, FH - leg_h
-    for name, colour in legend:
+    for lines, colour, x, top in legend:
+        y = FH - leg_h + top * hl
         d.rectangle([x, y + (hl - sw) // 2, x + sw, y + (hl - sw) // 2 + sw], fill=colour, outline="black")
-        d.text((x + sw + sw // 2, y), name, fill="black", font=f_lab)
-        x += sw + sw // 2 + int(d.textlength(name, font=f_lab)) + 2 * sw
+        for j, line in enumerate(lines):
+            d.text((x + lead, y + j * hl), line, fill="black", font=f_lab)
     Path(out_png).parent.mkdir(parents=True, exist_ok=True)
     fig.save(out_png)
     preview = str(Path(out_png).with_name(Path(out_png).stem + "_preview.png"))
@@ -596,6 +705,74 @@ def assemble(spec, panels, out_png):
         pv = fig.resize((PREVIEW_WIDTH, round(fig.height * PREVIEW_WIDTH / fig.width)), Image.LANCZOS)
     pv.save(preview)
     return str(out_png), preview
+
+
+def wrap_text(text, room, width):
+    """The lines of `text` that each fit `room` pixels, width(s) giving the pixels of a string: broken between
+    words, and a word wider than the room between its letters."""
+    room = max(1, room)
+    if width(text) <= room:
+        return [text]
+    lines, cur = [], ""
+    for word in text.split():
+        cand = f"{cur} {word}" if cur else word
+        if cur and width(cand) > room:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = cand
+    lines.append(cur)
+    out = []
+    for line in lines:
+        while len(line) > 1 and width(line) > room:
+            k = len(line) - 1
+            while k > 1 and width(line[:k]) > room:
+                k -= 1
+            out.append(line[:k])
+            line = line[k:]
+        out.append(line)
+    return out
+
+
+def legend_entries(spec):
+    """[(text, colour)] of the legend: "region: GENE" for a gene whose region the spec names, else the gene."""
+    return [(f"{g['region']}: {g['gene']}" if g.get("region") else g["gene"], g["color"]) for g in spec["genes"]]
+
+
+def regions_of(spec):
+    """The regions the genes of a spec name, each once, in the order of the genes ([] for a spec without). Two
+    names that differ only in capitals are one region, written as the first gene writes it."""
+    seen = {}
+    for g in spec["genes"]:
+        if g.get("region"):
+            seen.setdefault(g["region"].lower(), g["region"])
+    return list(seen.values())
+
+
+def region_problems(spec):
+    """A region named by more than one gene, as sentences: a figure has one gene and one colour per region."""
+    by = {}
+    for g in spec["genes"]:
+        if g.get("region"):
+            by.setdefault(g["region"].lower(), []).append(g)
+    out = []
+    for gs in by.values():
+        if len(gs) > 1:
+            names = sorted({g["region"] for g in gs})
+            out.append(f"The region {gs[0]['region']} is named by {len(gs)} genes ({', '.join(g['gene'] for g in gs)})"
+                       + (f", written {' and '.join(repr(n) for n in names)}" if len(names) > 1 else "")
+                       + "; a figure has one gene and one colour per region: keep one, or give the other a region "
+                       "of its own.")
+    return out
+
+
+def what_it_shows(spec, short=False):
+    """What the panels show, for the title and the caption: the regions ("<tissue>: dentate gyrus, CA1, CA3"),
+    or, for a spec without regions, its structure."""
+    regions = regions_of(spec)
+    if regions:
+        return (f"{spec['tissue']}: " if spec.get("tissue") else "") + ", ".join(regions)
+    return spec.get("structure") or ("a structure" if short else "The same structure")
 
 
 def relies_on(panel, spec, present):
@@ -618,35 +795,91 @@ def panel_states(spec, names, counts, drawn=None):
 
 
 def shared_gene_problems(spec, panels, unknown_ok=False):
-    """Why the panels do not show the same genes, as a list of clauses (empty: they do). panels: [(label,
-    {gene: state})]. The two rules: a gene of role main or added is measured on every panel; every panel has at
+    """Why the panels do not show the same genes, as a list of sentences (empty: they do). panels: [(label,
+    {gene: state})]. The two rules: every gene of the figure, whatever its role, is measured (listed, with
+    molecules) on every panel, so no gene is swapped or missing from one panel to the next; every panel has at
     least two of the genes (one, for a spec of one gene). unknown_ok: a gene whose counts are not available
     passes, for the check made before the fields are read."""
     def ok(state):
         return state == MEASURED or (unknown_ok and state == NO_COUNTS)
     out = []
-    marks = [g["gene"] for g in spec["genes"] if g["role"] in ("main", "added")]
-    if not any(all(ok(st.get(g)) for _, st in panels) for g in marks):
-        out.append("no main or added gene is measured on every panel")
+    for g in spec["genes"]:
+        lacking = [f"'{label}' ({st.get(g['gene']) or NOT_LISTED})" for label, st in panels
+                   if not ok(st.get(g["gene"]))]
+        if lacking:
+            out.append(f"{g['gene']}{' (' + g['region'] + ')' if g.get('region') else ''} is not measured on "
+                       f"{' and '.join(lacking)}.")
     need = min(2, len(spec["genes"]))
     for label, st in panels:
         have = [g["gene"] for g in spec["genes"] if ok(st.get(g["gene"]))]
         if len(have) < need:
-            out.append(f"'{label}' has {'only ' + have[0] if have else 'none'} of the {len(spec['genes'])} genes")
+            out.append(f"'{label}' has {'only ' + have[0] if have else 'none'} of the {len(spec['genes'])} genes.")
     return out
 
 
-ONE_PANEL = "the spec has one panel, and a comparison needs two Datasets or more"
+def technology_problems(who):
+    """Why the panels are not one per technology, as sentences. who: [(label, Dataset id, technology)]."""
+    def groups(i):
+        by = {}
+        for t in who:
+            by.setdefault(str(t[i]).lower(), []).append(t)
+        return [gs for gs in by.values() if len(gs) > 1]
+    out = [f"{' and '.join(repr(t[0]) for t in gs)} show one Dataset ({gs[0][1]}); a figure has one panel per "
+           "technology." for gs in groups(1)]
+    out += [f"{' and '.join(repr(t[0]) for t in gs)} are of one technology ({gs[0][2]}); a figure has one panel per "
+            "technology (where the technology is named wrongly, write the panel's own in the spec: technology: "
+            "<name>)." for gs in groups(2) if len({t[1] for t in gs}) > 1]
+    return out
+
+
+def figure_problems(spec, panels, unknown_ok=False, min_panels=MIN_PANELS, min_regions=MIN_REGIONS, who=None):
+    """Why a spec gives no comparison of technologies, as a list of sentences (empty: it does). panels: [(label,
+    {gene: state})]; who: [(label, Dataset id, technology)] of the same panels, when known. The rules: one panel
+    per Dataset and per technology, and at least min_panels technologies; for a spec whose genes name regions, at
+    least min_regions regions, each with one gene; and the rules of shared_gene_problems."""
+    out = []
+    n = len(panels)
+    techs = len({str(t[2]).lower() for t in who}) if who else n
+    if techs < min_panels:
+        out.append(f"The spec has {'one panel' if n == 1 else f'{n} panels'}"
+                   + (f" of {'one technology' if techs == 1 else f'{techs} technologies'}" if techs != n else "")
+                   + f", and a comparison of technologies needs at least {min_panels} (option --min-panels).")
+    if who:
+        out += technology_problems(who)
+    regions = regions_of(spec)
+    if regions and len(regions) < min_regions:
+        out.append(f"The genes name {'one region' if len(regions) == 1 else f'{len(regions)} regions'} "
+                   f"({', '.join(regions)}), and a figure that combines regions needs at least {min_regions} "
+                   "(option --min-regions).")
+    return out + region_problems(spec) + shared_gene_problems(spec, panels, unknown_ok)
+
+
+def field_problems(spec, done, min_panels=MIN_PANELS):
+    """What the fields read show, as sentences: a panel whose field holds no molecule of any gene, and a gene that
+    has molecules in the fields of fewer than min_panels panels (its region cannot be seen on enough of them).
+    done: the panel dicts of draw (label, drawn)."""
+    out = []
+    for p in done:
+        if not any((p.get("drawn") or {}).values()):
+            out.append(f"The field of '{p['label']}' holds no molecule of the genes: its centre lies outside the "
+                       "tissue or away from the regions; move it (overview).")
+    for g in spec["genes"]:
+        if any(_states_of(p).get(g["gene"]) != MEASURED for p in done):
+            continue                    # said already: the gene is not measured on every panel
+        empty = [p["label"] for p in done if not (p.get("drawn") or {}).get(g["gene"])]
+        shown = len(done) - len(empty)
+        if empty and shown < min_panels:
+            out.append(f"{g['gene']}{' (' + g['region'] + ')' if g.get('region') else ''} has no molecule in the "
+                       f"field of {' and '.join(repr(e) for e in empty)}, so it can be seen on {shown} panel"
+                       f"{'' if shown == 1 else 's'}, and a comparison needs {min_panels} (option --min-panels): move "
+                       "the fields, or take the region out.")
+    return out
 
 
 def refusal(problems):
-    """The one sentence of a figure that is not drawn."""
-    if problems and problems[0] == ONE_PANEL:
-        return (f"Not drawn, because {'; '.join(problems)}: add the panels of the other Datasets, or name this set "
-                "as not compared; --draw-anyway draws it all the same, as a picture that is not a comparison.")
-    return (f"Not drawn, because the panels would not show the same genes ({'; '.join(problems)}): choose genes "
-            "that every panel has or drop the panel, and otherwise name this set as not compared; --draw-anyway "
-            "draws it all the same, as a picture that is not a comparison.")
+    """The message of a figure that is not drawn: one sentence per rule that failed, then what to do."""
+    return ("Not drawn. " + " ".join(problems) + " Mend the spec, or report this set as having no figure in one line; "
+            "--draw-anyway draws it all the same, as working material that is not a comparison.")
 
 
 def pct(v, digits=0):
@@ -687,6 +920,11 @@ def panel_words(spec, p):
         gs = [g["gene"] for g in spec["genes"] if st.get(g["gene"]) == state]
         if gs:
             bits.append(words.format(", ".join(gs)))
+    drawn = p.get("drawn") or {}
+    gs = [g["gene"] for g in spec["genes"] if st.get(g["gene"]) == MEASURED and g["gene"] in drawn
+          and not drawn[g["gene"]]]
+    if gs:
+        bits.append(f"no molecule of {', '.join(gs)} in the field")
     return bits
 
 
@@ -697,19 +935,20 @@ def caption_text(spec, done, problems=()):
     figure drawn all the same."""
     w, h = spec["field_um"]
     L = ["# Caption", ""]
+    regions = regions_of(spec)
     if problems:
-        L += [f"**Not a comparison of like with like: {'; '.join(problems)}.** The figure was drawn all the same "
+        L += [f"**Not a comparison of like with like.** {' '.join(problems)} The figure was drawn all the same "
               "(--draw-anyway). Read each panel on its own; a difference between two panels can come from the "
               "genes alone.", ""]
-    L += [f"**{spec['structure'] or 'The same structure'}"
-          f"{' (' + spec['tissue'] + ')' if spec['tissue'] else ''} in "
-          f"{'1 Dataset' if len(done) == 1 else f'{len(done)} Datasets, one per technology'}.** "
+    L += [f"**{what_it_shows(spec)}"
+          f"{' (' + spec['tissue'] + ')' if spec['tissue'] and not regions else ''} in "
+          f"{'1 Dataset' if len(done) == 1 else f'{len(done)} Datasets' + ('' if problems else ', one per technology')}.** "
           f"Every panel shows a field of {w:g} x {h:g} µm of tissue; the scale bar is {spec['scalebar_um']:g} µm. "
           "Each dot is one molecule (on a platform that reports counts per spot or square, one record with its "
           "count). A gene has the same colour and the same dot size in every panel.", ""]
     for g in spec["genes"]:
-        L.append(f"- **{g['gene']}** ({COLOUR_WORDS.get(g['color'], g['color'])})"
-                 + (f": {g['marks']}" if g["marks"] else ""))
+        L.append(f"- **{g['region'] + ': ' if g.get('region') else ''}{g['gene']}** "
+                 f"({COLOUR_WORDS.get(g['color'], g['color'])})" + (f": {g['marks']}" if g["marks"] else ""))
     notes = []
     for p in done:
         bits = panel_words(spec, p)
@@ -726,7 +965,8 @@ def caption_text(spec, done, problems=()):
             notes.append(f"- **{p['label']}**: " + "; ".join(bits) + ".")
     if notes:
         L += ["", "Panel by panel:"] + notes
-    L += ["", "The fields were chosen by eye to hold the same structure; they are not registered to each other, and "
+    L += ["", f"The fields were chosen by eye to hold the same {'regions' if regions else 'structure'}; they are "
+          "not registered to each other, and "
           "two panels never show the same piece of tissue. A ratio of counts between two panels describes these "
           "two fields: it is not the sensitivity of a platform, and the figure gives no cause for a difference.", "",
           "## Settings", "",
@@ -734,6 +974,7 @@ def caption_text(spec, done, problems=()):
           f"{spec['um_per_px']:g} µm per pixel.", "", "Genes:"]
     for g in spec["genes"]:
         L.append(f"- {g['gene']}: {g['color']}, radius {g['radius_um']:g} µm, opacity {g['opacity']:g}; {g['role']}"
+                 + (f"; region: {g['region']}" if g.get("region") else "")
                  + (f" [{g['reference']}]" if g["reference"] else ""))
     L += ["", "Panels:"]
     for p in done:
@@ -940,7 +1181,7 @@ SPEC_IN_ERRORS = False      # True while several specs with --step run as one co
 def not_drawn_line(failed, total):
     """The closing sentence of a call with several specs of which some gave no figure."""
     return (f"{len(failed)} of the {total} specs gave no figure ({', '.join(failed)}); the reason of each is in the "
-            "lines above. Name each such set as not compared in the notes.")
+            "lines above. Report each such set as having no figure, in one line of the notes.")
 
 
 def step_of_other_command(spec_path):
@@ -1003,6 +1244,13 @@ def run_draw(args, opener=open_dataset, binary=None):
         if all(d[2] for d in drawn):        # drawn with --draw-anyway only: working material, not a main figure
             STEP_ROLES["draw"] = "working"
         args.datasets = addresses                    # the session log reads the Datasets of a run from here
+        # a figure drawn again into its step's folder (a region taken out, a field moved) is titled by what it
+        # shows now, not by the title the step had: the session log keeps a step's earlier title and role for a
+        # run into its folder unless the run gives its own (--title, --role wins when given)
+        if getattr(args, "session_title", None) is None:
+            args.session_title = TITLES["draw"]
+        if getattr(args, "session_role", None) is None:
+            args.session_role = STEP_ROLES["draw"]
         if getattr(args, "session_step", None) is None:
             args.out_dir = str(outs[0] if len(outs) == 1 else Path(os.path.commonpath([str(o.resolve()) for o in outs])))
         tell_log(addresses, TITLES["draw"], STEP_ROLES["draw"])
@@ -1012,9 +1260,10 @@ def run_draw(args, opener=open_dataset, binary=None):
 
 
 def draw_title(spec, done, problems=(), short=False):
-    """The default title of a draw step: "<structure> on N technologies", or, for a figure drawn with
-    --draw-anyway, one that says it is not a comparison."""
-    what = spec["structure"] or ("a structure" if short else "The same structure")
+    """The default title of a draw step: "<tissue>: <region>, <region> on N technologies" (for a spec without
+    regions: "<structure> on N technologies"), or, for a figure drawn with --draw-anyway, one that says it is not
+    a comparison."""
+    what = what_it_shows(spec, short)
     n = len(done)
     if short:                       # one of several figures in the title of one step
         return what + (" (not a comparison)" if problems else "")
@@ -1075,13 +1324,26 @@ def _refuse(problems, out_dir):
     raise PanelsError(refusal(problems))
 
 
+def figure_limits(args):
+    """The three numbers of a figure, from the options or their defaults: at least min_panels panels, at least
+    min_regions regions (for a spec whose genes name regions), at most max_genes genes."""
+    out = {}
+    for key, default in (("min_panels", MIN_PANELS), ("min_regions", MIN_REGIONS), ("max_genes", MAX_GENES)):
+        v = getattr(args, key, None)
+        out[key] = default if v is None else int(v)
+        if out[key] < 1:
+            raise PanelsError(f"--{key.replace('_', '-')} must be 1 or more.")
+    return out
+
+
 def draw_spec(spec_path, out_dir, args, opener, binary):
     """Draw the figure of one spec into out_dir. Returns (the spec, one dict per panel, the problems of a figure
     drawn with --draw-anyway). A figure that is not drawn writes nothing: the panels are kept in memory until
     the last check has passed."""
     from PIL import Image
     from cartoagent_lite import maps as M
-    spec = load_spec(spec_path)
+    limits = figure_limits(args)
+    spec = load_spec(spec_path, limits["max_genes"])
     out_dir = Path(out_dir)
     anyway = bool(getattr(args, "draw_anyway", False))
     only = {safe_name(t) for t in (args.only or []) if t.strip()}
@@ -1098,16 +1360,21 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
         side = out_dir / "out" / f"{pn['tag']}.json"
         if only and pn["tag"] not in only and png.exists() and side.exists():
             info = json.loads(side.read_text())
-            plan.append({"pn": pn, "kept": info, "states": _states_of(info)})
+            plan.append({"pn": pn, "kept": info, "states": _states_of(info),
+                         "who": (pn["label"], info.get("dataset") or pn["dataset"],
+                                 pn["technology"] or info.get("technology") or info.get("dataset") or pn["dataset"])})
             continue
         catalog = opener(pn["dataset"])
         counts = dataset_counts(catalog)
         found = match_genes([g["gene"] for g in spec["genes"]], counts)
+        row = index_row(catalog) if opener is open_dataset else {}
+        tech = pn["technology"] or technology_name(catalog, row)
         plan.append({"pn": pn, "kept": None, "catalog": catalog, "counts": counts, "found": found, "png": png,
-                     "side": side, "states": panel_states(spec, found, counts)})
-    problems = shared_gene_problems(spec, [(q["pn"]["label"], q["states"]) for q in plan], unknown_ok=True)
-    if len(spec["panels"]) < 2:
-        problems = [ONE_PANEL] + problems
+                     "side": side, "states": panel_states(spec, found, counts), "row": row,
+                     "who": (pn["label"], catalog.address.catalog_id, tech)})
+    who = [q["who"] for q in plan]
+    problems = figure_problems(spec, [(q["pn"]["label"], q["states"]) for q in plan], True,
+                               limits["min_panels"], limits["min_regions"], who)
     if problems and not anyway:
         _refuse(problems, out_dir)
     # 2. the panels, in memory
@@ -1117,8 +1384,7 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
         if q["kept"] is not None:
             done.append(q["kept"])
             continue
-        catalog, counts, found, png = q["catalog"], q["counts"], q["found"], q["png"]
-        row = index_row(catalog) if opener is open_dataset else {}
+        catalog, counts, found, png, row = q["catalog"], q["counts"], q["found"], q["png"], q["row"]
         e, e_src = expansion_factor(catalog.address.catalog_id, row.get("platform"), pn["expansion"])
         have = [dict(g, name=found[g["gene"]]) for g in spec["genes"]
                 if found[g["gene"]] and q["states"][g["gene"]] != NO_MOLECULES]
@@ -1144,6 +1410,7 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
         warns = panel_warnings(shares, tissue, per_cell or 0.0)
         info = {"label": pn["label"], "tag": pn["tag"], "dataset": catalog.address.catalog_id,
                 "address": catalog.address.address, "platform": str(row.get("platform") or ""),
+                "technology": q["who"][2],
                 "center": pn["center"], "rotate": pn["rotate"], "flip": pn["flip"], "expansion": e,
                 "expansion_source": e_src, "box_read": [round(v, 2) for v in box], "size_px": list(size),
                 "names": found, "molecules_in_dataset": {g: int(counts.get(n) or 0) if n else 0
@@ -1166,9 +1433,9 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
                   "drawn at random places inside it")
         done.append(info)
     # 3. the same check once more, now that the fields were read (a gene without counts is known by then)
-    problems = shared_gene_problems(spec, [(p["label"], _states_of(p)) for p in done])
-    if len(spec["panels"]) < 2:
-        problems = [ONE_PANEL] + problems
+    problems = figure_problems(spec, [(p["label"], _states_of(p)) for p in done], False,
+                               limits["min_panels"], limits["min_regions"], who)
+    problems += field_problems(spec, done, limits["min_panels"])
     if problems and not anyway:
         _refuse(problems, out_dir)
     # 4. the panels written, each with its scale bar (in tissue µm; that an expansion assay was corrected is said
@@ -1179,8 +1446,8 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
         M.add_scalebar(png, _Scale(spec["um_per_px"]), spec["scalebar_um"], box=True)
         side.write_text(json.dumps(info, indent=1))
     if problems:
-        print("warning: this figure is not a comparison of like with like: " + "; ".join(problems)
-              + " (drawn with --draw-anyway; the caption begins by saying so)")
+        print("warning: this figure is not a comparison of like with like. " + " ".join(problems)
+              + " (Drawn with --draw-anyway; the caption begins by saying so.)")
     figure_panels, cov_rows = [], []
     for info in done:
         figure_panels.append({"png": info["png"], "label": info["label"],
@@ -1197,12 +1464,15 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
                              "field_share_dots": f"{sh[g['gene']]:.4f}" if g["gene"] in sh else "",
                              "field_share_tissue": "" if info.get("tissue_share") is None
                              else f"{info['tissue_share']:.4f}",
-                             "panel_notes": "; ".join(w.split(" (")[0] for w in info.get("warnings") or [])})
+                             "panel_notes": "; ".join(w.split(" (")[0] for w in info.get("warnings") or []),
+                             "region": g.get("region", "")})
     fig, preview = assemble(spec, figure_panels, out_dir / "figure.png")
     _tsv(out_dir / "coverage.tsv", COVERAGE, cov_rows)
     (out_dir / "figure.caption.md").write_text(caption_text(spec, done, problems), encoding="utf-8")
     settings = {"made_by": "cartoagent-lite platform_panels.py draw", "date": datetime.date.today().isoformat(),
-                "spec": str(spec_path), "reader": "punkst" if binary else "Python", "max_genes": MAX_GENES,
+                "spec": str(spec_path), "reader": "punkst" if binary else "Python", "max_genes": limits["max_genes"],
+                "min_panels": limits["min_panels"], "min_regions": limits["min_regions"],
+                "regions": regions_of(spec),
                 "defaults": DEFAULTS, "settings": spec, "panels": done,
                 "not_a_comparison": list(problems), "draw_anyway": anyway,
                 "panel_notes": {"dot_shows": DOT_SHOWS, "full_share": FULL_SHARE, "empty_share": EMPTY_SHARE,
@@ -1246,8 +1516,9 @@ def _tsv(path, cols, rows):
             fh.write("\t".join(str(r[c]) for c in cols) + "\n")
 
 
-def selection_text(tissue, rows_by_dataset, genes, table):
-    L = [f"# Selection: {tissue or '<tissue>'}, the same structure in every platform", "",
+def selection_text(tissue, rows_by_dataset, genes, table, region_of=None):
+    region_of = region_of or {}
+    L = [f"# Selection: {tissue or '<tissue>'}, the same regions in every platform", "",
          f"Started by platform_panels.py on {datetime.date.today().isoformat()}. The script wrote the tables; the "
          "choices and their reasons are for you to write.", "",
          "<!-- For the agent: fill in the lines in angle brackets; this line is not shown on the summary page. -->",
@@ -1263,16 +1534,18 @@ def selection_text(tissue, rows_by_dataset, genes, table):
     L += ["", "## One Dataset per technology, and why", "",
           "| Technology | Dataset chosen | Others not used | Reason |", "|---|---|---|---|",
           "| <technology> | <dataset> | <datasets> | <same region, structure whole, normal sample ...> |", "",
-          "## The structure", "", "<which structure, how large it is, and the reference it is known from>", "",
-          "## Genes", "", "| Gene | Marks | Role (main, context, added) | Reference | Why it was chosen |",
+          "## The regions", "", "<which neighbouring regions the field holds, how large they are together, and "
+          "the reference they are known from>", "",
+          "## Genes", "", "| Gene | Region it marks | Role (main, context) | Reference | Why it was chosen |",
           "|---|---|---|---|---|"]
-    L += [f"| {g} | <structure> | <role> | <reference> | <reason> |" for g in genes]
+    L += [f"| {g} | {region_of.get(g) or '<region>'} | <role> | <reference> | <reason> |" for g in genes]
     L += ["", "Molecules of each candidate gene per Dataset: `gene_table.tsv`. A gene that is not on a panel has "
           "no molecules there.", "", "## Fields", "",
           "| Panel | Centre (µm) | Turn, flip | What the field holds |", "|---|---|---|---|",
-          "| <label> | <x, y> | <0, no> | <the structure, whole> |", "",
+          "| <label> | <x, y> | <0, no> | <the regions, cut the same way as in the other panels> |", "",
           "## Checks", "", "- <each section is the tissue its label says: top genes, overview>",
-          "- <panels that lack a gene, and the added marker each relies on>", ""]
+          "- <Datasets left out because they lack a gene, each by name>",
+          "- <after drawing, per panel and region: seen yes, no or cannot tell>", ""]
     return "\n".join(L)
 
 
@@ -1281,7 +1554,7 @@ LABEL_WORDS = ("organism", "disease")   # added to the panel labels of a new spe
 
 def technology_name(cat, row):
     """The technology of a Dataset as the catalog survey names it (platform, chemistry, preparation: "CosMx-SMI
-    1k FFPE"), from the survey's shipped settings; the platform alone where they cannot be read, and the Dataset id
+    1k FFPE"), from the survey's settings file (data/catalog_survey.yaml); the platform alone where they cannot be read, and the Dataset id
     where the index gives no platform."""
     platform = " ".join(str(row.get("platform") or "").split())
     if not platform:
@@ -1309,38 +1582,170 @@ def panel_labels(rows_by_dataset):
             for t, tag, (cat, _, _) in zip(labels, tags, rows_by_dataset)]
 
 
-def spec_text(tissue, rows_by_dataset, genes):
+def spec_text(tissue, rows_by_dataset, genes, region_of=None, left_out=(), max_genes=MAX_GENES):
+    """The started spec. region_of: {gene: the region it marks}, for genes chosen by region; left_out: [(Dataset
+    address, why)], the Datasets that get no panel, each named in a comment line."""
     from cartoagent_lite import miniyaml
+    region_of = region_of or {}
+    gone = {a for a, _ in left_out}
     L = ["# Spec of platform_panels.py draw. Fill in the lines marked TODO, then run draw.",
-         f"tissue: {miniyaml.dump(tissue or 'TODO').strip()}", "structure: TODO",
-         "field_um: [1500, 1000]     # TODO: the largest instance of the structure fits whole",
-         f"um_per_px: {DEFAULTS['um_per_px']:g}", f"columns: {DEFAULTS['columns']}", "genes:"]
-    for g, c in zip(genes[:MAX_GENES], COLOURS):
-        L += [f"  - gene: {g}", f"    color: \"{c}\"", f"    radius_um: {DEFAULTS['radius_um']:g}",
-              f"    opacity: {DEFAULTS['opacity']:g}", "    role: main", "    marks: TODO", "    reference: TODO"]
+         f"tissue: {miniyaml.dump(tissue or 'TODO').strip()}"]
+    if not region_of:
+        L.append("structure: TODO")
+    L += ["field_um: [1500, 1000]     # TODO: one size for every panel, large enough to hold "
+          + ("all the regions" if region_of else "the structure whole"),
+          f"um_per_px: {DEFAULTS['um_per_px']:g}", f"columns: {DEFAULTS['columns']}", "genes:"]
+    for i, g in enumerate(genes[:max_genes]):
+        c = f"\"{COLOURS[i]}\"" if i < len(COLOURS) else \
+            f"{TODO}         # TODO: a colour of its own, \"#rrggbb\", told apart from the others at a glance"
+        L += [f"  - gene: {g}", f"    color: {c}", f"    radius_um: {DEFAULTS['radius_um']:g}",
+              f"    opacity: {DEFAULTS['opacity']:g}", "    role: main"]
+        if region_of.get(g):
+            L.append(f"    region: {miniyaml.dump(region_of[g]).strip()}")
+        L += ["    marks: TODO", "    reference: TODO"]
     L.append("panels:")
-    for (cat, row, e), label in zip(rows_by_dataset, panel_labels(rows_by_dataset)):
+    stay = [r for r in rows_by_dataset if r[0].address.address not in gone]
+    for (cat, row, e), label in zip(stay, panel_labels(stay)):
         L += [f"  - label: {miniyaml.dump(label).strip()}",
               f"    dataset: {cat.address.address}",
               "    center: [0, 0]          # TODO: the field's centre in this Dataset's µm (see overview)",
               "    rotate: 0", "    flip: false"]
         if e != 1:
             L.append(f"    expansion: {e:g}")
+    for address, why in left_out:
+        L.append(f"# no panel: {address} ({why})")
     return "\n".join(L) + "\n"
 
 
+def parse_regions(text):
+    """{region: [genes]} of --regions "dentate gyrus=Prox1,Calb1; CA1=Wfs1,Fibcd1", in the order given."""
+    out = {}
+    for part in str(text or "").split(";"):
+        if not part.strip():
+            continue
+        name, eq, genes = part.partition("=")
+        name = " ".join(name.split())
+        genes = list(dict.fromkeys(g.strip() for g in genes.split(",") if g.strip()))
+        if not eq or not name or not genes:
+            raise PanelsError("--regions is a list of 'region=GENE,GENE' separated by ';', such as \"dentate "
+                              f"gyrus=Prox1,Calb1; CA1=Wfs1,Fibcd1\"; this part is not read: '{part.strip()}'.")
+        if len(name) > REGION_MAX_CHARS:
+            raise PanelsError(f"The region '{name}' has {len(name)} characters; give a short name of at most "
+                              f"{REGION_MAX_CHARS}, as it is written into the legend.")
+        twice = next((n for n in out if n.lower() == name.lower()), None)
+        if twice is not None:
+            raise PanelsError(f"--regions names the region '{name}' twice"
+                              + (f" ('{twice}' and '{name}' differ only in capitals)" if twice != name else "")
+                              + "; give each region its genes in one group.")
+        out[name] = genes
+    seen = {}
+    for name, genes in out.items():
+        for g in genes:
+            if g.lower() in seen:
+                raise PanelsError(f"--regions lists {g} for two regions ('{seen[g.lower()]}' and '{name}'); a "
+                                  "gene marks one region of a figure.")
+            seen[g.lower()] = name
+    return out
+
+
+def choose_by_region(regions, datasets, measured, min_panels=MIN_PANELS, min_regions=MIN_REGIONS,
+                     max_genes=MAX_GENES, unsure=None):
+    """Which gene to draw for each region, and which Datasets to leave out. regions: {region: [candidate genes,
+    the preferred first]}; datasets: the Dataset ids in order, one per technology; measured(dataset, gene): is the
+    gene listed there with molecules, or listed without counts; unsure(dataset, gene): is it listed without
+    counts (it passes here, and is named in the advice, to be looked at on the overview).
+
+    The rule: for each region take a gene measured on every Dataset (the first listed, one with counts on every
+    Dataset before one without). While fewer than min_regions regions have such a gene, the Datasets that lack
+    the gene of one more region are left out, each by name, as long as at least min_panels Datasets stay (the gene
+    that costs the fewest Datasets). A region that still has no gene on every Dataset that stays is dropped; when
+    leaving Datasets out would keep it, the advice says which, so that the reader can choose the other way.
+    Regions beyond max_genes are dropped. With fewer than min_regions regions, or fewer than min_panels Datasets,
+    there is no figure.
+
+    Returns {"figure": bool, "chosen": [(region, gene)], "left_out": [(dataset, why)], "dropped": [(region,
+    why)], "datasets": the Datasets that stay, "unsure": [(gene, [datasets])], "advice": one line}."""
+    unsure = unsure or (lambda d, g: False)
+    kept, chosen, left_out, dropped = list(dict.fromkeys(datasets)), {}, [], []
+
+    def cheapest(region):
+        """(gene, the Datasets that lack it) for the candidate that costs the fewest Datasets, or None when
+        fewer than min_panels would stay."""
+        best = None
+        for g in regions[region]:
+            lack = [d for d in kept if not measured(d, g)]
+            if len(kept) - len(lack) >= min_panels and (best is None or len(lack) < len(best[1])):
+                best = (g, lack)
+        return best
+
+    while len(kept) >= min_panels:
+        chosen = {}
+        for region, genes in regions.items():
+            full = [g for g in genes if all(measured(d, g) for d in kept)]
+            full.sort(key=lambda g: any(unsure(d, g) for d in kept))       # counts known on every Dataset first
+            if full:
+                chosen[region] = full[0]
+        if len(chosen) >= min_regions:
+            break
+        options = [(len(c[1]), i, r, c) for i, r in enumerate(regions) if r not in chosen
+                   for c in [cheapest(r)] if c]
+        if not options:
+            break
+        _, _, region, (gene, lack) = min(options)
+        left_out += [(d, f"lacks {gene}, the gene of {region}") for d in lack]
+        kept = [d for d in kept if d not in lack]
+    for region in regions:
+        if region in chosen or len(kept) < min_panels:
+            continue
+        c = cheapest(region)
+        dropped.append((region, f"it can be kept with {c[0]} by leaving out {', '.join(c[1])}" if c else
+                        f"no candidate gene is measured on {min_panels} of the technologies that stay"))
+    for region in [r for r in regions if r in chosen][max_genes:]:
+        dropped.append((region, f"a figure shows at most {max_genes} genes (--max-genes)"))
+        del chosen[region]
+    picked = [(r, chosen[r]) for r in regions if r in chosen]
+    n = len(dict.fromkeys(datasets))
+    figure = n >= min_panels and len(picked) >= min_regions
+    doubt = [(g, [d for d in kept if unsure(d, g)]) for _, g in picked]
+    doubt = [(g, ds) for g, ds in doubt if ds]
+    if n < min_panels:
+        line = (f"no figure: {n} technolog{'y' if n == 1 else 'ies'}, and a comparison needs at least {min_panels} "
+                "(--min-panels)")
+    elif not figure:
+        line = (f"no figure: {len(picked)} of the {len(regions)} regions "
+                f"{'has' if len(picked) == 1 else 'have'} a gene measured on at least {min_panels} technologies"
+                + (f" ({', '.join(r + ': ' + g for r, g in picked)})" if picked else "")
+                + f", and a figure needs at least {min_regions} regions (--min-regions)")
+    else:
+        line = (f"one figure on {len(kept)} technologies with " + "; ".join(f"{r}: {g}" for r, g in picked)
+                + ("; leave out " + ", ".join(f"{d} ({why})" for d, why in left_out) if left_out else "")
+                + ("; region dropped: " + "; ".join(f"{r} ({why})" for r, why in dropped) if dropped else "")
+                + ("; no counts for " + ", for ".join(f"{g} on {', '.join(ds)}" for g, ds in doubt)
+                   + ": look at the overview before relying on it" if doubt else ""))
+    return {"figure": figure, "chosen": picked, "left_out": left_out, "dropped": dropped, "datasets": kept,
+            "unsure": doubt, "advice": line}
+
+
 def run_genes(args, opener=open_dataset):
-    genes = list(dict.fromkeys(g.strip() for g in args.genes.split(",") if g.strip()))
+    regions = parse_regions(getattr(args, "regions", None))
+    region_of = {g: r for r, gs in regions.items() for g in gs}
+    listed = [g.strip() for g in (args.genes or "").split(",") if g.strip()]
+    genes = list(dict.fromkeys(list(region_of) + listed))
     if not genes:
-        raise PanelsError("Give the candidate genes with --genes G1,G2.")
+        raise PanelsError("Give the candidate genes with --regions \"region=G1,G2; region=G3\" or with --genes G1,G2.")
+    limits = figure_limits(args)
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    table, per = [], []
+    table, per, seen = [], [], set()
     for ref in args.datasets:
         cat = opener(ref)
+        if cat.address.address in seen:
+            print(f"note: {cat.address.address} is given twice; it is counted once")
+            continue
+        seen.add(cat.address.address)
         row = index_row(cat) if opener is open_dataset else {}
         e, _ = expansion_factor(cat.address.catalog_id, row.get("platform"))
-        table += gene_rows(cat, genes, row)
+        table += [dict(r, region=region_of.get(r["gene"], "")) for r in gene_rows(cat, genes, row)]
         per.append((cat, row, e))
     _tsv(out_dir / "gene_table.tsv", GENE_TABLE, table)
     width = max(len(r["dataset"]) for r in table)
@@ -1358,12 +1763,57 @@ def run_genes(args, opener=open_dataset):
         hits = [f"{r['gene']} in {r['dataset']}" for r in table if r["state"] == state]
         if hits:
             print(f"{words}: " + ", ".join(hits))
-    TITLES["genes"] = f"Candidate genes in {len(per)} Datasets ({', '.join(genes)})"
+    choice, spec_genes, left_out = None, genes, []
+    address = {cat.address.catalog_id: cat.address.address for cat, _, _ in per}
+    # one Dataset per technology: the first given of each, the others named, with no panel in the started spec
+    tech, first = {}, {}
+    for cat, row, _ in per:
+        d = cat.address.catalog_id
+        tech[d] = technology_name(cat, row)
+        first.setdefault(tech[d].lower(), d)
+    twins = [(d, first[tech[d].lower()]) for d in tech if first[tech[d].lower()] != d]
+    for d, f in twins:
+        print(f"note: {d} is of the same technology as {f} ({tech[d]}); a figure has one panel per technology, and "
+              f"the advice uses {f}, the first given (give {d} first to use it)")
+        left_out.append((address[d], f"another Dataset of {tech[d]}, as {f}; a figure has one panel per technology"))
+    if regions:
+        state = {(r["dataset"], r["gene"]): r["state"] for r in table}
+        ids = [d for d in tech if first[tech[d].lower()] == d]
+        print("by region:")
+        for region, gs in regions.items():
+            print(f"  {region}: measured on every Dataset: "
+                  + (", ".join(g for g in gs if all(state[(d, g)] == MEASURED for d in ids)) or "none of its genes"))
+            for g in gs:
+                lack = [f"{d} ({state[(d, g)]})" for d in ids if state[(d, g)] not in (MEASURED, NO_COUNTS)]
+                unknown = [d for d in ids if state[(d, g)] == NO_COUNTS]
+                if lack:
+                    print(f"    {g}: not measured on {', '.join(lack)}")
+                if unknown:
+                    print(f"    {g}: listed, counts not available on {', '.join(unknown)} (look at the overview)")
+        choice = choose_by_region(regions, ids, lambda d, g: state[(d, g)] in (MEASURED, NO_COUNTS),
+                                  limits["min_panels"], limits["min_regions"], limits["max_genes"],
+                                  unsure=lambda d, g: state[(d, g)] == NO_COUNTS)
+        print("advice: " + choice["advice"])
+        spec_genes = [g for _, g in choice["chosen"]]
+        left_out += [(address[d], why) for d, why in choice["left_out"]]
+    if (choice is None or choice["figure"]) and len(spec_genes) > limits["max_genes"]:
+        print(f"note: panels.yaml lists the first {limits['max_genes']} of the {len(spec_genes)} genes (--max-genes)")
+    beyond = spec_genes[len(COLOURS):limits["max_genes"]]
+    if (choice is None or choice["figure"]) and beyond:
+        print(f"note: {', '.join(beyond)} need{'s' if len(beyond) == 1 else ''} a colour of {'its' if len(beyond) == 1 else 'their'} own in "
+              f"panels.yaml (color: TODO): the script has {len(COLOURS)} colours")
+    TITLES["genes"] = f"Candidate genes in {len(per)} Datasets ({', '.join(regions or genes)})"
     args.datasets = [cat.address.address for cat, _, _ in per]
     tell_log(args.datasets, TITLES["genes"])
     print(out_dir / "gene_table.tsv")
-    for name, text in (("SELECTION.md", selection_text(args.tissue, per, genes, table)),
-                       ("panels.yaml", spec_text(args.tissue, per, genes))):
+    files = [("SELECTION.md", selection_text(args.tissue, per, spec_genes if choice and choice["figure"] else genes,
+                                             table, region_of))]
+    if choice is None or choice["figure"]:
+        files.append(("panels.yaml", spec_text(args.tissue, per, spec_genes, region_of if regions else None,
+                                               left_out, limits["max_genes"])))
+    else:
+        print(f"{out_dir / 'panels.yaml'} was not started: by the advice above this set gives no figure")
+    for name, text in files:
         p = out_dir / name
         if p.exists():
             print(f"{p} is there already and was left as it is")
@@ -1375,20 +1825,21 @@ def run_genes(args, opener=open_dataset):
 
 def run_overview(args, opener=open_dataset, binary=None):
     spec_path = getattr(args, "spec", None)
-    spec = load_spec(spec_path) if spec_path else None
+    spec = load_spec(spec_path, max_genes=None, draft=True) if spec_path else None   # the started spec, as it is
     given = getattr(args, "dataset", None)
     refs = [given] if isinstance(given, str) else list(given or [])
     asked = list(dict.fromkeys(g.strip() for g in (args.genes or "").split(",") if g.strip()))
-    colours = {}
+    colours, most = {}, MAX_GENES
     if spec:
-        colours = {g["gene"].lower(): g["color"] for g in spec["genes"]}
+        colours = {g["gene"].lower(): g["color"] for g in spec["genes"] if g["color"]}
         asked = asked or [g["gene"] for g in spec["genes"]]
         refs = refs or [p["dataset"] for p in spec["panels"]]
+        most = max(MAX_GENES, len(spec["genes"]))         # every gene of the spec, however many it lists
     if not refs:
         raise PanelsError("Give the Datasets with --dataset ADDRESS [ADDRESS ...], or a spec with --spec.")
     genes = asked
-    if not genes or len(genes) > MAX_GENES:
-        raise PanelsError(f"Give 1 to {MAX_GENES} genes with --genes G1,G2.")
+    if not genes or len(genes) > most:
+        raise PanelsError(f"Give 1 to {most} genes with --genes G1,G2.")
     free = [c for c in COLOURS if c not in colours.values()]
     for g in genes:                                # a gene the spec does not colour takes the next free colour
         if g.lower() not in colours:
@@ -1440,7 +1891,7 @@ def run_overview(args, opener=open_dataset, binary=None):
         title = pn["label"] if pn else " · ".join(t for t in (str(row.get("platform") or ""),
                                                               cat.address.catalog_id) if t)
         field = None
-        if pn and tuple(pn["center"]) != (0.0, 0.0) and box is None:      # 0, 0 is the started spec's TODO
+        if pn and tuple(pn["center"]) != UNSET_CENTER and box is None:      # 0, 0 is the started spec's TODO
             e, _ = expansion_factor(cat.address.catalog_id, row.get("platform"), pn["expansion"])
             field = field_corners(pn["center"], spec["field_um"], e, pn["rotate"])
         entries.append({"title": title, "extent": box, "field": field,
@@ -1486,7 +1937,7 @@ def run_overview(args, opener=open_dataset, binary=None):
 
 
 def _parser():
-    p = argparse.ArgumentParser(description="The same structure in every platform at one magnification, with the "
+    p = argparse.ArgumentParser(description="The same regions in every platform at one magnification, with the "
                                             "same few genes: a gene table, working overviews and the panel figure.")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1497,10 +1948,24 @@ def _parser():
         s.add_argument("--punkst", help="the punkst program (default: $CARTOAGENT_PUNKST, an earlier download, "
                        "PATH, else a download; where none can run the molecules are read with Python)")
 
+    def limits(s, where):
+        s.add_argument("--min-panels", type=int, metavar="N", help=f"{where}: a comparison of technologies needs "
+                       f"at least this many panels, one per technology (default {MIN_PANELS})")
+        s.add_argument("--min-regions", type=int, metavar="N", help=f"{where}: a figure whose genes name regions "
+                       f"needs at least this many regions (default {MIN_REGIONS})")
+        s.add_argument("--max-genes", type=int, metavar="N", help=f"{where}: a figure shows at most this many "
+                       f"genes (default {MAX_GENES}; the script has {len(COLOURS)} colours of its own)")
+
     g = sub.add_parser("genes", help="which candidate genes each Dataset has, and how many molecules")
     g.add_argument("--datasets", nargs="+", required=True, metavar="ADDRESS",
                    help="the Datasets, each by the s3:// address of its catalog.yaml")
-    g.add_argument("--genes", required=True, help="candidate genes, comma-separated")
+    g.add_argument("--regions", metavar="TEXT", help="candidate genes by the region each marks, the preferred "
+                   "gene of a region first: \"dentate gyrus=Prox1,Calb1; CA1=Wfs1,Fibcd1\". The command then says, "
+                   "per region, which genes are measured on every Dataset and which Datasets lack the others, "
+                   "gives one line of advice, and starts panels.yaml with one gene per region")
+    g.add_argument("--genes", help="candidate genes, comma-separated (with --regions: further genes for the "
+                   "table, which belong to no region)")
+    limits(g, "for the advice of --regions")
     g.add_argument("--tissue", default="", help="the tissue, for the first lines of SELECTION.md and panels.yaml")
     common(g, "results/cross-platform")
     o = sub.add_parser("overview", help="a working picture of a few genes, to find the field")
@@ -1521,9 +1986,12 @@ def _parser():
     d.add_argument("--spec", required=True, nargs="+", metavar="FILE", help="panels.yaml (see --help of this "
                    "script for its keys). Several specs are drawn one after the other; with --step each is a "
                    "step of its own, named after its folder")
-    d.add_argument("--draw-anyway", action="store_true", help="draw although no main or added gene is measured on "
-                   "every panel, or a panel has fewer than two of the genes; the caption then begins by saying "
-                   "that the figure is not a comparison")
+    d.add_argument("--draw-anyway", action="store_true", help="draw although a rule of a comparison fails (a "
+                   "gene is not measured on every panel, two panels of one technology, fewer technologies or fewer "
+                   "regions than the minimum, a region with two genes, a field without molecules of the genes); "
+                   "the caption then begins by saying that the figure is not a comparison, and the step is working "
+                   "material. A spec that still holds TODO values is never drawn")
+    limits(d, "for the check before drawing")
     d.add_argument("--no-field-picture", action="store_true", help="do not draw field_locations.png (each "
                    "Dataset's whole Sample with the field as a box); it reads a thinned copy of every Sample")
     d.add_argument("--only", action="append", metavar="LABEL", help="draw again only the panel with this label "
@@ -1590,7 +2058,9 @@ def _one_step_per_spec(argv):
     for sp, tag in zip(ns.spec, tags):
         line = ["draw", "--spec", sp, "--work", ns.work] + (["--punkst", ns.punkst] if ns.punkst else []) \
             + (["--out-dir", ns.out_dir] if ns.out_dir else []) + (["--draw-anyway"] if ns.draw_anyway else []) \
-            + (["--no-field-picture"] if ns.no_field_picture else []) + rest \
+            + (["--no-field-picture"] if ns.no_field_picture else []) \
+            + [x for key in ("min_panels", "min_regions", "max_genes") if getattr(ns, key) is not None
+               for x in (f"--{key.replace('_', '-')}", str(getattr(ns, key)))] + rest \
             + [flag, "-".join(t for t in (name, safe_name(tag)) if t)]
         out.append(line)
     return out
@@ -1605,7 +2075,7 @@ def draw_as_steps(lines, run_one):
     SPEC_IN_ERRORS = True
     try:
         for line in lines:
-            TITLES["draw"] = "The same structure in every platform"
+            TITLES["draw"] = "The same regions in every platform"
             STEP_ROLES["draw"] = "result"
             rc = run_one(line) or 0
             if rc:

@@ -14,16 +14,30 @@ description: >
 
 Use this for every analysis of more than one step, together with the skill that does the analysis. It says where
 the files go, how to show them in the chat, and how to hand them over. The full page is
-[docs/presenting_results.md](../../docs/presenting_results.md); read it when a case here is not clear.
+`docs/presenting_results.md` of the cartoagent-lite folder (`$LITE` below); read it when a case here is not clear.
 
 **Where it runs.** Anywhere. The scripts are in `cartoagent_lite/`; no network is needed for the page.
+
+**Paths.** Set `LITE` once to the cartoagent-lite folder, two folders above this skill's folder
+(`<this skill's folder>/../..`).
+
+The cartoagent-lite folder is the one that holds `cartoagent_lite/` and `AGENTS.md`. When this skill's folder was
+reached through a link (`.agents/skills/<name>` is one), resolve the link first, and never cut folder names off the
+path as text: `(cd -P "<this skill's folder>/../.." && pwd)` works on macOS and Linux and prints the full path of
+the folder two above the real skill folder. If the check below fails, find the folder that holds both and set
+`LITE` to its full path.
+
+```bash
+LITE=<that folder>
+test -f "$LITE/cartoagent_lite/report.py" || echo "Wrong folder: LITE must hold cartoagent_lite/ and AGENTS.md"
+```
 
 ## 1 · Number the steps
 
 Give every script the same results folder and a step name:
 
 ```bash
-python3 cartoagent_lite/<script>.py ... --out-dir results --work work --step NAME --title "One line on what this makes"
+python3 "$LITE/cartoagent_lite/<script>.py" ... --out-dir results --work work --step NAME --title "One line on what this makes"
 ```
 
 - The files of that run go to `results/01-NAME/`, the next run to `results/02-.../`, and so on.
@@ -90,15 +104,16 @@ What this step shows.
 - What was not checked, what is a draft, what not to trust.
 ```
 
-**The summary gives the answer.** Write one line for each question the user asked, or for each set that was
-compared: what it is, the answer, and the step that shows it. For a comparison, say where the thing is clear,
+**The summary gives the answer.** Write one line for each question the user asked; in a comparison of sets, one
+line for each set with a figure (what it is, the answer, and the step that shows it) and one line for each set
+without a figure, with the reason (the rule it failed). For a comparison, say where the thing is clear,
 where it is faint, and where it is absent or was not compared. Counts of a search, settings, code and file paths
 do not belong in the summary; put them in the note of their step.
 
 Then build the two files and read what the script prints:
 
 ```bash
-python3 cartoagent_lite/report.py results
+python3 "$LITE/cartoagent_lite/report.py" results
 ```
 
 - `results/<name>-summary.html`: the page to view. One file with your summary, a list of the main figures, the
@@ -136,7 +151,7 @@ an upload: do it. You often cannot tell which product you run in, so do this eve
 
 On the user's own computer the two full paths are enough. In a cloud session or a chat sandbox the files are on
 a computer that is cleared after a time without use: hand them over at once and say so.
-[docs/presenting_results.md](../../docs/presenting_results.md) says what is known about each product.
+`$LITE/docs/presenting_results.md` says what is known about each product.
 
 Then, in the chat, in this order:
 

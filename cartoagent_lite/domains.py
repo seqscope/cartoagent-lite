@@ -19,7 +19,7 @@ expected cycle is: run -> inspect metrics + local render (and/or upload the
 candidate to an unsaved CartoScope session) -> adjust parameters -> re-run ->
 only then label classes and save a bookmark.
 
-Input is the per-hexagon factor layer shipped with every CartoStore catalog
+Input is the per-hexagon factor layer published with every CartoStore catalog
 (the file its catalog.yaml names under `hex`, or under `hex_coarse` in older
 catalogs; never `hex_fine`, whose hexagons overlap), read over https with
 cartoagent_lite.pmtiles_read (the table `pmpoint export-polygon` writes, same
@@ -678,7 +678,7 @@ def main(argv=None):
     ap.add_argument("--min-hex", type=int, default=None, help="min hexagons per domain (default: the profile's domains.min_hex)")
     ap.add_argument("--alpha", type=float, default=None,
                     help="alpha-shape radius in dataset coordinate units "
-                         "(um for the shipped catalogs; default: the profile's domains.alpha)")
+                         "(um for the catalogs listed in data/catalogs.json; default: the profile's domains.alpha)")
     ap.add_argument("--link-factor", type=float, default=None,
                     help="CC link radius / hex pitch (default: the profile's domains.link_factor)")
     ap.add_argument("--cos-cut", type=float, default=None, help="UPGMA cos_sqrtP merge cut (default: the profile's domains.cos_cut)")
@@ -792,7 +792,7 @@ def main(argv=None):
     stem = f"partition_{args.model}_s{args.smooth}_m{args.min_hex}"
     note = (f"FICTURE {args.model} argmax + {args.smooth}x 6NN majority, "
             f"min {args.min_hex} hex, alpha={args.alpha} dataset units "
-            f"(um for the shipped catalogs), cos_cut={args.cos_cut}")
+            f"(um for the catalogs listed in data/catalogs.json), cos_cut={args.cos_cut}")
     gj = build_partition_geojson(xy, P, factor_ids, dom, cls_of, n_domains,
                                  args.alpha, labels, alias_map, note)
     gj_path = os.path.join(args.workdir, stem + ".geojson")

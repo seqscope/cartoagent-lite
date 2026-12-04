@@ -4,13 +4,17 @@
 """The cross-platform commands with the session log and report.py, as the commands page of skill
 cross-platform-benchmark runs them:
 
-- genes, then draw, each with --out-dir results --step NAME: the gene table, SELECTION.md and the spec are files
-  of step 1 on the page, and the figure is step 2, a result listed under "Main figures";
+- one set is two steps: genes (by region) with --out-dir results --step NAME, the overview sheet drawn into that
+  step's folder with no --step (the same step again, no folder of its own), and draw with --step: the gene table,
+  SELECTION.md, the spec and the overview are files of step 1 on the page, and the figure is step 2, a result
+  listed under "Main figures", titled from its regions; two panels only stop at the default of three; the
+  started spec drawn as it is stops; a region taken out and the figure drawn again into its step keeps the step's
+  number and takes the new title;
 - a draw with no --out-dir and no --step on the spec inside the gene table's step folder stops with one sentence
   that names that step, and is not filed as that step again;
 - several specs with --step: the error of a spec that is not drawn names the spec, and a last line names every
   such spec;
-- a spec with one panel is not drawn (a comparison needs two Datasets), and drawn all the same says so;
+- a spec with one panel is not drawn, and drawn all the same says so;
 - the panel labels of a started spec: the technology as the survey names it, never the same label twice, and the
   stop for two equal labels names the label;
 - report.py: an unpacked results ZIP gets back the file names the log has; without Pillow the notes say that
@@ -47,9 +51,10 @@ TMP = os.path.realpath(tempfile.mkdtemp(prefix="cross-platform-join-test-"))
 def run_script(argv, opener):
     """platform_panels.py as its __main__ runs it (the session log around main), on the toy Datasets. Returns
     (exit code, printed, printed on stderr)."""
-    genes, draw = P.run_genes, P.run_draw
+    genes, draw, overview = P.run_genes, P.run_draw, P.run_overview
     P.run_genes = lambda args: genes(args, opener=opener)
     P.run_draw = lambda args: draw(args, opener=opener, binary=False)
+    P.run_overview = lambda args: overview(args, opener=opener, binary=False)
     saved = list(sys.argv)
     out, err = io.StringIO(), io.StringIO()
     try:
@@ -64,45 +69,78 @@ def run_script(argv, opener):
                     return SL.run(P.main, P.TITLES, role=P.STEP_ROLES)
                 rc = P.draw_as_steps(lines, one)
     finally:
-        P.run_genes, P.run_draw = genes, draw
+        P.run_genes, P.run_draw, P.run_overview = genes, draw, overview
         sys.argv[:] = saved
     return rc, out.getvalue(), err.getvalue()
 
 
 def check_the_steps_of_the_commands_page():
-    cats = TP.datasets()
+    """One set, as the commands page says: one working step (the gene table by region, and the overview sheet
+    drawn into the same step folder) and one figure step, with every default of the script."""
+    cats = TP.three_datasets()
     P.tile_source = lambda catalog, file: catalog.local
     opener = cats.__getitem__
     root = os.path.join(TMP, "flow", "results")
     work = os.path.join(TMP, "flow", "work")
-    rc, out, err = run_script(["genes", "--tissue", "toy kidney", "--datasets", *cats, "--genes", "Nphs2,Ptgds,Umod",
+    rc, out, err = run_script(["genes", "--tissue", "toy kidney", "--datasets", *cats, "--regions",
+                               "glomerulus=Nphs2,Ptgds; thick ascending limb=Umod",
                                "--out-dir", root, "--work", work, "--step", "genes"], opener)
-    assert rc == 0 and "step 1: Candidate genes in 2 Datasets" in out, (out, err)
-    spec = os.path.join(root, "01-genes", "panels.yaml")
-    assert os.path.isfile(spec) and os.path.isfile(os.path.join(root, "01-genes", "SELECTION.md"))
-    with open(spec, "w", encoding="utf-8") as fh:       # the agent completes the started spec
-        fh.write(TP.SPEC)
+    assert rc == 0 and "step 1: Candidate genes in 3 Datasets (glomerulus, thick ascending limb)" in out, (out, err)
+    assert "advice: one figure on 3 technologies with glomerulus: Ptgds; thick ascending limb: Umod\n" in out, out
+    step = os.path.join(root, "01-genes")
+    spec = os.path.join(step, "panels.yaml")
+    assert os.path.isfile(spec) and os.path.isfile(os.path.join(step, "SELECTION.md"))
 
-    # the first draw example of the page before this change: no --out-dir, no --step. It must not become "step 1
-    # again" under the gene table's title; it stops before reading anything and says what to give
+    # the overview sheet of the started spec, drawn into the gene table's folder with no --step: the same step
+    rc, out, err = run_script(["overview", "--spec", spec, "--out-dir", step, "--work", work], opener)
+    assert rc == 0 and "step 1 again" in out and "Datasets on one sheet" in out, (out, err)
+    assert os.path.isfile(os.path.join(step, "overview.png")) and os.path.isfile(os.path.join(step, "overview.md"))
+    log = SL.read_log(root)
+    assert [(e["step"], e["command"], e.get("role")) for e in log] == [(1, "genes", "working"),
+                                                                       (1, "overview", "working")], log
+    assert sorted(os.listdir(root)) == ["01-genes", "results.log.jsonl"], "no second folder for the overview"
+    # the started spec, drawn as it is, stops before anything is read: its centres are still [0, 0]
+    rc, out, err = run_script(["draw", "--spec", spec, "--out-dir", root, "--work", work, "--step", "figure",
+                               "--no-field-picture", "--draw-anyway"], opener)
+    assert rc == 2 and "is still [0, 0], the value the gene table leaves to be filled in" in err, (out, err)
+    assert sorted(n for n in os.listdir(root) if n[:2].isdigit()) == ["01-genes"] and \
+        len(SL.read_log(root)) == 2, "a draw that stopped makes no step"
+    with open(spec, "w", encoding="utf-8") as fh:       # the agent completes the started spec: the centres
+        fh.write(TP.REGION_SPEC)
+    # ... and once more with the fields, still the same step
+    rc, out, err = run_script(["overview", "--spec", spec, "--out-dir", step, "--name", "fields", "--work", work],
+                              opener)
+    assert rc == 0 and "step 1 again" in out and os.path.isfile(os.path.join(step, "fields.png")), (out, err)
+
+    # a draw with no --out-dir and no --step must not become "step 1 again" under the gene table's title; it
+    # stops before reading anything and says what to give
     rc, out, err = run_script(["draw", "--spec", spec, "--work", work, "--no-field-picture"], opener)
     assert rc == 2 and "again" not in out, (out, err)
     assert err.startswith("error: ") and err.count("\n") == 1, err
-    assert "lies in the folder of step 1 (Candidate genes in 2 Datasets" in err and "--step figure" in err, err
-    assert not os.path.exists(os.path.join(root, "01-genes", "figure.png"))
-    assert [e["step"] for e in SL.read_log(root)] == [1], "a draw that stopped is no line of the log"
+    assert "lies in the folder of step 1 (" in err and "--step figure" in err, err
+    assert not os.path.exists(os.path.join(step, "figure.png"))
+    assert [e["step"] for e in SL.read_log(root)] == [1, 1, 1], "a draw that stopped is no line of the log"
 
-    # as the page says now: a step of its own, with the role of a result
+    # the figure: a step of its own, with the role of a result, and the title built from the regions
     rc, out, err = run_script(["draw", "--spec", spec, "--out-dir", root, "--work", work, "--step", "figure",
                                "--no-field-picture"], opener)
-    assert rc == 0 and "step 2: a toy glomerulus on 2 technologies" in out, (out, err)
+    assert rc == 0 and "step 2: toy kidney: glomerulus, thick ascending limb on 3 technologies" in out, (out, err)
     log = SL.read_log(root)
-    assert [(e["step"], e["command"], e.get("role")) for e in log] == [(1, "genes", "working"), (2, "draw", "result")]
+    assert [(e["step"], e["command"], e.get("role")) for e in log][-1] == (2, "draw", "result")
+    assert sorted(n for n in os.listdir(root) if n[:2].isdigit()) == ["01-genes", "02-figure"], \
+        "one working step and one figure step for the set"
     # drawn again with --only into the figure's own step: the same step, still a result
     rc, out, err = run_script(["draw", "--spec", spec, "--out-dir", os.path.join(root, "02-figure"), "--work", work,
                                "--only", "Platform B, targeted", "--no-field-picture"], opener)
     assert rc == 0 and "step 2 again" in out, (out, err)
     assert SL.read_log(root)[-1].get("role") == "result"
+    # two of the three Datasets only: the default of three panels stops the figure, and the option states two
+    with open(os.path.join(root, "two.yaml"), "w", encoding="utf-8") as fh:
+        fh.write(TP.REGION_SPEC.split("  - label: Platform E")[0])
+    rc, out, err = run_script(["draw", "--spec", os.path.join(root, "two.yaml"), "--out-dir", root, "--work", work,
+                               "--step", "two", "--no-field-picture"], opener)
+    assert rc == 2 and "needs at least 3 (option --min-panels)" in err and err.count("\n") == 1, err
+    os.remove(os.path.join(root, "two.yaml"))
 
     info = {}
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -110,9 +148,25 @@ def check_the_steps_of_the_commands_page():
     page = open(os.path.join(root, "flow-summary.html"), encoding="utf-8").read()
     md = open(os.path.join(root, "index.md"), encoding="utf-8").read()
     assert info["main"] == [2] and "Main figures" in page, info
-    for name in ("01-genes/gene_table.tsv", "01-genes/SELECTION.md", "01-genes/panels.yaml"):
+    for name in ("01-genes/gene_table.tsv", "01-genes/SELECTION.md", "01-genes/panels.yaml", "01-genes/overview.png",
+                 "01-genes/fields.png"):
         assert name in md, name
-    assert "no longer there" not in md
+    assert "no longer there" not in md and "\n- 3. " not in md, md[:900]
+    assert "\n- 1. Candidate genes in 3 Datasets (glomerulus, thick ascending limb) (working material)\n" in md
+    assert "\n- 2. toy kidney: glomerulus, thick ascending limb on 3 technologies\n" in md, md[:900]
+
+    # a region taken out after the check by eye, and the figure drawn once more into its own step: the step keeps
+    # its number, and its title is what the figure shows now (not the title that named the region taken out)
+    with open(spec, "w", encoding="utf-8") as fh:
+        fh.write(TP.REGION_SPEC.split("  - gene: Umod")[0] + "panels:" + TP.REGION_SPEC.split("panels:")[1])
+    rc, out, err = run_script(["draw", "--spec", spec, "--out-dir", os.path.join(root, "02-figure"), "--work", work,
+                               "--no-field-picture", "--min-regions", "1"], opener)
+    assert rc == 0 and "step 2 again: toy kidney: glomerulus on 3 technologies" in out, (out, err)
+    assert SL.read_log(root)[-1]["title"] == "toy kidney: glomerulus on 3 technologies"
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        R.build(root, name="flow", with_zip=False, report=info)
+    md = open(os.path.join(root, "index.md"), encoding="utf-8").read()
+    assert "\n- 2. toy kidney: glomerulus on 3 technologies\n" in md and "\n- 3. " not in md, md[:900]
 
 
 def check_several_specs_name_the_one_not_drawn():
@@ -123,16 +177,17 @@ def check_several_specs_name_the_one_not_drawn():
     base = os.path.join(TMP, "sets")
     good = os.path.join(base, "specs", "glom", "panels.json")
     bad = os.path.join(base, "specs", "nogene", "panels.json")
-    for path, spec in ((good, raw), (bad, dict(raw, genes=[g for g in raw["genes"] if g["gene"] == "Nphs2"]))):
+    for path, spec in ((good, dict(raw, genes=raw["genes"][1:])),      # Ptgds and Umod: on both Datasets
+                       (bad, dict(raw, genes=[g for g in raw["genes"] if g["gene"] == "Nphs2"]))):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(spec, fh)
     root = os.path.join(base, "results")
     rc, out, err = run_script(["draw", "--spec", bad, good, "--out-dir", root, "--work", os.path.join(base, "work"),
-                               "--step", "figure", "--no-field-picture"], opener)
+                               "--step", "figure", "--no-field-picture", "--min-panels", "2"], opener)
     lines = err.strip().splitlines()
     assert rc == 2 and len(lines) == 2, err
-    assert lines[0].startswith(f"error: {bad}: Not drawn, because"), lines[0]
+    assert lines[0].startswith(f"error: {bad}: Not drawn. Nphs2 is not measured on 'Platform B, targeted'"), lines[0]
     assert lines[1].startswith(f"error: 1 of the 2 specs gave no figure ({bad})") and "notes" in lines[1], lines[1]
     assert "step 1: a toy glomerulus on 2 technologies" in out, out
     assert [e["folder"] for e in SL.read_log(root)] == ["01-figure-glom"]
@@ -150,13 +205,13 @@ def check_one_panel_is_no_comparison():
         json.dump(dict(raw, panels=raw["panels"][:1]), fh)
     a = TP.args(spec=path, no_field_picture=True)
     msg = TP.raises(lambda: P.run_draw(a, opener=opener, binary=False))
-    assert msg.startswith("Not drawn, because the spec has one panel") and "--draw-anyway" in msg, msg
+    assert msg.startswith("Not drawn. The spec has one panel") and "--draw-anyway" in msg, msg
     assert os.listdir(os.path.dirname(path)) == ["panels.json"]
     with contextlib.redirect_stdout(io.StringIO()):
         assert P.run_draw(TP.args(spec=path, no_field_picture=True, draw_anyway=True), opener=opener,
                           binary=False) == 0
     cap = open(os.path.join(TMP, "single", "figure.caption.md"), encoding="utf-8").read()
-    assert "**Not a comparison of like with like: the spec has one panel" in cap, cap[:300]
+    assert "**Not a comparison of like with like.** The spec has one panel" in cap, cap[:300]
     assert "in 1 Dataset.**" in cap and "1 Datasets" not in cap
     assert P.TITLES["draw"] == "a toy glomerulus: 1 panel, not a comparison (drawn anyway)", P.TITLES["draw"]
     assert P.STEP_ROLES["draw"] == "working", "a picture that is not a comparison is no main figure"
@@ -179,7 +234,8 @@ def check_panel_labels():
     assert P.panel_labels(twins) == ["Xenium, set-1", "Xenium, set-2"], P.panel_labels(twins)
     assert P.panel_labels([(cat(4), {}, 1)]) == ["set-4"], "no index row: the Dataset id"
     # the spec the gene table starts is accepted by draw's check of the labels
-    spec = P.spec_text("pancreas", rows, ["INS", "GCG"]).replace("center: [0, 0]", "center: [1, 1]")
+    spec = P.spec_text("pancreas", rows, ["INS", "GCG"]).replace("center: [0, 0]", "center: [1, 1]") \
+        .replace("TODO", "x")
     path = os.path.join(TMP, "labels.yaml")
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(spec)

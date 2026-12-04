@@ -23,6 +23,8 @@ id and zoom, how to read a large result, and which commands make or read the ROI
 **Where it runs.** A browser on the user's machine with CartoScope open, driven with Playwright (an MCP server) or
 Claude in Chrome. Not in a hosted session: it has no browser of the user's. Anything that needs no live session
 (ROIs from a Bookmark file, composition, maps) is done without a browser.
+When no browser tool is available, stop at once, say that this skill needs a browser the user is signed in to,
+and name what works without one: reading ROIs from a Bookmark file, and composition and maps for ROI files.
 
 ## Rules for the user's browser
 

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "cartoagent-lite",
+  "displayName": "cartoagent-lite",
+  "version": "0.1.0",
+  "description": "Skills and Python scripts to analyse spatial-omics Datasets of CartoStore and CartoScope: find a Dataset, define regions, draw maps and compare models.",
+  "suggestedPrompts": [
+    "Which Samples and factor models does s3://cartostore/data/batch=2026_05/xenium-geo-public-dataset-collection/xenium-human-kidney-igan-bull2024-20260615-sc/catalog.yaml have?",
+    "Draw the marker-gene dot plot of one model of s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml",
+    "Which tissues in CartoStore have comparable Datasets on three or more technologies?"
+  ],
+  "author": {
+    "name": "ChangHee Lee"
+  },
+  "homepage": "https://github.com/seqscope/cartoagent-lite",
+  "repository": "https://github.com/seqscope/cartoagent-lite",
+  "license": "MIT",
+  "keywords": ["spatial-omics", "spatial-transcriptomics", "cartoscope", "cartostore", "punkst"]
+}

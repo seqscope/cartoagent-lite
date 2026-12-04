@@ -111,8 +111,9 @@ What this step shows.
 ```
 
 **The summary gives the answer.** It is the first thing read, and often the only thing. Write one line for each
-question the user asked, or for each set that was compared: what it is, the answer, and the number of the step
-that shows it. For a comparison across technologies the answer says where the structure is clear, where it is
+question the user asked; in a comparison of sets, one line for each set with a figure (what it is, the answer, and
+the number of the step that shows it) and one line for each set without a figure, with the reason (the rule it
+failed). For a comparison across technologies the answer says where the structure is clear, where it is
 faint, and where it is absent or was not compared. Do not fill the summary with how the work was done: counts of
 a search, settings, code and file paths belong in the note of their step. The page puts a list "Main figures"
 under the summary by itself, with a link to every result step.

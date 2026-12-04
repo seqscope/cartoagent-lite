@@ -4,7 +4,9 @@
 #   (cartoagent, Apache-2.0). See PROVENANCE.tsv.
 """The files through which a coding agent gets cartoagent-lite's instructions and skills: AGENTS.md, the skill
 links in .agents/skills (Codex), the front matter every agent accepts, and the plugin files of Claude Code
-(.claude-plugin/) and Codex (.codex-plugin/, .agents/plugins/), which must agree. Reads the checkout only.
+(.claude-plugin/) and Codex (.codex-plugin/, .agents/plugins/), which must agree; and the lines by which every
+skill finds the scripts, also from a skill folder reached through a link. Reads the checkout only. The manifest
+for Google Antigravity has its own test, tests/test_antigravity_plugin.py.
 
 Run: python3 tests/test_agent_files.py   (needs pyyaml)
 """
@@ -28,6 +30,16 @@ MAX_DESCRIPTIONS_TOTAL = 16_000      # all skills: about what Codex (2% of the c
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 INSTRUCTION_NAMES = {"agents.md", "claude.md", "gemini.md"}
 SKIP_DIRS = {".git", ".venv", "local", "work", "node_modules", "__pycache__"}
+# How a skill finds the cartoagent-lite folder: the same words in every skill (white space aside).
+FIND_THE_FOLDER = (
+    "The cartoagent-lite folder is the one that holds `cartoagent_lite/` and `AGENTS.md`. When this skill's folder "
+    "was reached through a link (`.agents/skills/<name>` is one), resolve the link first, and never cut folder "
+    "names off the path as text: `(cd -P \"<this skill's folder>/../..\" && pwd)` works on macOS and Linux and "
+    "prints the full path of the folder two above the real skill folder. If the check below fails, find the folder "
+    "that holds both and set `LITE` to its full path.")
+CHECK_LINE = re.compile(r'^test -f "\$LITE/(cartoagent_lite|js)/(\w+\.(?:py|js))" \|\| '
+                        r'echo "Wrong folder: LITE must hold cartoagent_lite/ and AGENTS\.md"$', re.M)
+PATHS_IN_SKILL_MD = ("cartoscope-annotate-roi", "cartoscope-xr-segmentation", "present-results")   # no lite.md
 
 
 def skill_names():
@@ -64,7 +76,8 @@ def check_links_are_not_hidden_from_git():
     if not os.path.exists(os.path.join(REPO, ".git")):
         return                                    # a copy of the files without git: nothing to ask
     paths = [f".agents/skills/{n}" for n in skill_names()] + [
-        "AGENTS.md", ".agents/plugins/marketplace.json", ".codex-plugin/plugin.json"]
+        "AGENTS.md", ".agents/plugins/marketplace.json", ".codex-plugin/plugin.json",
+        ".antigravity-plugin/plugin.json"]
     try:
         r = subprocess.run(["git", "-C", REPO, "check-ignore", "--no-index", *paths], capture_output=True, text=True)
     except OSError:
@@ -122,6 +135,48 @@ def check_skills_name_no_agent_variable():
                     assert word not in text, f"{os.path.relpath(path, REPO)} uses {word}"
 
 
+def check_skills_find_the_folder():
+    """Every skill says in the same words how to find the cartoagent-lite folder, and checks it with one line
+    that names a file that exists and says what to do when it fails. A skill folder under .agents/skills is a
+    link: going up two folders in the text of that path ends in .agents/, so the link is resolved first."""
+    pages = {n: ("reference", "lite.md") for n in skill_names()
+             if os.path.isfile(os.path.join(SKILLS, n, "reference", "lite.md"))}
+    pages.update({n: ("SKILL.md",) for n in PATHS_IN_SKILL_MD})
+    assert sorted(pages) == skill_names(), f"no page with the paths: {sorted(set(skill_names()) - set(pages))}"
+    for name, parts in sorted(pages.items()):
+        where = "/".join(("skills", name) + parts)
+        text = read("skills", name, *parts)
+        plain = " ".join(re.sub(r"^> ?", "", text, flags=re.M).split())        # the two Paths blocks are quoted
+        assert FIND_THE_FOLDER in plain, f"{where}: the paragraph on finding the cartoagent-lite folder changed"
+        assert "<this skill's folder>/../.." in plain and "LITE=<that folder>" in plain, where
+        lines = CHECK_LINE.findall(re.sub(r"^> ?", "", text, flags=re.M))
+        assert len(lines) == 1, f"{where}: one check line after LITE=, with what to do when it fails"
+        assert os.path.isfile(os.path.join(REPO, *lines[0])), f"{where}: the check names a missing file {lines[0]}"
+        assert "is not the cartoagent-lite folder" not in text and "/path/to/cartoagent-lite" not in text, where
+    for name in skill_names():                       # no script and no page by a path relative to the skill
+        skill_dir = os.path.join(SKILLS, name)
+        for folder, dirs, files in os.walk(skill_dir):   # SKILL.md and every page under reference/
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for f in files:
+                if not f.endswith(".md"):
+                    continue
+                path = os.path.join(folder, f)
+                where = os.path.relpath(path, REPO)
+                with open(path, encoding="utf-8") as fh:
+                    text = fh.read()
+                assert not re.search(r"python3? (cartoagent_lite|scripts)/", text), \
+                    f"{where}: run scripts as \"$LITE/cartoagent_lite/...\""
+                for target in re.findall(r"\]\((\.\.?/[^)#\s]*)", text):
+                    inside = os.path.normpath(os.path.join(folder, target))
+                    assert inside == skill_dir or inside.startswith(skill_dir + os.sep), \
+                        f"{where}: name a page of the repository under $LITE, not by a relative link ({target})"
+    # the link form does what the paragraph says (where the checkout has its links)
+    link = os.path.join(LINKS, skill_names()[0])
+    if os.path.islink(link):
+        assert os.path.realpath(os.path.join(link, "..", "..")) == os.path.realpath(REPO)
+        assert os.path.normpath(os.path.join(link, "..", "..")) != REPO, "cut as text, the path ends in .agents/"
+
+
 def check_plugin_files_agree():
     """The plugin of Claude Code and the plugin of Codex are one plugin: the same name, description, licence,
     repository and author, and the same version handling (neither states a version, so an install follows the
@@ -158,11 +213,30 @@ def check_readme_says_how():
                    "codex plugin add cartoagent-lite@cartoagent-lite", "cartostore.s3.amazonaws.com",
                    "release-assets.githubusercontent.com", "AGENTS.md"):
         assert needle in text, f"README, Use with Codex: {needle}"
+    assert "\n## Use with Google Antigravity\n" in text
+    part = text[text.index("\n## Use with Google Antigravity\n"):]
+    part = part[:part.index("\n## ", 4)]
+    for needle in (".antigravity-plugin/plugin.json", "agy plugin install https://github.com/seqscope/cartoagent-lite",
+                   "agy plugin validate", "antigravity.google.com", "Not yet tried", "git archive",
+                   "https://antigravity.google/docs/"):
+        assert needle in part, f"README, Use with Google Antigravity: {needle}"
+    for invented in ("Antigravity Web", "Antigravity Cloud"):
+        assert invented not in part, f"README, Use with Google Antigravity: {invented}"
+    # Google recommends validate without --strict for a repository that serves several tools: no command line
+    # (in a code block or in backticks, with any path) may pass it
+    strict = re.search(r"agy plugin validate[^\n`]*--strict", text)
+    assert not strict, f"README: {strict.group(0)!r}; run agy plugin validate without --strict here"
+    # facts that rest on Google's pages, kept as they are (each was once missing or linked to the wrong page)
+    for needle in ("rolling out gradually", "build-plugins#publish-to-the-antigravity-marketplace",
+                   "select your fork", "`cartoagent-lite/skills/<name>/`"):
+        assert needle in part, f"README, Use with Google Antigravity: {needle}"
+    assert "attach `seqscope/cartoagent-lite` or" not in part, "Google's page does not say another owner's repository can be attached"
 
 
 def main():
     checks = [check_every_skill_is_linked, check_links_are_not_hidden_from_git, check_agents_md, check_front_matter,
-              check_skills_name_no_agent_variable, check_plugin_files_agree, check_readme_says_how]
+              check_skills_name_no_agent_variable, check_skills_find_the_folder, check_plugin_files_agree,
+              check_readme_says_how]
     for check in checks:
         check()
         print(f"  ok: {check.__name__[6:]}")

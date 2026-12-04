@@ -26,16 +26,27 @@ A batch change in the user's browser: rules in skill `cartoscope-roi-geojson` (R
 > cartoagent-lite root: the folder that holds `cartoagent_lite/`, two folders above this skill's folder
 > (`<this skill's folder>/../..`), for the installed plugin and for a checkout alike. Your coding agent says where
 > this skill's folder is: Claude Code as the skill's base directory when it loads the skill, Codex as the path of
-> this `SKILL.md` in its list of skills. Set `LITE` once to that root and run modules as
-> `python3 "$LITE/cartoagent_lite/<module>.py"`:
+> this `SKILL.md` in its list of skills.
+>
+> The cartoagent-lite folder is the one that holds `cartoagent_lite/` and `AGENTS.md`. When this skill's folder was
+> reached through a link (`.agents/skills/<name>` is one), resolve the link first, and never cut folder names off the
+> path as text: `(cd -P "<this skill's folder>/../.." && pwd)` works on macOS and Linux and prints the full path of
+> the folder two above the real skill folder. If the check below fails, find the folder that holds both and set
+> `LITE` to its full path.
+>
+> Set `LITE` once to that folder and run modules as `python3 "$LITE/cartoagent_lite/<module>.py"`:
 >
 > ```bash
 > LITE=<that folder>
-> test -f "$LITE/cartoagent_lite/roi_annotate.py" || echo "LITE is not the cartoagent-lite folder"
+> test -f "$LITE/cartoagent_lite/roi_annotate.py" || echo "Wrong folder: LITE must hold cartoagent_lite/ and AGENTS.md"
 > ```
 
 Thin orchestration over the cartoagent-lite JS modules. Library semantics (traversal
 guards, selectors, retry logic, timings) live in `js/` — never inline them here.
+
+When no browser tool is available, stop at once, say that this skill needs a browser the user is signed in to,
+and name what works without one: for ROI files the user gives, the composition and top genes
+(`cartoagent_lite/roi_annotate.py`) and the attribution per factor (`cartoagent_lite/conditional.py`).
 
 ## Headless first — do not open a browser you do not need
 

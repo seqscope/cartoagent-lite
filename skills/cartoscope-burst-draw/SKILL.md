@@ -25,6 +25,9 @@ calibration (`cal`), and which steps it can skip.
 
 **Where it runs.** A browser on the user's machine with CartoScope open, driven with Playwright or
 Claude in Chrome. Freehand drawing needs the user's own browser; nothing of it runs in a hosted session.
+When no browser tool is available, stop at once, say that this skill needs a browser the user is signed in to,
+and name what works without one: the correction of ROIs that were already downloaded (step 4), and ROI files a
+program writes.
 
 ## Session setup
 

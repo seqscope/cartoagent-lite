@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-12-02 (the catalog survey). Transform: author. Standard library
 #   only; offline (made-up index rows and gene count files).
-"""catalog_survey: the shipped settings are read and hold every rule; each exclusion rule gives its decision and
+"""catalog_survey: the settings file data/catalog_survey.yaml is read and hold every rule; each exclusion rule gives its decision and
 its reason; technologies, stages, tissues and organism groups; which sets qualify and how they are ranked; the gene
 count files are read once, with one line per failure; a user's settings file changes a rule; a Dataset whose stage
 is not stated is marked and goes with the adult ones, a postnatal day is not adult; likely duplicate deposits are
 marked and kept; sections of one part of an organ are counted apart; the Datasets of the ranked sets come first;
-the script writes its four files; and the rules page of the skill states every setting with its shipped value.
+the figure rule (technologies with a normal section of the whole organ, counted per technology; the same_region
+values that pass; one day for embryonic and fetal sets, the day it counts and only that day's technologies and
+Datasets) with its options, its columns (which Datasets count, per Dataset and per set) and its few lines in
+SURVEY.md and in the printed summary; a day written two ways is one day, a name with two days has none; a stage or
+same-region value no set can have, and part of ranking or figure_rule in a user's file, stop the run; a set that
+meets the figure rule under the listing minimum keeps its Datasets in SURVEY.md; the script writes its four files; the rules page of the skill states every setting with
+its value in the settings file; and no text says "shipped".
 
 Run: python3 tests/test_catalog_survey.py
 """
@@ -89,7 +95,7 @@ def raises(fn):
 
 
 def check_settings():
-    """The shipped file is read by lite's own reader, holds every key, and PyYAML reads the same values."""
+    """The settings file is read by lite's own reader, holds every key, and PyYAML reads the same values."""
     st = settings()
     assert sorted(st) == sorted(S.TOP_KEYS), sorted(st)
     assert st["minimum_technologies"] == 2 and st["ranking"]["whole_transcriptome_min_genes"] == 10000
@@ -99,6 +105,9 @@ def check_settings():
     assert st["exclude"]["protein"]["channel_prefix"] == "p-" and st["mixed_organism_mark"] == "+"
     assert st["technology"]["chemistry"][0]["label"] == "3'"
     assert st["tissue_merge"]["olfactory bulb"] == "brain" and st["same_region"][0]["value"] == "same"
+    F = st["figure_rule"]
+    assert (F["minimum_technologies"], F["same_region"], F["one_day_stages"]) == (3, ["same"], ["embryonic", "fetal"])
+    assert sorted(F) == sorted(S.FIGURE_KEYS)
     assert miniyaml.load(miniyaml.dump(st)) == st, "the settings a run writes can be given back with --settings"
     try:
         import yaml
@@ -106,7 +115,7 @@ def check_settings():
         yaml = None
     if yaml is not None:
         with open(S.DEFAULT_SETTINGS, encoding="utf-8") as fh:
-            assert yaml.safe_load(fh) == st, "PyYAML and miniyaml read the shipped settings differently"
+            assert yaml.safe_load(fh) == st, "PyYAML and miniyaml read the settings file differently"
     # a user's file replaces whole top-level keys; an unknown key is a stop
     mine = os.path.join(TMP, "mine.yaml")
     with open(mine, "w") as fh:
@@ -120,6 +129,18 @@ def check_settings():
     assert "was not found" in raises(lambda: S.load_settings(os.path.join(TMP, "none.yaml")))
     bad = dict(st, ranking=dict(st["ranking"], order=["technologies", "luck"]))
     assert "luck" in raises(lambda: S.check_settings(bad))
+    # figure_rule is replaced whole, so a user's figure_rule names all its keys; a wrong one is one sentence
+    with open(mine, "w") as fh:
+        fh.write("figure_rule:\n  minimum_technologies: 4\n")
+    assert "figure_rule must hold the keys" in raises(lambda: S.load_settings(mine))
+    for wrong, said in (({"minimum_technologies": 0}, "whole number"), ({"same_region": []}, "at least one value"),
+                        ({"one_day": []}, "one_day")):
+        F2 = dict(F, **wrong)
+        assert said in raises(lambda: S.check_settings(dict(st, figure_rule=F2))), wrong
+    # a settings file of an older run, with no figure_rule, takes it from data/catalog_survey.yaml
+    with open(mine, "w") as fh:
+        fh.write("minimum_technologies: 2\n")
+    assert S.load_settings(mine)["figure_rule"] == F
 
 
 def check_words():
@@ -214,7 +235,7 @@ def check_sets():
     assert [s["tissue"] for s in S.survey(ROWS, {}, st3)[1] if s["qualifies"] == "yes"] == ["liver"]
     st4 = dict(st, technology=dict(st["technology"], unstated_preparation_counts=True))
     assert "Xenium-V1; Xenium-V1 FF; Xenium-V1 FFPE" in by_id_set(S.survey(ROWS, {}, st4)[1], "liver")
-    text = S.survey_markdown(rows, sets, st, "a made-up index", "the shipped settings", today="2026-01-01")
+    text = S.survey_markdown(rows, sets, st, "a made-up index", "the settings file", today="2026-01-01")
     for words in ("| 1 | liver | adult | mouse_rodent | 6 (5) | same | yes |", "### 2. heart, adult, human_primate",
                   "`s3://toy-bucket/data/xen-heart-s/catalog.yaml`", "| excluded | the id says cancer",
                   "## Sets that do not qualify", "- brain, fetal, human_primate: MERFISH (1 Dataset)"):
@@ -374,10 +395,13 @@ def check_duplicates_and_parts():
     assert "another one of the set on platform, number of molecules (setting" in text2
     assert "platform, tissue, number of genes and number of molecules" not in text + text2
     # a summary page shows the first 12 columns of a table: the new counts are among them
-    for col in ("n_technologies_whole_organ", "n_stage_not_stated", "n_likely_extra_copies", "same_region"):
+    # (the part of the organ shows in counts_for_figure: "no: a section of one part of the organ (...)")
+    for col in ("meets_figure_rule", "figure_rule_failed", "n_figure_technologies", "figure_day", "same_region",
+                "figure_technologies"):
         assert S.SET_COLUMNS.index(col) < 12, col
-    for col in ("stage", "set_stage", "organ_part", "likely_duplicates", "decision"):
+    for col in ("stage", "set_stage", "likely_duplicates", "decision", "counts_for_figure", "disease"):
         assert S.SURVEY_COLUMNS.index(col) < 12, col
+    assert R["pix-ob-i"]["counts_for_figure"] == "no: a section of one part of the organ (olfactory bulb)", R["pix-ob-i"]
     assert "one part only: olfactory bulb" in text
     # the whole-organ count can rank the sets; a column the rule does not know is a stop
     assert "technologies_whole_organ" in S.CRITERIA
@@ -391,6 +415,172 @@ def check_duplicates_and_parts():
     n = sum(1 for x in ranks if x != "")
     assert ranks[:n] == sorted(ranks[:n]) and all(x == "" for x in ranks[n:]) and ranks[0] == 1, ranks
     assert rows3[0]["tissue"] == "liver" and rows3[-1]["set_rank"] == ""
+
+
+HUMAN = "Human (Homo sapiens)"
+FIG_ROWS = [
+    # human kidney (judged 'same'): three technologies with a normal section of the whole organ, and a fourth with a
+    # diseased one only
+    row("xen-kid-a", "Xenium-V1", "kidney", organism=HUMAN, name="Human kidney FFPE"),
+    row("vhd-kid-b", "VisiumHD", "kidney", organism=HUMAN),
+    row("cos-kid-c", "CosMx-SMI", "kidney", organism=HUMAN, genes=960),
+    row("g4x-kid-d", "Singular-G4X", "kidney", organism=HUMAN, disease="chronic kidney disease"),
+    # mouse brain (judged 'same'): three technologies with a section of the whole organ and three with a normal
+    # sample, but only two with a normal section of the whole organ
+    row("mer-brain-a", "MERFISH", "brain"),
+    row("cos-brain-b", "CosMx-SMI", "brain", genes=960),
+    row("xen-brain-c", "Xenium-V1", "hippocampus"),
+    row("vhd-brain-d", "VisiumHD", "brain", disease="Alzheimer's disease"),
+    # human spleen: three technologies, nobody judged the region
+    row("xen-spl-a", "Xenium-V1", "spleen", organism=HUMAN),
+    row("vhd-spl-b", "VisiumHD", "spleen", organism=HUMAN),
+    row("cos-spl-c", "CosMx-SMI", "spleen", organism=HUMAN, genes=960),
+]
+
+
+def check_figure_rule():
+    """A set meets the figure rule with enough technologies that each have a normal section of the whole organ
+    (counted per technology, not as two separate counts), and a same_region value of the list; the columns say
+    which part fails in plain words; SURVEY.md and the printed summary give the few lines."""
+    st = settings()
+    rows, sets = S.survey(FIG_ROWS, {}, st)
+    key = {(s["tissue"], s["organism_group"]): s for s in sets}
+    kid, brain, spl = key[("kidney", "human_primate")], key[("brain", "mouse_rodent")], key[("spleen", "human_primate")]
+    assert all(set(s) == set(S.SET_COLUMNS) for s in sets)
+    assert (kid["n_technologies"], kid["n_technologies_normal_whole_organ"], kid["meets_figure_rule"],
+            kid["figure_rule_failed"]) == (4, 3, "yes", ""), kid
+    assert kid["technologies_normal_whole_organ"] == "CosMx-SMI 1k; VisiumHD probe; Xenium-V1 FFPE", kid
+    # the two older counts are both 3, yet no three technologies meet both
+    assert (brain["n_technologies_whole_organ"], brain["n_technologies_normal"]) == (3, 3), brain
+    assert (brain["n_technologies_normal_whole_organ"], brain["meets_figure_rule"]) == (2, "no"), brain
+    assert brain["figure_rule_failed"] == \
+        "only 2 technologies with a normal sample that is a section of the whole organ (3 needed)", brain
+    assert brain["qualifies"] == "yes" and brain["days"] == "", "the survey's own listing does not change"
+    assert spl["figure_rule_failed"] == "same region is 'not judged' (needed: same)", spl
+    # the settings decide: the minimum, and the same_region values that pass
+    st2 = dict(st, figure_rule=dict(st["figure_rule"], minimum_technologies=2, same_region=["same", "not judged"]))
+    key2 = {(s["tissue"], s["organism_group"]): s for s in S.survey(FIG_ROWS, {}, st2)[1]}
+    assert all(key2[k]["meets_figure_rule"] == "yes" for k in key2 if key2[k]["n_datasets"] > 1), key2
+    st3 = dict(st, figure_rule=dict(st["figure_rule"], minimum_technologies=4))
+    kid3 = next(s for s in S.survey(FIG_ROWS, {}, st3)[1] if s["tissue"] == "kidney")
+    assert kid3["figure_rule_failed"] == \
+        "only 3 technologies with a normal sample that is a section of the whole organ (4 needed)", kid3
+    # the count can rank the sets
+    S.check_settings(dict(st, ranking=dict(st["ranking"], order=["technologies_normal_whole_organ"])))
+    # a few lines: how many sets have two or more technologies, which meet the rule, why the others do not
+    lines = S.in_short(sets, st)
+    assert lines[0] == "3 of 3 sets have 2 or more technologies (setting minimum_technologies).", lines
+    assert lines[2].startswith("1 set meets the figure rule (setting figure_rule: at least 3 technologies with a "
+                               "normal sample (disease: normal) that is a section of the whole organ; same region: "
+                               "same; embryonic and fetal sets: Datasets of one day):"), lines[2]
+    assert lines[3] == "- kidney, adult, human_primate: 3 technologies with a normal section of the whole organ " \
+                       "(CosMx-SMI 1k; VisiumHD probe; Xenium-V1 FFPE)", lines[3]
+    assert lines[5].startswith("Only the Datasets that count for the figure rule can be panels"), lines
+    assert lines[7] == "2 sets with 2 or more technologies do not meet it:", lines
+    assert "- brain, adult, mouse_rodent: only 2 technologies" in "\n".join(lines)
+    text = S.survey_markdown(rows, sets, st, "x", "the settings file data/catalog_survey.yaml", today="2026-01-01")
+    assert "## In short" in text and text.index("## In short") < text.index("## Included and excluded")
+    for line in lines:
+        assert line in text, line
+    assert "| 3 | meets it |" in text and "| 2 | no: only 2 technologies" in text
+    # which Datasets count: the column of survey.tsv, the set's list, and the column of the set's table in SURVEY.md
+    R = by_id(rows)
+    assert R["xen-kid-a"]["counts_for_figure"] == "yes" and R["xen-brain-c"]["counts_for_figure"].startswith(
+        "no: a section of one part of the organ"), R["xen-brain-c"]
+    assert R["g4x-kid-d"]["counts_for_figure"] == "no: not a normal sample (disease: chronic kidney disease)"
+    assert kid["figure_datasets"] == "cos-kid-c; vhd-kid-b; xen-kid-a" and kid["n_figure_technologies"] == 3, kid
+    assert "| Counts for the figure rule |" in text
+    assert "| no: not a normal sample (disease: chronic kidney disease) |" in text
+    assert "Figure rule: meets it, with CosMx-SMI 1k; VisiumHD probe; Xenium-V1 FFPE." in text
+    assert all(r["counts_for_figure"] == "no: excluded" for r in rows if r["decision"] == "excluded")
+    # --normal-disease (setting ranking.normal_disease) decides which diseases count as normal
+    st5 = dict(st, ranking=dict(st["ranking"], normal_disease=["normal", "alzheimer's disease"]))
+    brain5 = next(s for s in S.survey(FIG_ROWS, {}, st5)[1] if s["tissue"] == "brain")
+    assert (brain5["n_figure_technologies"], brain5["meets_figure_rule"]) == (3, "yes"), brain5
+    assert "(disease: normal or alzheimer's disease)" in S.figure_rule_words(st5)
+
+
+EMB_ROWS = [
+    row("mer-emb-a", "MERFISH", "embryo", name="Mouse embryo E14.5"),
+    row("ste-emb-b", "Stereo-seq", "whole embryo", name="Whole embryo E14.5 fresh frozen"),
+    row("vhd-emb-c", "VisiumHD", "whole embryo", name="Visium HD mouse embryo (B6, E14.5)"),
+    row("xen-emb-d", "Xenium-V1", "whole embryo", name="Mouse embryo E16 FFPE"),
+    row("cos-emb-e", "CosMx-SMI", "whole embryo", name="Mouse embryo section", genes=960),
+    row("mer-fetal-f", "MERFISH", "brain", organism=HUMAN, name="GW20 fetal cortex"),
+]
+
+
+def check_figure_days():
+    """An embryonic or fetal Dataset has its day; a set says whether its Datasets are of one day or several; the
+    figure rule counts technologies on one day, and a Dataset with no day is not counted."""
+    st = settings()
+    rows, sets = S.survey(EMB_ROWS, {}, st)
+    R = by_id(rows)
+    assert [R[i]["day"] for i in ("mer-emb-a", "ste-emb-b", "vhd-emb-c", "xen-emb-d", "cos-emb-e")] == \
+        ["E14.5", "E14.5", "E14.5", "E16", ""]
+    assert R["mer-fetal-f"]["day"] == "GW20" and "day GW20" in R["mer-fetal-f"]["reason"]
+    assert S.day_of("Adult mouse brain E14 panel", "", "adult", st) == "", "only the stages of one_day_stages"
+    emb = next(s for s in sets if s["tissue"] == "whole embryo")
+    assert emb["days"] == "several days: E14.5, E16; no one day stated for 1 Dataset", emb["days"]
+    # all days together: 5 technologies; the figure rule counts the day with the most, E14.5: 3
+    assert emb["n_technologies_normal_whole_organ"] == 5
+    assert (emb["figure_day"], emb["n_figure_technologies"]) == ("E14.5", 3), emb
+    assert emb["figure_technologies"] == "MERFISH; Stereo-seq FF; VisiumHD probe", emb
+    assert emb["figure_datasets"] == "mer-emb-a; ste-emb-b; vhd-emb-c", emb
+    assert R["xen-emb-d"]["counts_for_figure"] == "no: day E16; the figure rule counts day E14.5"
+    assert R["cos-emb-e"]["counts_for_figure"] == "no: no one day stated"
+    # judged 'partly' in the settings: fails on that, but three technologies share E14.5
+    assert emb["figure_rule_failed"] == "same region is 'partly' (needed: same)", emb
+    st2 = dict(st, figure_rule=dict(st["figure_rule"], same_region=["same", "partly"]))
+    rows2, sets2 = S.survey(EMB_ROWS, {}, st2)
+    emb2 = next(s for s in sets2 if s["tissue"] == "whole embryo")
+    assert emb2["meets_figure_rule"] == "yes"
+    # the line of a passing set names the day and the technologies of that day only, never those of all days
+    line = next(x for x in S.in_short(sets2, st2) if x.startswith("- whole embryo"))
+    assert line == ("- whole embryo, embryonic, mouse_rodent: 3 technologies with a normal section of the whole "
+                    "organ on day E14.5 (MERFISH; Stereo-seq FF; VisiumHD probe); only the Datasets of E14.5 count "
+                    "(several days: E14.5, E16; no one day stated for 1 Dataset)"), line
+    assert "Xenium" not in line and "CosMx" not in line
+    # a second day that reaches the minimum is named, and the rule counts the day with the most
+    more = EMB_ROWS + [row("mer-emb-g", "MERFISH", "embryo", name="Mouse embryo E16"),
+                       row("ste-emb-h", "Stereo-seq", "whole embryo", name="Whole embryo E16 fresh frozen")]
+    emb_m = next(s for s in S.survey(more, {}, st2)[1] if s["tissue"] == "whole embryo")
+    assert emb_m["figure_day"] == "E14.5" and "E16 also has 3 or more technologies" in emb_m["days"], emb_m
+    # without E14.5 on Stereo-seq, no day has three technologies
+    rows3 = [r for r in EMB_ROWS if r["id"] != "ste-emb-b"]
+    emb3 = next(s for s in S.survey(rows3, {}, st2)[1] if s["tissue"] == "whole embryo")
+    assert emb3["figure_rule_failed"] == (
+        "at most 2 technologies with a normal section of the whole organ on any one day (3 needed; sections of "
+        "different days are not compared; technologies per day: E14.5: 2, E16: 1; a Dataset with no one day stated "
+        "is not counted)"), emb3["figure_rule_failed"]
+    # no day reaches the minimum: no day is chosen, and no Dataset counts (a tie would pick one by chance)
+    assert (emb3["figure_day"], emb3["n_figure_technologies"], emb3["figure_datasets"]) == ("", 2, ""), emb3
+    R3 = by_id(S.survey(rows3, {}, st2)[0])
+    assert R3["mer-emb-a"]["counts_for_figure"] == \
+        "no: day E14.5; no one day has 3 technologies with a normal section of the whole organ", R3["mer-emb-a"]
+    # with no one-day stage, all days count together
+    st4 = dict(st2, figure_rule=dict(st2["figure_rule"], one_day_stages=[]))
+    emb4 = next(s for s in S.survey(rows3, {}, st4)[1] if s["tissue"] == "whole embryo")
+    assert (emb4["meets_figure_rule"], emb4["days"]) == ("yes", ""), emb4
+    fetal = next(s for s in sets if s["stage"] == "fetal")
+    assert fetal["days"] == "one day: GW20", fetal
+
+
+def check_no_shipped():
+    """No text a reader sees says that rules hidden in the package apply: no "shipped" in the help, the settings
+    file, the skill pages or SURVEY.md."""
+    help_text = S._parser().format_help()
+    with open(S.DEFAULT_SETTINGS, encoding="utf-8") as fh:
+        yaml_text = fh.read()
+    pages = ""
+    for name in ("SKILL.md", os.path.join("reference", "lite.md"), os.path.join("reference", "rules.md")):
+        with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", name), encoding="utf-8") as fh:
+            pages += fh.read()
+    rows, sets = S.survey(FIG_ROWS, {}, settings())
+    text = S.survey_markdown(rows, sets, settings(), "x", "the settings file data/catalog_survey.yaml")
+    for where, t in (("--help", help_text), ("data/catalog_survey.yaml", yaml_text), ("the skill", pages),
+                     ("SURVEY.md", text), ("the script", S.__doc__)):
+        assert "shipped" not in t.lower(), where
 
 
 def by_id_set(sets, tissue):
@@ -438,15 +628,29 @@ def check_script():
     used = miniyaml.loads_file(os.path.join(out, "survey_settings.yaml"))
     assert used["minimum_technologies"] == 1 and used["exclude"] == settings()["exclude"]
     with open(os.path.join(out, "SURVEY.md")) as fh:
-        assert "--min-technologies 1" in fh.read()
-    assert "Datasets included" in buf.getvalue()
+        text = fh.read()
+    assert "--min-technologies 1" in text and "the settings file data/catalog_survey.yaml" in text
+    assert "Datasets included" in buf.getvalue() and "meet the figure rule" in buf.getvalue()
+    # the options of the figure rule are written into the settings used and named in SURVEY.md
+    out2 = os.path.join(TMP, "out2")
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+        code = S.main(["--index", INDEX, "--no-gene-counts", "--out-dir", out2, "--work", os.path.join(TMP, "w2"),
+                       "--figure-min-technologies", "2", "--figure-same-region", "same", "not judged",
+                       "--figure-one-day-stages"])
+    assert code == 0, err.getvalue()
+    F = miniyaml.loads_file(os.path.join(out2, "survey_settings.yaml"))["figure_rule"]
+    assert (F["minimum_technologies"], F["same_region"], F["one_day_stages"]) == (2, ["same", "not judged"], [])
+    with open(os.path.join(out2, "SURVEY.md")) as fh:
+        text = fh.read()
+    assert "--figure-min-technologies 2, --figure-same-region same not judged, --figure-one-day-stages" in text
+    assert "same region: same or not judged)" in text, text
     with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
         code = S.main(["--index", os.path.join(TMP, "no-index"), "--no-gene-counts", "--out-dir", out])
     assert code == 2 and err.getvalue().startswith("error: ") and err.getvalue().count("\n") == 1, err.getvalue()
 
 
 def check_rules_page():
-    """The rules page of the skill names every setting and states the shipped values."""
+    """The rules page of the skill names every setting, its option, and its value in the settings file."""
     st = settings()
     with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", "reference", "rules.md"), encoding="utf-8") as fh:
         page = fh.read()
@@ -463,14 +667,18 @@ def check_rules_page():
               + [st["stage_not_stated_grouped_with"], "day", "P7", "PND"]
               + [c["platform"] for c in T["chemistry"]] + [p["label"] for p in T["preparation"]]
               + R["order"] + R["normal_disease"] + list(st["known_structures"])
+              + st["figure_rule"]["same_region"] + st["figure_rule"]["one_day_stages"]
+              + ["--min-technologies", "--figure-min-technologies", "--figure-same-region",
+                 "--figure-one-day-stages", "--normal-disease", "--wt-min-genes", "--settings"]
               + [str(st["minimum_technologies"]), str(R["whole_transcriptome_min_genes"]), st["gene_counts_file"],
                  "15000", f"{len(st['same_region'])} sets judged"])
     for word in listed:
-        assert str(word) in page, f"rules.md does not state the shipped value {word!r}"
+        assert str(word) in page, f"rules.md does not state the value {word!r}"
     for sub in ("exclude.cancer.not_the_sample", "exclude.cancer.id_last_part_words", "exclude.protein.platforms",
                 "exclude.protein.channel_prefix", "technology.chemistry", "technology.preparation",
                 "technology.unstated_preparation_counts", "ranking.order", "ranking.whole_transcriptome_min_genes",
-                "likely_duplicates.same", "part_of_organ",
+                "likely_duplicates.same", "part_of_organ", "figure_rule.minimum_technologies",
+                "figure_rule.same_region", "figure_rule.one_day_stages", "figure_rule.day_patterns",
                 "ranking.same_region_points", "ranking.normal_disease"):
         assert f"`{sub}`" in page, sub
         node = st
@@ -478,9 +686,105 @@ def check_rules_page():
             node = node[part]
 
 
+def check_day_reading():
+    """The day is the unit and the number: one age written two ways is one day, a fraction after a point or a
+    hyphen is read, ".0" is dropped, a Stereo-seq chip position (E1S1) is not a day, and a name with two different
+    days has none (with a reason). A settings file of an older run, with plain patterns, still reads days."""
+    st = settings()
+    cases = [("Human fetal brain 12 pcw", "a", "PCW12"), ("Human fetal brain PCW 12", "b", "PCW12"),
+             ("Human fetal brain PCW12", "c", "PCW12"), ("fetal brain GW 20", "d", "GW20"),
+             ("fetal brain gestational week 20", "e", "GW20"), ("Mouse embryo", "stereo-e16-5-x", "E16.5"),
+             ("Mouse embryonic day 14", "g", "E14"), ("Mouse embryo E9.5_E1S1", "h", "E9.5"),
+             ("Mouse embryo E14.0", "i", "E14"), ("StereoSeq E16 Whole Embryo E1S3", "stereoseq-e16-e1s3", "E16"),
+             ("Mouse embryo E12-50um", "j", "E12"), ("Mouse embryo E12 and E14 multi-sample", "k", ""),
+             ("Mouse embryo (E2 slide) E13", "l", ""), ("Embryo TS23", "m", ""),
+             ("Mouse embryo E14.5", "mouse-e14-5", "E14.5")]
+    for name, did, day in cases:
+        stage = "fetal" if "fetal" in name else "embryonic"
+        assert S.day_of(name, did, stage, st) == day, (name, did, S.days_in(name, did, stage, st))
+    r = S.classify(row("k", "MERFISH", "embryo", name="Mouse embryo E12 and E14 multi-sample"), None, st)
+    assert r["day"] == "" and "the name or id states several days (E12, E14): no one day" in r["reason"], r
+    # three technologies of one week written two ways meet the rule on that week
+    rows = [row("a1", "MERFISH", "brain", organism=HUMAN, name="Human fetal brain 12 pcw"),
+            row("b1", "Xenium-V1", "brain", organism=HUMAN, name="Human fetal brain PCW 12 FFPE"),
+            row("c1", "VisiumHD", "brain", organism=HUMAN, name="Human fetal brain PCW12")]
+    st2 = dict(st, figure_rule=dict(st["figure_rule"], same_region=["same", "not judged"]))
+    fetal = S.survey(rows, {}, st2)[1][0]
+    assert (fetal["days"], fetal["meets_figure_rule"], fetal["figure_day"]) == ("one day: PCW12", "yes", "PCW12"), fetal
+    # plain patterns, as in a settings file of an older run, give the text found
+    old = dict(st, figure_rule=dict(st["figure_rule"], day_patterns=["\\be\\d{1,2}(\\.\\d)?\\b", "\\bgw ?\\d+\\b"]))
+    S.check_settings(old)
+    assert S.day_of("Mouse embryo E14.5", "", "embryonic", old) == "E14.5"
+    assert S.day_of("fetal GW 20", "", "fetal", old) == "GW20"
+    # a line with a unit needs a group for the number; a line has the keys unit and pattern
+    F = st["figure_rule"]
+    nogroup = dict(st, figure_rule=dict(F, day_patterns=[{"unit": "E", "pattern": "e\\d+"}]))
+    assert "has no group for the number" in raises(lambda: S.check_settings(nogroup))
+    badkey = dict(st, figure_rule=dict(F, day_patterns=[{"unit": "E", "regex": "e(\\d+)"}]))
+    assert "holds the keys unit and pattern" in raises(lambda: S.check_settings(badkey))
+    notre = dict(st, figure_rule=dict(F, day_patterns=[{"unit": "E", "pattern": "e(\\d+"}]))
+    assert "not a regular expression" in raises(lambda: S.check_settings(notre))
+
+
+def check_rule_values():
+    """A word that no set can have stops the run with one sentence: a one-day stage that is not a stage, a
+    same_region value that is not a value (case counts); a settings file that gives part of ranking says that the
+    whole key must be given. A set that meets the figure rule under the listing minimum still has its Datasets in
+    SURVEY.md."""
+    st = settings()
+    F = st["figure_rule"]
+    said = raises(lambda: S.check_settings(dict(st, figure_rule=dict(F, one_day_stages=["embryo"]))))
+    assert "figure_rule.one_day_stages names 'embryo', which is not a stage of the settings" in said, said
+    said = raises(lambda: S.check_settings(dict(st, figure_rule=dict(F, same_region=["Same"]))))
+    assert "figure_rule.same_region holds 'Same', which no set can have; the values are same, partly" in said, said
+    S.check_settings(dict(st, figure_rule=dict(F, same_region=["same", "partly", "not judged"])))
+    mine = os.path.join(TMP, "ranking.yaml")
+    with open(mine, "w") as fh:
+        fh.write("ranking:\n  normal_disease: [normal, reactive]\n")
+    said = raises(lambda: S.load_settings(mine))
+    assert said.startswith("ranking must hold the keys order, whole_transcriptome_min_genes, same_region_points, "
+                           "normal_disease, and ranking of the settings file ") and "copy all of ranking" in said, said
+    assert "lacks order, whole_transcriptome_min_genes, same_region_points:" in said, said
+    with open(mine, "w") as fh:
+        fh.write("figure_rule:\n  minimum_technologies: 4\n")
+    assert "copy all of figure_rule" in raises(lambda: S.load_settings(mine))
+    # the options: a wrong word stops the run (exit 2, one line)
+    for opts, words in ((["--figure-one-day-stages", "embryo"], "'embryo'"), (["--figure-same-region", "Same"], "'Same'")):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = S.main(["--index", INDEX, "--no-gene-counts", "--out-dir", os.path.join(TMP, "bad"), "--work",
+                           os.path.join(TMP, "w3")] + opts)
+        assert code == 2 and words in err.getvalue() and err.getvalue().count("\n") == 1, err.getvalue()
+    # --min-technologies above the figure minimum: a set that meets the figure rule is named and its Datasets are
+    # in SURVEY.md, under "Not ranked"
+    st5 = dict(st, minimum_technologies=5)
+    rows, sets = S.survey(FIG_ROWS, {}, st5)
+    kid = next(s for s in sets if s["tissue"] == "kidney")
+    assert (kid["qualifies"], kid["rank"], kid["meets_figure_rule"]) == ("no", "", "yes"), kid
+    lines = S.in_short(sets, st5)
+    assert any(x.startswith("- kidney, adult, human_primate:") and "not ranked (fewer than 5 technologies in all)"
+               in x for x in lines), lines
+    text = S.survey_markdown(rows, sets, st5, "x", "y", today="2026-01-01")
+    assert "### Not ranked: kidney, adult, human_primate" in text and "`s3://toy-bucket/data/xen-kid-a/catalog.yaml`" \
+        in text, text
+
+
+def check_skill_text():
+    """The skill sends to a figure only the sets that meet the figure rule, and says how a prompt states each rule."""
+    with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", "SKILL.md"), encoding="utf-8") as fh:
+        skill = fh.read()
+    assert "A set is where a comparison between platforms can start" not in skill
+    intro = skill.split("**Commands.**")[0]
+    assert "meets_figure_rule" in intro and "cross-platform-benchmark" in intro, intro
+    with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", "reference", "rules.md"), encoding="utf-8") as fh:
+        rules = fh.read()
+    assert "`--normal-disease VALUE ...`" in rules and "copy all of it" in rules
+
+
 CHECKS = [check_settings, check_words, check_classify, check_sets, check_stages, check_stage_words,
-          check_duplicates_and_parts,
-          check_gene_counts, check_script, check_rules_page]
+          check_duplicates_and_parts, check_figure_rule, check_figure_days, check_day_reading, check_rule_values,
+          check_skill_text,
+          check_gene_counts, check_script, check_rules_page, check_no_shipped]
 
 
 def main():

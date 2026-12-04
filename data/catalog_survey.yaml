@@ -1,8 +1,12 @@
 # The rules of the catalog survey (cartoagent_lite/catalog_survey.py; skill catalog-survey).
 #
-# The survey answers: which tissues have comparable Datasets on two or more technologies?
-# Every rule the script applies is in this file. Nothing else decides. To change a rule, copy this file,
-# edit the copy and give it with --settings (a top-level key in your file replaces the same key here).
+# The survey answers: which tissues have comparable Datasets on two or more technologies, and which of these
+# sets can give a figure of the same regions on several technologies (figure_rule, at the end of this part)?
+# Every rule the script applies is in this file. Nothing else decides. The values here are a starting point, not
+# a choice of the user: a rule the user states is set with an option of the script (--min-technologies,
+# --figure-min-technologies, --figure-same-region, --figure-one-day-stages, --normal-disease, --wt-min-genes) or
+# with a settings file of their own, given with --settings (a top-level key in that file replaces the whole of the
+# same key here: give all of it, with the parts you change).
 # Each run writes the settings it used next to its tables (survey_settings.yaml).
 #
 # How words are matched, everywhere in this file (case is ignored):
@@ -190,12 +194,56 @@ technology:
 
 # ---------------------------------------------------------------- which sets qualify
 # A set is one merged tissue x stage x organism group. It qualifies with at least this many technologies
-# among its included Datasets.
+# among its included Datasets, and is then listed and ranked (option --min-technologies).
 
 minimum_technologies: 2
 
+# ---------------------------------------------------------------- which sets can give a figure
+# A stricter rule, for a figure that shows the same regions of one tissue on several technologies, so that what
+# differs between the panels is the technology. Every set is still listed; the columns meets_figure_rule and
+# figure_rule_failed of survey_sets.tsv say whether it meets this rule and, if not, which part it fails.
+# A set meets it when all of these hold:
+figure_rule:
+  # At least this many technologies each have a normal sample (disease one of ranking.normal_disease, option
+  # --normal-disease) that is a section of the whole organ (not a section of one part: part_of_organ). Counted
+  # per technology: column n_figure_technologies, with the names in figure_technologies and the Datasets in
+  # figure_datasets; column counts_for_figure of survey.tsv says yes or no, and why, for every Dataset.
+  # Option --figure-min-technologies.
+  minimum_technologies: 3
+  # The set's same_region value is one of these; a set with no line below is "not judged". A value that no set
+  # can have (not a value of same_region below, of ranking.same_region_points, or "not judged") stops the run.
+  # Option --figure-same-region.
+  same_region: [same]
+  # Sets of these stages count only Datasets of one day: sections of different days are not compared. The
+  # technologies are counted per day; the day with the most (column figure_day) must reach minimum_technologies,
+  # and only its Datasets count. A Dataset whose day is not stated, or whose name and id state several days, is
+  # not counted. Each must be a stage of stages; another word stops the run.
+  # Option --figure-one-day-stages (give none to compare all days).
+  one_day_stages: [embryonic, fetal]
+  # The day of a Dataset, read from its name and id: column day of survey.tsv; column days of survey_sets.tsv
+  # says whether a set holds one day or several. Each line: the unit, and a pattern whose first group is the
+  # number and whose next groups, if one matched, the part after the point. The day is the unit and the number:
+  # "E14.5", "E16-5" and "embryonic day 16.5" are E16.5, "E14.0" is E14, "12 pcw" and "PCW 12" are PCW12. A name
+  # or id that holds two different days ("E12 and E14") has no day. "E1S3", a chip position of Stereo-seq ids,
+  # is not a day. (A plain pattern, as in a settings file of an older run, gives the text it found, upper case,
+  # with no spaces.)
+  day_patterns:
+    - unit: E
+      pattern: '(?<![a-z0-9])e(\d{1,2})(?:\.(\d{1,2})|-(5))?(?![0-9a-z]|\.\d)'
+    - unit: E
+      pattern: '\bembryonic day (\d{1,2})(?:\.(\d{1,2}))?(?![0-9]|\.\d)'
+    - unit: GW
+      pattern: '(?<![a-z0-9])gw ?(\d{1,2})(?![0-9]|\.\d)'
+    - unit: GW
+      pattern: '\bgestational weeks? (\d{1,2})(?![0-9]|\.\d)'
+    - unit: PCW
+      pattern: '(?<![a-z0-9.])(\d{1,2}) ?pcw(?![a-z])'
+    - unit: PCW
+      pattern: '(?<![a-z0-9])pcw ?(\d{1,2})(?![0-9]|\.\d)'
+
 # ---------------------------------------------------------------- how the qualifying sets are ranked
-# The criteria are compared in this order; a later one only breaks ties of the earlier ones.
+# The criteria are compared in this order; a later one only breaks ties of the earlier ones. A settings file of
+# your own that gives ranking gives all four of its keys.
 
 ranking:
   order: [technologies, same_region, whole_transcriptome_reference, clear_structures, technologies_with_normal_sample]
@@ -203,7 +251,7 @@ ranking:
   whole_transcriptome_min_genes: 10000
   # Points for the same_region judgement below; a set with no judgement gets 0.
   same_region_points: {same: 2, partly: 1}
-  # The disease values that count as a normal sample (lower case, exact).
+  # The disease values that count as a normal sample (lower case, exact). Option --normal-disease.
   normal_disease: [normal]
 
 # Known clear structures per merged tissue: what a comparison can show, and how clear it is

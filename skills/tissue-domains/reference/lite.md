@@ -22,8 +22,15 @@ Set `LITE` once to the cartoagent-lite folder, the one that holds `cartoagent_li
 - inside a cartoagent checkout: its `lite/` folder (`<this skill's folder>/../../lite`, or `$CARTOAGENT_HOME/lite`
   when the skill was copied into a Workspace). Use the checkout's `.venv/bin/python` in place of `python3`.
 
+The cartoagent-lite folder is the one that holds `cartoagent_lite/` and `AGENTS.md`. When this skill's folder was
+reached through a link (`.agents/skills/<name>` is one), resolve the link first, and never cut folder names off the
+path as text: `(cd -P "<this skill's folder>/../.." && pwd)` works on macOS and Linux and prints the full path of
+the folder two above the real skill folder. If the check below fails, find the folder that holds both and set
+`LITE` to its full path.
+
 ```bash
-LITE=/path/to/cartoagent-lite
+LITE=<that folder>
+test -f "$LITE/cartoagent_lite/partition.py" || echo "Wrong folder: LITE must hold cartoagent_lite/ and AGENTS.md"
 ```
 
 `<dataset>` is a CartoStore id or the address of a Sample's `catalog.yaml` (`s3://` or `https://`; skill

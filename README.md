@@ -1,7 +1,7 @@
 # cartoagent-lite
 
-cartoagent-lite is a set of skills for coding agents (a plugin for Claude Code, and for OpenAI Codex: *Use with
-Codex* below) for analysing spatial-omics Datasets deployed in
+cartoagent-lite is a set of skills for coding agents (a plugin for Claude Code, for OpenAI Codex: *Use with
+Codex* below, and for Google Antigravity: *Use with Google Antigravity* below) for analysing spatial-omics Datasets deployed in
 [CartoStore](https://github.com/seqscope/cartostore) and shown in
 [CartoScope](https://main.cartoscope.app/summary/) (closed-source; public issue tracker at
 [seqscope/cartoscope-issue-only](https://github.com/seqscope/cartoscope-issue-only)). It needs no install and no
@@ -39,8 +39,8 @@ One line per skill (the skill folders are in `skills/`):
 | `cartoscope-bookmark` | Keeps a CartoScope view as a Bookmark file: writes one from a settings file with no browser, checks one against the analysis, reads one back into ROI files and settings, and uploads or downloads it in CartoScope with no account. |
 | `cartoscope-burst-draw` | Turns each polygon you draw in CartoScope into a named, numbered ROI, checks the positions with reference ROIs and corrects a drift afterwards. Shared with cartoagent. |
 | `cartoscope-xr-segmentation` | Turns Xenium Ranger cell boundaries into CartoScope ROIs, keeping only cells inside a chosen ROI. |
-| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, the stages (a Dataset whose name states none is marked "not stated"), the sections of one part of an organ, what makes two Datasets likely copies of one deposit, what makes two technologies, the minimum of two, the ranking. Each run writes the settings it used and, for every Dataset, whether it was included and why. |
-| `cross-platform-benchmark` | Shows the same structure in every platform at one magnification with the same few genes: a table of which candidate genes each Dataset has, working overviews to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file, a picture of where each field lies and a settings file. Drawn from the data, with no browser. It does not draw a figure whose panels share no measured gene, and it says when a panel is full, nearly empty or partly outside the tissue. |
+| `catalog-survey` | Surveys the whole CartoStore catalog for tissues that have comparable Datasets on two or more technologies. Every rule is a setting of one file (`data/catalog_survey.yaml`): what is excluded, how organisms are grouped, which tissue names are merged, the stages (a Dataset whose name states none is marked "not stated"), the sections of one part of an organ, what makes two Datasets likely copies of one deposit, what makes two technologies, the minimum of two, the ranking, and the figure rule (which sets can give a comparison figure: by default three technologies that each have a normal section of the whole organ, the same region, and one day for embryonic and fetal sets). Each run writes the settings it used, for every Dataset whether it was included and why, and for every set whether it meets the figure rule and, if not, which part it fails. |
+| `cross-platform-benchmark` | Shows the same regions of a tissue in every platform at one magnification with the same few genes, in one figure per set: a table of which candidate genes of each region every Dataset has, with advice on which genes and Datasets give a figure, a working overview to find the field, then one panel per Dataset (one field size in µm, one dot size per gene, a scale bar on each) as a grid figure with a coverage table, a caption file, a picture of where each field lies and a settings file. Drawn from the data, with no browser. It draws no figure with fewer than three panels, with fewer than two regions, or with a gene that one panel does not measure, and it says when a panel is full, nearly empty or partly outside the tissue. |
 | `boundary-spread` | Measures how far marker genes spread beyond the outline of their region in each platform: the density by the signed distance to the outline over the whole region, with the true area of every distance band, a summary per gene (density inside, background, share outside, edge width) and one figure with a line per Dataset (`boundary_spread.py`). Shared with cartoagent. |
 | `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end two files to hand over (`report.py`): `<name>-summary.html`, one page to view, and `<name>-results.zip`, all results. |
 
@@ -80,6 +80,8 @@ The marketplace is read from GitHub over https. To try a branch before it merges
   files (`local/`, with hex tables of 0.1–0.5 GB, and `__pycache__`) into the plugin cache.
 - The install copies the repository into the plugin cache. Each skill finds `cartoagent_lite/`, `js/`, `docs/` and
   `runbooks/` two folders above its own folder, so the commands work from any folder and in any coding agent.
+  A skill folder under `.agents/skills/` is a link, and each skill says how to resolve it first
+  (`(cd -P "<skill folder>/../.." && pwd)` prints the cartoagent-lite folder).
   Configure an installed copy with the environment variables below: files you add inside the cache are not kept
   across updates.
 
@@ -100,7 +102,7 @@ python3 -m pip install numpy scipy pandas matplotlib
 codex
 ```
 
-Type `/skills` to see the 21 skills, or ask "Which cartoagent-lite skills do you have?". Codex shows them as
+Type `/skills` to see the 23 skills, or ask "Which cartoagent-lite skills do you have?". Codex shows them as
 `cartoagent-lite:<skill>`. Write your results into `local/` of the clone (git ignores it) or start Codex in a project
 folder of your own with way 2 or 4.
 
@@ -163,6 +165,106 @@ What was checked, and what was not (2026-12-02, Codex CLI 0.173.0 on macOS, with
   marketplace under Admin > Plugins, and may have switched off marketplaces that users add).
 - On Windows a clone may hold the links of `.agents/skills/` as small text files (git's `core.symlinks`); use the
   plugin there.
+
+## Use with Google Antigravity
+
+This section states only what Google's documentation says (read on 2026-12-04; the page behind each statement is
+linked). Nothing here was run in Antigravity yet: see *Not yet tried* at the end.
+
+**1. Open the repository as a workspace** in the Antigravity App, the Antigravity CLI (`agy`) or the IDE:
+
+```bash
+git clone https://github.com/seqscope/cartoagent-lite.git
+cd cartoagent-lite
+python3 -m pip install numpy scipy pandas matplotlib
+agy
+```
+
+Antigravity reads `AGENTS.md` in the workspace folder and in each parent folder up to the repository root
+([Rules](https://antigravity.google/docs/rules)), and the skills in `.agents/skills/<skill folder>/` of the
+workspace ([Skills](https://antigravity.google/docs/skills)). It cuts a rules file above 24,000 bytes; `AGENTS.md`
+here is kept under 8,000. `/skills` in the CLI lists the skills it loaded
+([CLI reference](https://antigravity.google/docs/cli/reference)).
+
+**2. Install as a plugin.** `.antigravity-plugin/plugin.json` is the manifest; Google names that place for a
+repository that also holds the manifests of other tools
+([Build plugins](https://antigravity.google/docs/build-plugins)). Install from GitHub or from a local folder
+([Plugins](https://antigravity.google/docs/plugins)):
+
+```bash
+agy plugin install https://github.com/seqscope/cartoagent-lite
+agy plugin install /path/to/cartoagent-lite        # or: a clone on this machine
+agy plugin validate /path/to/cartoagent-lite       # checks the manifest and the skills
+```
+
+- Run `agy plugin validate` without `--strict`. Google recommends this for a repository that serves several
+  tools: the root `AGENTS.md` and the files of the other tools give warnings that are expected, and `--strict`
+  turns warnings into a failure
+  ([Build plugins, Warnings in multi-tool repositories](https://antigravity.google/docs/build-plugins#warnings-in-multi-tool-repositories)).
+- This manifest states a `version` (the one of `pyproject.toml`; `tests/test_antigravity_plugin.py` keeps the two
+  equal), because a manifest without one gets a warning. The manifests of Claude Code and Codex state none, for
+  the reason given under *Install as a plugin*.
+- It names no logo, because the repository has no picture. Google asks for a logo only for its Marketplace, and
+  takes new plugins for it through a partner intake form
+  ([Build plugins, Publish to the Antigravity Marketplace](https://antigravity.google/docs/build-plugins#publish-to-the-antigravity-marketplace)).
+  The Marketplace holds curated Google and partner plugins
+  ([Marketplace](https://antigravity.google/docs/marketplace)); cartoagent-lite is not in it.
+- An installed plugin does not read the root `AGENTS.md`: Google loads the rules of a plugin only from a folder
+  `rules/`, which this repository does not have. The ground rules of `AGENTS.md` therefore reach the agent in
+  way 1, not in way 2. Until the checks below are made, use way 1.
+
+**3. Remote Agents (antigravity.google.com).** A remote agent runs in a remote environment that Google manages,
+not on your machine; it is started from the App, the CLI or a web browser. Make a remote project (**New Remote Project**), click **Add Resource**, choose
+GitHub, authorize your GitHub account and select the repository to attach: make a fork of
+`seqscope/cartoagent-lite` on GitHub first and select your fork (Google's page speaks of repositories you select
+after authorizing GitHub; it does not say whether a repository of another owner can be selected). A conversation
+of the project then clones the repository into its workspace
+([Remote Agents](https://antigravity.google/docs/remote-agents)). Remote Agents is for Google AI Pro and Google AI
+Ultra subscribers who sign in with a personal Google Account, and Google says it is rolling out gradually, so a
+subscriber may not have it yet; it is not on the free plan, not on Google AI Plus, and not for business accounts
+(Google Workspace or Google Cloud). The skills
+that drive CartoScope in a browser need the user's own browser and are not for a remote machine. Google's pages
+do not say whether a remote conversation loads the skills of an attached repository, nor which Python and which
+network access the machine has: these are the first three checks below.
+
+**Not yet tried.** Each line is one check to run, and what to report (in an issue of this repository):
+
+1. *Does a remote project list the skills of an attached repository?* Attach the repository as in way 3 and ask
+   "Which skills do you have?". Report the names it gives (there are 23), or that it gives none, and whether
+   **Add Resource** offered `seqscope/cartoagent-lite` itself or only repositories of your own account.
+2. *Are the links in `.agents/skills/` followed?* Each entry there is a link to `skills/<name>/`. In a clone, start
+   `agy` and type `/skills`; in a remote project, ask as in check 1. Report whether the 23 names appear.
+3. *What does the remote machine have?* Ask the remote agent to run `python3 --version` (3.11 or later is
+   needed), `python3 -m pip install numpy scipy pandas matplotlib`, and
+   `curl -sI https://cartostore.s3.amazonaws.com/metadb/datasets.parquet`. Report the three outputs.
+4. *Does a plugin install copy the scripts?* After `agy plugin install`, run
+   `ls ~/.gemini/config/plugins/cartoagent-lite`. Report whether `cartoagent_lite/`, `js/`, `docs/` and `data/`
+   are there beside `skills/`; the skills find the scripts two folders above their own folder.
+5. *Does an installed plugin leave out the root `AGENTS.md`?* Google says it does. With the plugin installed, start
+   `agy` in a folder outside the clone and ask "What are your rules about uploading results?". Report whether the
+   answer has the rule "Results stay local".
+
+**The Gemini app cannot run these skills.** The Gemini app takes a skill as a ZIP: one skill per ZIP, at most 100
+files, and scripts that need the internet are not supported
+([Gemini Apps Help, upload a skill](https://support.google.com/gemini/answer/18977944),
+[create a skill](https://support.google.com/gemini/answer/17094296)). Every analysis skill here reads its Dataset
+from CartoStore over https, so none of them can work there.
+
+**A ZIP as a fallback to attaching the repository.** A remote project also takes uploaded files, `.zip` archives
+among them, of at most 8 MiB each; they are put under `/home/antigravity/upload`
+([Remote Agents](https://antigravity.google/docs/remote-agents)). Such a file is a plain file for the agent to
+read, not an install of skills. In a clone:
+
+```bash
+git archive --format=zip --prefix=cartoagent-lite/ -o cartoagent-lite.zip HEAD
+```
+
+The ZIP is about 3.4 MB (on 2026-12-04). Upload it to the remote project and ask the agent to unpack it with
+`unzip` and to read `cartoagent-lite/AGENTS.md` before anything else. The ZIP keeps the entries of `.agents/skills/`
+as links: `unzip` restores them as links, but an unpacker that does not (Python's `zipfile`, for one) writes each
+as a small text file that holds only the path `../../skills/<name>`. Then read the skills from
+`cartoagent-lite/skills/<name>/` instead; they work from there. This was not tried either; check 3 applies to it
+as well, and check 2 only where the entries of `.agents/skills/` were unpacked as links.
 
 ## Where each skill runs
 
@@ -273,6 +375,7 @@ Each row's full record is in this repository.
 | `data/domain_partition_ssot/`, `data/factor_vetting*/` | Records of the domain-partition and factor-vetting examples (public Xenium Prime mouse pup, t18 models). Large files are release assets (checksums in `data/domain_partition_ssot/release_assets.sha256`) |
 | `tests/` | Behaviour tests, each a runnable script |
 | `AGENTS.md`, `.agents/skills/`, `.codex-plugin/`, `.agents/plugins/` | For OpenAI Codex: the instructions it reads, one link per skill (`scripts/link-skills.sh` makes them), and the plugin manifest and marketplace beside Claude Code's `.claude-plugin/` |
+| `.antigravity-plugin/` | For Google Antigravity: the plugin manifest (*Use with Google Antigravity*); it reads `AGENTS.md` and `.agents/skills/` as well |
 | `PROVENANCE.tsv` | Import record (destination, transform, date) |
 | `LICENSE` | MIT |
 
@@ -350,48 +453,82 @@ python3 cartoagent_lite/catalog_survey.py --out-dir results/catalog-survey --wor
 Every rule is a setting of `data/catalog_survey.yaml` (the words that mean cancer, the protein platforms, the
 organism groups, the tissue names that are merged, the stages and where a Dataset with no stated stage goes, the
 sections of one part of an organ, what makes two Datasets likely copies, what makes two technologies, the minimum
-of two, the ranking);
+of two, the ranking, the figure rule);
 `--settings` gives your own file. It writes `survey.tsv` (every Dataset, included or excluded, with the reason),
 `survey_sets.tsv`, `SURVEY.md` and the settings used. A Dataset whose name or id states no stage is marked "not
 stated" and put with the adult Datasets; likely copies of one deposit (same platform, organism, tissue, gene count
 and molecule count) are marked, not dropped; a set counts its technologies twice, all of them and those with a
-section of the whole organ. The ranked sets come first in `survey.tsv`. The rules, one sentence each:
+section of the whole organ. The ranked sets come first in `survey.tsv`.
+
+The survey also says which sets can give a comparison figure. The setting `figure_rule` of
+`data/catalog_survey.yaml` holds the rule: at least 3 technologies that each have a normal sample that is a
+section of the whole organ (`--figure-min-technologies N`), the same region in the sections
+(`--figure-same-region VALUE ...`), and, for embryonic and fetal sets, Datasets of one day
+(`--figure-one-day-stages STAGE ...`). `survey_sets.tsv` gives per set `meets_figure_rule` (yes or no),
+`figure_rule_failed` (every part that fails, in words), the technologies counted and the days; `SURVEY.md` and
+the printed lines begin with the sets that meet the rule and, for each other set with two or more technologies,
+the reason. The minimum of two for the listing and the ranking is unchanged. The rules, one sentence each:
 `skills/catalog-survey/reference/rules.md`. The skill is `catalog-survey`.
 
-`cartoagent_lite/platform_panels.py` then compares the platforms of one tissue on one structure:
+`cartoagent_lite/platform_panels.py` then shows the same regions of one tissue in every platform, in one figure
+per set:
 
 ```bash
-python3 cartoagent_lite/platform_panels.py genes --tissue kidney --genes NPHS2,UMOD,AQP2 --datasets \
+python3 cartoagent_lite/platform_panels.py genes --tissue kidney \
+    --regions "glomerulus=NPHS2; thick ascending limb=UMOD; collecting duct=AQP2" --datasets \
     s3://cartostore/data/batch=2026_01/visiumhd-public-dataset-collection/visium-hd-human-kidney-ffpe-20260102/catalog.yaml \
     s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml \
+    s3://cartostore/data/batch=2026_02/g4x-public-data-collection/singular-g4x-human-kidney-normal-agbt26-20260211/catalog.yaml \
     --out-dir results --work work --step genes
-python3 cartoagent_lite/platform_panels.py overview --genes UMOD,AQP2 --dataset \
-    s3://cartostore/data/batch=2026_01/visiumhd-public-dataset-collection/visium-hd-human-kidney-ffpe-20260102/catalog.yaml \
-    s3://cartostore/data/batch=2025_12/xenium-public-dataset-collection/xenium-v1-hkidney-nondiseased-section-20251228/catalog.yaml \
-    --out-dir results --work work --step overview
+python3 cartoagent_lite/platform_panels.py overview --spec results/01-genes/panels.yaml \
+    --out-dir results/01-genes --work work
 python3 cartoagent_lite/platform_panels.py draw --spec results/01-genes/panels.yaml --out-dir results --work work \
     --step figure
 ```
 
-`genes` writes which candidate genes each Dataset has and how many molecules, and starts `SELECTION.md` and the
-spec `panels.yaml`; a gene listed by a Dataset without molecules, or without counts, is not "measured".
-`overview` draws a working picture to find the field: several Datasets on one sheet, each under its technology,
-or the Datasets of a spec with each field as a box. `draw` reads the molecules of each field
-from the gene tiles (punkst, or Python where no punkst can run) and draws one panel per Dataset: the same field
-size in µm of tissue, at most 5 genes with one colour, dot radius and opacity each, a scale bar on every panel; it
-writes the panels, `figure.png`, `figure_preview.png` (2000 px wide), `coverage.tsv`, the caption as
-`figure.caption.md`, `field_locations.png` (each Dataset's whole Sample with its field as a box;
-`--no-field-picture` leaves it out) and `settings.json`. It does not draw, and says why in one sentence, when the
-spec has one panel, when no main or added gene is measured on every panel or a panel has fewer than two of the
-genes; `--draw-anyway` draws
-it all the same, the caption then begins by saying that it is not a comparison, and the step is working material,
-not a main figure. Per panel it prints the share
-of the field under dots and the share that is tissue, and a note when a panel is full, nearly empty or partly
-outside the tissue (the same columns are in `coverage.tsv`). Several specs after `--spec` are drawn in one call;
-with `--step` each is a step of its own. On a platform of squares the molecules of a square are drawn at random
-places inside it. An expansion assay is drawn over the same tissue area
+A set takes two steps: the gene table with its overview, then the figure.
+
+`genes` takes the candidate genes grouped by the region each marks (`--regions "region=GENE,GENE; ..."`, the
+preferred gene of a region first; `--genes` adds genes that belong to no region). It writes which candidate genes
+each Dataset has and how many molecules. A gene listed by a Dataset with no molecules counts as lacking; a gene
+listed without counts is kept, and the advice names it so that you check it on the overview. A Dataset given twice
+is counted once, and of two Datasets of one technology the first is used. Per region it prints the genes measured on every Dataset and, for each other gene, the Datasets that
+lack it, and then one line that starts with `advice:`: the gene to use for each region, a region to drop, a
+Dataset to leave out, or "no figure" with the reason. It starts `SELECTION.md` and the spec `panels.yaml` with
+the chosen gene of each region; with the advice "no figure" it starts no spec.
+
+`overview` draws a working picture to find the field: the Datasets of the spec on one sheet, each under its
+technology, with each field as a box once its centre is filled in. Give it the gene table's folder as
+`--out-dir` and no `--step`: the sheet is then a file of that step, not a step of its own.
+
+`draw` reads the molecules of each field from the gene tiles (punkst, or Python where no punkst can run) and
+draws one panel per Dataset: the same field size in µm of tissue, one colour, dot radius and opacity per gene, a
+scale bar on every panel, and a legend that reads "region: GENE". It writes the panels, `figure.png`,
+`figure_preview.png` (2000 px wide), `coverage.tsv`, the caption as `figure.caption.md`, `field_locations.png`
+(each Dataset's whole Sample with its field as a box; `--no-field-picture` leaves it out) and `settings.json`.
+
+`draw` stops, writes nothing and says why in one sentence per rule, unless:
+
+- the spec has one panel per technology and at least 3 technologies (`--min-panels N`; a panel's technology is
+  read from the CartoStore index, and the panel key `technology:` states another);
+- a spec whose genes name regions names at least 2 of them (`--min-regions N`), with one gene per region;
+- it has at most 5 genes (`--max-genes N`; a sixth gene needs its own colour in the spec);
+- every gene, whatever its role, is measured on every panel, and every panel has two of the genes. A gene is
+  never replaced by another one on a single panel;
+- no value of the spec is still `TODO` and no centre is still `[0, 0]` (`--draw-anyway` does not overrule this);
+- every field holds molecules of the genes, and every gene has molecules in the fields of at least the minimum
+  number of panels.
+
+`genes` takes the same three options for its advice. `--draw-anyway` draws a figure that fails a rule; its caption
+then begins "Not a comparison of like with like." with the sentences of the rules it fails, and the step is
+working material, not a main figure.
+
+Per panel `draw` prints the share of the field under dots and the share that is tissue, and a note when a panel is
+full, nearly empty or partly outside the tissue (the same columns are in `coverage.tsv`). Several specs after
+`--spec` are drawn in one call; with `--step` each is a step of its own. On a platform of squares the molecules of
+a square are drawn at random places inside it. An expansion assay is drawn over the same tissue area
 (`data/expansion.tsv`). Which Datasets, genes and fields to use is the user's and the agent's choice from
-references; the script offers no score for it. The skill is `cross-platform-benchmark`.
+references; the advice line helps, and the script offers no score. The skill is `cross-platform-benchmark`.
 
 ### How far marker genes spread beyond their region
 

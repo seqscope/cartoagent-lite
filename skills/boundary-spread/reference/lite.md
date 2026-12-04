@@ -12,9 +12,15 @@ Set `LITE` once to the cartoagent-lite folder, the one that holds `cartoagent_li
   (`<this skill's folder>/../..`);
 - inside a cartoagent checkout: its `lite/` folder. Use the checkout's `.venv/bin/python` in place of `python3`.
 
+The cartoagent-lite folder is the one that holds `cartoagent_lite/` and `AGENTS.md`. When this skill's folder was
+reached through a link (`.agents/skills/<name>` is one), resolve the link first, and never cut folder names off the
+path as text: `(cd -P "<this skill's folder>/../.." && pwd)` works on macOS and Linux and prints the full path of
+the folder two above the real skill folder. If the check below fails, find the folder that holds both and set
+`LITE` to its full path.
+
 ```bash
 LITE=<that folder>
-test -f "$LITE/cartoagent_lite/boundary_spread.py" || echo "LITE is not the cartoagent-lite folder"
+test -f "$LITE/cartoagent_lite/boundary_spread.py" || echo "Wrong folder: LITE must hold cartoagent_lite/ and AGENTS.md"
 ```
 
 ## What it needs

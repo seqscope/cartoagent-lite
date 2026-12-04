@@ -3,8 +3,9 @@
 #   only; offline.
 """The catalog-survey skill: SKILL.md names no script and no option, says which commands page to follow, where it
 runs and what it does not do, and points to the rules page; reference/lite.md names only options the script has,
-every option of the script, the files it writes with their columns, and the shipped settings file; the skill stays
-generic.
+every option of the script, the files it writes with their columns, and the settings file; rules.md says which
+option or setting states each rule; no page says "shipped" or that the settings file is what the user wants; the
+skill stays generic.
 
 Run: python3 tests/test_skill_catalog_survey.py
 """
@@ -50,8 +51,14 @@ def check_skill_md():
                   "Every run writes the settings it used", "one sentence that says why",
                   "human with other primates, mouse with rat and other rodents", "draws no page of its own", "skill `present-results`",
                   "publishes nothing", "no git commit", "Check that each section is the tissue its label says",
-                  "is a person's judgement", "Ask the user before you change a rule"):
+                  "is a person's judgement", "Ask the user before you change a rule",
+                  "not the user's choice", "*How a prompt states a rule*", "A rule the user's prompt states",
+                  "Which sets can give a figure is decided from the tables", "counted per technology",
+                  "sections of different days are not comparable", "A set that fails gets one line"):
         assert words in text, words
+    # the agent is never told that the values of the settings file are what the user wants
+    for words in ("shipped", "excluded by rule", "Ask the user before you change a rule;"):
+        assert words not in text, words
 
 
 def check_generic():
@@ -74,6 +81,12 @@ def check_lite_md():
     assert not have - named - {"--help"}, f"reference/lite.md does not explain: {sorted(have - named)}"
     calls = [line for line in code_blocks(lite) if "catalog_survey.py" in line and line.lstrip().startswith("python3")]
     assert len(calls) == 3, calls
+    rules = read("reference", "rules.md")
+    assert "## How a prompt states a rule" in rules
+    for opt in sorted(have - {"--help", "--out-dir", "--work", "--tissue", "--index", "--no-gene-counts", "--jobs",
+                              "--timeout", "--top"}):
+        assert f"`{opt}" in rules, f"rules.md does not say which rule {opt} states"
+    assert "shipped" not in (lite + rules).lower()
     from cartoagent_lite import catalog_survey as S
     for col in S.SURVEY_COLUMNS + S.SET_COLUMNS:
         assert f"`{col}`" in lite, f"the column {col} is not explained"

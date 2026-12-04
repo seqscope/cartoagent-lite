@@ -11,7 +11,7 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
 
 - A skill is the file `<root>/skills/<name>/SKILL.md`; its longer pages are in `skills/<name>/reference/`. The
   commands of a skill are in its `reference/lite.md`.
-- The same folders are linked into `.agents/skills/`, where Codex looks. When your tool did not load a skill by
+- The same folders are linked into `.agents/skills/`, where Codex and Antigravity look. When your tool did not load a skill by
   itself, read the file yourself before you start.
 - The skills: `find-datasets`, `define-regions`, `spatial-maps`, `marker-dotplot`, `compare-models`,
   `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`,
@@ -30,6 +30,8 @@ agent: the coding agent the user talks to (Codex, Claude Code or another one).
 - The scripts need network access to `cartostore.s3.amazonaws.com` (the data) and, for punkst, to `github.com` and
   `release-assets.githubusercontent.com`. When a read fails because your tool blocks the network, stop and tell the
   user which host to allow. Do not work around it.
+- On a remote machine (a cloud session), check first: `python3 --version` is 3.11 or later, the packages import,
+  and CartoStore is reachable (run `find-datasets`). The CartoScope browser skills need the user's own browser.
 
 ## Rules
 
