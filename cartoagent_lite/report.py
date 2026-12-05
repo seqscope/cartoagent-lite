@@ -5,6 +5,7 @@
 
     python3 cartoagent_lite/report.py results [--name NAME] [--title TEXT] [--notes FILE] [--max-mb N]
                                               [--no-zip] [--large-mb N] [--include-large]
+                                              [--compact] [--compact-mb N]
 
 It reads results.log.jsonl in the results folder (session_log writes one line there per run of a lite script) and
 writes into that folder:
@@ -16,13 +17,14 @@ writes into that folder:
                  page can be downloaded and opened anywhere), the text of the figure's caption file under it,
                  the first rows of each small table with the number of rows, the printed text of a step that
                  only prints, and the command lines in a block that opens on a click. A working step is shown
-                 folded. Light and dark mode. The page loads nothing
+                 folded. A main figure wider than the text is shown as wide as the window. Light and dark mode. The page loads nothing
                  from the network and runs no script. It has no link to a file: a file is named by its path
                  inside the ZIP, as plain text. The only links lead to a place on the page or to an https://
                  address that a caption or the notes give.
     <name>-results.zip    all the results. One top folder <name>-results/ with the page, index.md, notes.md,
                  results.log.jsonl, MANIFEST.tsv (every file with its size and step, and the files left out)
                  and the step folders in order.
+    <name>-compact.zip    only with --compact: a small ZIP to share or to host (see "The compact ZIP" below).
     index.html   the same page as <name>-summary.html, kept under the old name. It is not in the ZIP.
     index.md     the same content as Markdown, with the figures as links to the files beside it.
 
@@ -48,17 +50,25 @@ Each figure once. Other forms of a figure are named in the step's list of files 
 <x>.figure.png, a preview (<x>_preview.png or <x>-preview.jpg beside <x>.png), and the single panels of a
 comparison (the pictures in out/ or panels/ beside figure.png).
 
-Sizes. The page ends under --max-mb (default 20). A picture with a side above 2000 pixels, or a file above
-1.5 MB, goes into the page reduced; the full picture is in the ZIP. When the page would still be above the
-limit: the main figures (the figures of result steps, and those of steps without a mark, which the page shows
+Sizes. The page ends under --max-mb (default 20) and uses the room it has. A picture with a side above 2000
+pixels, or a file above 1.5 MB, goes into the page reduced at first; the full picture is in the ZIP. When the
+page would be above the limit: the main figures (the figures of result steps, and those of steps without a mark, which the page shows
 open) stay at 2000 and then 1400 or 1200 pixels while working pictures (those of working steps, and the pictures
 beside the figure of a result step) are made smaller step by step (SIZE_LEVELS) and are then only named; after
 that the main figures go to 1200, 1000, 850 and 700 pixels; if the page is still too large, the figures at the
-end are named and not shown. One note at the top of the page says what was done (no
-line under each figure). A picture above 100 million pixels (10,000 x 10,000), or a file above 1.5 MB that
-cannot be read to make it smaller (also: without the Python package Pillow), is not put into the page: it is
-named under its number with where the file is, and the top of the page counts such figures. At most 30 pictures
-of one step are shown; the others are listed.
+end are named and not shown. Then the room that is left under the limit is given out: each main
+figure that is shown reduced is made as large as its share of the room allows, up to its own size (the file
+itself when it fits) and up to 6000 pixels on the longer side (MAIN_SIDE); what is still left goes to the
+working pictures, up to 2000 pixels. So the page of a session with many figures ends close to the limit. One
+note at the top of the page says what was done (no line under each figure). At most 30 pictures of one step
+are shown; the others are listed.
+
+A figure too large for the page. A picture above 100 million pixels (10,000 x 10,000), or a file above 1.5 MB
+that cannot be read to make it smaller (also: without the Python package Pillow), cannot be put into the page.
+When the step holds another form of it (its preview, or the picture without its frame), the largest such form
+that can be read is shown in its place, and one line under it says what is shown, that the full picture is in
+the ZIP, and its size in pixels. Without such a form the figure is named under its number with where the file
+is, and the top of the page counts such figures.
 
 Datasets. The Datasets of a step are those the log names, those in the command lines, and, for a step with
 pictures, the catalog addresses in its caption, settings and short text files. When the page has result steps,
@@ -77,6 +87,17 @@ link to a file or a folder is always left out. They are named in MANIFEST.tsv an
 folder that the page shows is marked "in the results folder only, not in the ZIP". Working files given to the
 scripts with --work outside the results folder are never in the ZIP. A file dated before 1980 goes in with the
 date 1980-01-01 (the earliest a ZIP holds).
+
+The compact ZIP. With --compact, <name>-compact.zip is written beside the full ZIP, for sharing and hosting. Under
+the top folder <name>-compact/ it holds the page, index.md, the notes, the log, MANIFEST.tsv, and every file of
+the full ZIP except: the single panels of a figure (the pictures in out/ or panels/ beside figure.png), and every
+file above --compact-mb (default 1.5) that is not a preview picture. So a large full-size figure is left out
+while its preview is in. Tables, captions, settings and spec files are as a rule small enough to be in; one above
+the size is left out like any other file. Its MANIFEST.tsv lists what was left out, with the size, the reason and
+the file's path inside the full ZIP. Its page is written for it: a path is the file's place inside the
+compact ZIP, and a file that is not inside is marked, with the name of the full ZIP that holds it. Without
+--compact, a compact ZIP that an earlier run wrote is removed (its page would be an older one). The summary page
+itself is the same with and without --compact (at the default --compact-mb).
 
 The home folder. The page, index.md and the copies of the log and the notes in the ZIP write the user's home
 folder as ~ and a script's full path as cartoagent_lite/<name>.py, so the two files handed over do not carry the
@@ -155,6 +176,12 @@ FIGURE_SIDE = 2000                   # a picture with a longer side above this m
 FIGURE_BYTES = 1_500_000             # a picture file above this size is written again for the page
 PIXELS_CAP = 100_000_000             # a picture above this many pixels (10,000 x 10,000) is named, not shown
 LARGE_MB = 50.0                      # a file above this size is left out of the ZIP (unless --include-large)
+COMPACT_MB = 1.5                     # a file above this size is left out of the compact ZIP (--compact)
+COMPACT_END = "-compact.zip"         # --compact writes <session name>-compact.zip beside the full ZIP
+STAND_INS = ("a preview", "the bare picture")   # forms of a figure that can be shown in its place
+WIDE_PX = 1000                       # a main figure wider than this may be shown wider than the text of the page
+MAIN_SIDE = 6000                     # a main figure is shown at up to this many pixels when the page has room
+GROW_STEP = 25                       # the search for a larger picture stops within one part in this many
 WORK_FOLDERS = ("work", "tiles", "tmp", "cache", "punkst")   # folders of working files, left out of the ZIP
 EVERYDAY_NAMES = ("results", "result", "out", "output", "outputs", "local")
 MANIFEST_NAME = "MANIFEST.tsv"
@@ -617,6 +644,23 @@ def _not_shown_twice(pictures):
     return shown, listed
 
 
+def _other_forms(f, pictures, twice):
+    """The pictures of a step that show the same figure as `f` in another form and can stand in for it on the
+    page: its preview (<x>_preview.png beside <x>.png) and the picture without its frame (<x>.png beside
+    <x>.figure.png). [(file, "a preview" or "the bare picture")]. A single panel is not the figure."""
+    folder, stem = f["path"].rpartition("/")[0], f["name"].rsplit(".", 1)[0].lower()
+    found = []
+    for g in pictures:
+        why = twice.get(g["path"])
+        if why not in STAND_INS or g["path"].rpartition("/")[0] != folder:
+            continue
+        other = g["name"].rsplit(".", 1)[0].lower()
+        if (why == "a preview" and re.sub(r"[._-]preview$", "", other) == stem) or \
+                (why == "the bare picture" and stem == other + ".figure"):
+            found.append((g, why))
+    return found
+
+
 _AGENT_LINES = (re.compile(r"[ \t]*Lines in angle brackets are to be filled in\.?"),)
 
 
@@ -664,6 +708,7 @@ def build_steps(root, entries, notes, where=None):
     entries = merge_steps(entries)
     placed = where["names"] if where else {}
     left = {x["path"]: x["why"] for x in where["left"]} if where else {}
+    elsewhere = {x["path"]: x["zip"] for x in where["left"] if x.get("zip")} if where else {}
     last_writer = {}
     for e in settle(SL.read_log(root, failed=None)):      # every line in order, those of failed runs too
         for f in e["files"]:
@@ -682,9 +727,14 @@ def build_steps(root, entries, notes, where=None):
             f["there"] = (root / f["path"]).is_file()
             f["size"] = (root / f["path"]).stat().st_size if f["there"] else 0
             f["zip"], f["left"] = placed.get(f["path"]), left.get(f["path"])
+            f["compact"] = bool(where and where.get("compact"))
+            f["in_full"] = elsewhere.get(f["path"])       # its path in the full ZIP, for the page of the compact one
         there = [f for f in mine if f["there"]]
         pictures = [f for f in there if f["kind"] == "figure" and f["name"].lower().endswith(SHOWN_AS_PICTURE)]
+        every = pictures
         pictures, twice = _not_shown_twice(pictures)
+        for f in pictures:
+            f["forms"] = _other_forms(f, every, twice)
         pictures.sort(key=lambda f: not _is_whole_figure(f["name"]))      # the figure of the step comes first
         captions = {(_caption_key(f["name"]), f["path"].rsplit("/", 1)[0]): f for f in there if f["kind"] == "caption"}
         groups, used = [], set()
@@ -745,17 +795,18 @@ def build_steps(root, entries, notes, where=None):
 _KINDS = {"png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif"}
 
 
-def picture(path, side=FIGURE_SIDE, max_bytes=FIGURE_BYTES):
+def picture(path, side=FIGURE_SIDE, max_bytes=FIGURE_BYTES, pixels_cap=None):
     """The picture as it goes into the page: {'uri': a data address or None, 'bytes', 'was': (w, h) or None,
     'now': (w, h) or None, 'reduced': bool, 'why': None, or why it is not shown}.
 
     A picture whose longer side is above `side` pixels is made smaller; one whose file is above `max_bytes` is
     written again (PNG, or JPEG on white when that is smaller). A picture that is small enough goes in as the
-    file's own bytes. A picture above PIXELS_CAP pixels is not shown ('uri' None): it is too large to make smaller
-    here. Without Pillow, or for a file Pillow cannot read, a file up to `max_bytes` goes in as it is and a larger
+    file's own bytes. A picture above PIXELS_CAP pixels (`pixels_cap`, when given) is not shown ('uri' None): it
+    is too large to make smaller here. Without Pillow, or for a file Pillow cannot read, a file up to `max_bytes` goes in as it is and a larger
     one is not shown."""
     data = Path(path).read_bytes()
     kind = _KINDS[str(path).rsplit(".", 1)[-1].lower()]
+    cap = PIXELS_CAP if pixels_cap is None else pixels_cap
     out = {"uri": None, "bytes": 0, "was": None, "now": None, "reduced": False, "why": None}
     try:
         from PIL import Image
@@ -771,8 +822,8 @@ def picture(path, side=FIGURE_SIDE, max_bytes=FIGURE_BYTES):
                 warnings.simplefilter("ignore")
                 with Image.open(io.BytesIO(data)) as im:
                     w, h = out["was"] = out["now"] = im.size
-                    if w * h > PIXELS_CAP:
-                        out["why"] = (f"the picture is {w:,} × {h:,} pixels, above the {PIXELS_CAP / 1e6:g} million "
+                    if w * h > cap:
+                        out["why"] = (f"the picture is {w:,} × {h:,} pixels, above the {cap / 1e6:g} million "
                                       "pixels this page can make smaller")
                         return out
                     if max(w, h) > side or len(data) > max_bytes:
@@ -820,34 +871,189 @@ def has_pillow():
     return True
 
 
-def pictures_for_page(root, figures, max_mb=MAX_MB, results=None, text_bytes=0):
+def _uri_len(n, kind):
+    """The length of the data address of a picture file of `n` bytes."""
+    return len(f"data:image/{kind};base64,") + 4 * ((n + 2) // 3)
+
+
+class _Decoded:
+    """A picture read once, to be written at several sizes (picture() reads the file for each size). Raises when
+    Pillow is missing, the file cannot be read, or the picture is above the cap of pixels."""
+
+    def __init__(self, path, pixels_cap=None):
+        from PIL import Image
+        self.data = Path(path).read_bytes()
+        cap = PIXELS_CAP if pixels_cap is None else pixels_cap
+        saved = Image.MAX_IMAGE_PIXELS
+        try:
+            Image.MAX_IMAGE_PIXELS = None
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                with Image.open(io.BytesIO(self.data)) as im:
+                    if im.size[0] * im.size[1] > cap:
+                        raise ValueError("above the cap of pixels")
+                    im.load()
+                    im = im.convert("RGBA") if im.mode in ("P", "PA") else im.convert("L") if im.mode == "1" else im
+                    self.im = im.convert("RGBA" if im.mode in ("RGBA", "LA", "PA") else "RGB")
+        finally:
+            Image.MAX_IMAGE_PIXELS = saved
+        self.size = self.im.size
+        self.png_over = None          # from this side on, a PNG is above FIGURE_BYTES and a JPEG is smaller
+
+    def at(self, side):
+        """The picture with its longer side at `side` pixels (its own size when that is smaller), as picture()
+        gives it: PNG, or JPEG on white when the PNG is above FIGURE_BYTES and the JPEG is smaller."""
+        from PIL import Image
+        w, h = self.size
+        small = self.im
+        if side < max(w, h):
+            small = self.im.resize((max(1, round(w * side / max(w, h))), max(1, round(h * side / max(w, h)))),
+                                   Image.BICUBIC, reducing_gap=2.0)
+        best, kind = None, "png"
+        if self.png_over is None or side < self.png_over:
+            buf = io.BytesIO()
+            small.save(buf, format="PNG", optimize=True)
+            best = buf.getvalue()
+        if best is None or len(best) > FIGURE_BYTES:
+            flat = Image.new("RGB", small.size, (255, 255, 255))
+            flat.paste(small, mask=small.split()[-1] if small.mode == "RGBA" else None)
+            buf = io.BytesIO()
+            flat.save(buf, format="JPEG", quality=85, optimize=True)
+            if best is None or len(buf.getvalue()) < len(best):
+                if best is not None:
+                    self.png_over = side
+                best, kind = buf.getvalue(), "jpeg"
+        return {"uri": f"data:image/{kind};base64," + base64.b64encode(best).decode("ascii"), "bytes": len(best),
+                "was": self.size, "now": small.size, "reduced": True, "why": None}
+
+
+def _larger(path, now, share, top=None, pixels_cap=None):
+    """A larger form of a picture that the page shows reduced (`now`, as picture() gave it), whose data address is
+    at most `share` characters long: the file itself when it fits, else the largest size found that fits, up to
+    `top` pixels on the longer side (None: up to the picture's own size). A picture above `top` goes in as the
+    file itself all the same when the file fits, is not larger than the picture made at `top` pixels, and holds no
+    more pixels than a square of `top` pixels. None when nothing larger fits."""
+    if not now.get("uri") or not now.get("was") or not now.get("now"):
+        return None
+    path = Path(path)
+    w, h = now["was"]
+    own, lo = max(w, h), max(now["now"])
+    hi = min(top or own, own)
+    kind = _KINDS[path.name.rsplit(".", 1)[-1].lower()]
+    if hi >= own and _uri_len(path.stat().st_size, kind) <= share:
+        data = path.read_bytes()
+        return {"uri": f"data:image/{kind};base64," + base64.b64encode(data).decode("ascii"), "bytes": len(data),
+                "was": (w, h), "now": (w, h), "reduced": False, "why": None}
+    if hi <= lo:
+        return None
+    try:
+        dec = _Decoded(path, pixels_cap)
+    except Exception:                                  # cannot be read here: it stays as it is
+        return None
+    if now["uri"].startswith("data:image/jpeg"):
+        dec.png_over = lo
+    elif kind == "png" and len(dec.data) > FIGURE_BYTES:
+        dec.png_over = own
+    best = dec.at(hi)
+    if hi < own and w * h <= hi * hi and len(dec.data) <= best["bytes"] and _uri_len(len(dec.data), kind) <= share:
+        return {"uri": f"data:image/{kind};base64," + base64.b64encode(dec.data).decode("ascii"),
+                "bytes": len(dec.data), "was": (w, h), "now": (w, h), "reduced": False, "why": None}
+    if len(best["uri"]) <= share:
+        return best
+    best = None
+    while hi - lo > max(8, lo // GROW_STEP):
+        mid = (lo + hi) // 2
+        made = dec.at(mid)
+        if len(made["uri"]) <= share:
+            lo, best = mid, made
+        else:
+            hi = mid
+    return best
+
+
+def pictures_for_page(root, figures, max_mb=MAX_MB, results=None, text_bytes=0, pixels_cap=None):
     """Each figure of the page as picture() makes it, keyed by path, and what was done to keep the page under
-    `max_mb`: None when the usual sizes fit, else {'result_side', 'working_side' (0: working pictures are named,
-    not shown), 'results', 'working' (how many there are), 'dropped': [paths of result figures taken off],
-    'no_pillow': True when Pillow is missing, so that no picture could be made smaller}.
+    `max_mb`: None when the usual sizes fit, else {'result_side', 'working_side' (the longest side shown of each
+    kind; 0: working pictures are named, not shown), 'results', 'working' (how many there are), 'dropped': [paths
+    of result figures taken off], 'no_pillow': True when Pillow is missing, so that no picture could be made
+    smaller}.
 
     `results` are the paths of the result figures; every other figure is a working picture. When no figure is a
     result figure, all of them count as result figures. `text_bytes` is the size of the page without its
-    pictures. The sizes of SIZE_LEVELS are tried in turn: result figures stay largest, working pictures are made
-    small first and then only named. If that is not enough, result figures are taken off the page from the last
-    one backwards, so the page always ends under the limit; each is named where it would stand."""
+    pictures.
+
+    A figure that cannot be shown (above PIXELS_CAP pixels, or a file that cannot be read) and has another form
+    among its 'forms' ([(file, what it is)]: its preview, the picture without its frame) is shown as the largest
+    of these that can be read. Its entry then carries 'stand': {'file', 'form', 'full': (w, h) of the full picture
+    or None, 'why'}.
+
+    The sizes. First the usual ones (FIGURE_SIDE, FIGURE_BYTES). When they do not fit, the sizes of SIZE_LEVELS
+    are tried in turn: result figures stay largest, working pictures are made small first and then only named.
+    Then the room that is left under the limit is used: each result figure that is shown reduced is made as
+    large as its share of the room allows, up to its own size (the file itself when it fits) and up to MAIN_SIDE
+    pixels on the longer side; what is still left
+    goes to the working pictures, up to FIGURE_SIDE pixels and never above a result figure that is reduced. If
+    no level fits, result figures are taken off the page from the last one backwards, so the page always ends
+    under the limit; each is named where it would stand, and the room that is then left goes to the figures that
+    stay, in the same way."""
     root = Path(root)
     paths = [f["path"] for f in figures]
+    forms = {f["path"]: f.get("forms") or [] for f in figures}
     results = {p for p in paths if results is None or p in results} or set(paths)
     budget = max_mb * 1024 * 1024 - text_bytes - PAGE_MARGIN
-    cache = {}
+    cache, source, stand = {}, {}, {}
 
     def make(path, side, max_bytes):
         key = (path, side, max_bytes)
         if key not in cache:
-            cache[key] = picture(root / path, side, max_bytes)
-        return cache[key]
+            cache[key] = picture(root / source.get(path, path), side, max_bytes, pixels_cap)
+        return dict(cache[key], stand=stand[path]) if path in stand else cache[key]
+
+    for p in paths:                                       # a figure that cannot be shown: another form of it
+        full = make(p, FIGURE_SIDE, FIGURE_BYTES)
+        if full["uri"] is not None or not full["why"]:
+            continue
+        best = None
+        for g, form in forms[p]:
+            if not (root / g["path"]).is_file():
+                continue
+            other = picture(root / g["path"], FIGURE_SIDE, FIGURE_BYTES, pixels_cap)
+            area = other["was"][0] * other["was"][1] if other["was"] else 0
+            if other["uri"] and (best is None or area > best[0]):
+                best = (area, g, form)
+        if best:
+            source[p] = best[1]["path"]
+            stand[p] = {"file": best[1], "form": best[2], "full": full["was"], "why": full["why"]}
+            del cache[(p, FIGURE_SIDE, FIGURE_BYTES)]
+
+    def fill(made):
+        """Use the room that is left: result figures first, then working pictures."""
+        def grow(group, top):
+            todo = [p for p in group if made[p]["uri"] and made[p]["reduced"]]
+            for i, p in enumerate(todo):
+                have = len(made[p]["uri"])
+                share = have + (budget - _uri_bytes(made)) // (len(todo) - i)
+                if share < have * 1.1:                    # too little room to show a difference
+                    continue
+                new = _larger(root / source.get(p, p), made[p], share, top, pixels_cap)
+                if new:
+                    made[p] = dict(new, stand=stand[p]) if p in stand else new
+        grow([p for p in paths if p in results], MAIN_SIDE)
+        reduced = [max(made[p]["now"]) for p in paths if p in results and made[p]["uri"] and made[p]["reduced"]
+                   and made[p]["now"]]
+        grow([p for p in paths if p not in results], min([FIGURE_SIDE] + reduced))
+
+    def longest(made, group, otherwise):
+        sides = [max(made[p]["now"]) for p in group if made[p]["uri"] and made[p]["now"]]
+        return max(sides) if sides else otherwise
 
     off = {"uri": None, "bytes": 0, "was": None, "now": None, "reduced": False, "why": LEFT_OUT}
+    pillow = has_pillow()
     made = {p: make(p, FIGURE_SIDE, FIGURE_BYTES) for p in paths}
     if _uri_bytes(made) <= budget:
+        if pillow:
+            fill(made)
         return made, None
-    pillow = has_pillow()
     info = {"results": len(results), "working": len(paths) - len(results), "dropped": [], "no_pillow": not pillow}
     # without Pillow no picture can be made smaller: working pictures are only named, then result figures go
     for result_side, working_side in SIZE_LEVELS if pillow else ((FIGURE_SIDE, 0),):
@@ -861,6 +1067,11 @@ def pictures_for_page(root, figures, max_mb=MAX_MB, results=None, text_bytes=0):
                 made[p] = dict(off)
         info.update(result_side=result_side, working_side=working_side)
         if _uri_bytes(made) <= budget:
+            if pillow:
+                fill(made)
+                info.update(result_side=longest(made, [p for p in paths if p in results], result_side),
+                            working_side=longest(made, [p for p in paths if p not in results], working_side)
+                            if working_side else 0)
             return made, info
     for p in reversed(paths):
         if made[p]["uri"]:
@@ -868,6 +1079,11 @@ def pictures_for_page(root, figures, max_mb=MAX_MB, results=None, text_bytes=0):
             info["dropped"].insert(0, p)
             if _uri_bytes(made) <= budget:
                 break
+    if pillow and _uri_bytes(made) <= budget:
+        fill(made)
+        info.update(result_side=longest(made, [p for p in paths if p in results], info["result_side"]),
+                    working_side=longest(made, [p for p in paths if p not in results], info["working_side"])
+                    if info["working_side"] else 0)
     return made, info
 
 
@@ -941,7 +1157,8 @@ def plan_zip(root, lines, include_large=False, large_mb=LARGE_MB, own=()):
             rel = p.relative_to(root).as_posix()
             if n == ".DS_Store" or (top and (n in (SL.LOG_NAME, SL.NOTES_NAME) or
                                              n.startswith(SL.RUNNING_PREFIX) or
-                                             (SL.is_page(n) and SL.written_by_report(p)))):
+                                             ((SL.is_page(n) or n.endswith(COMPACT_END)) and
+                                              SL.written_by_report(p)))):
                 continue                                  # written anew at the top of the ZIP
             try:
                 size = p.lstat().st_size if p.is_symlink() else p.stat().st_size
@@ -1000,8 +1217,58 @@ def plan_zip(root, lines, include_large=False, large_mb=LARGE_MB, own=()):
             "same": same, "shared": sum(1 for v in count.values() if v > 1)}
 
 
+def plan_compact(plan, full_zip, compact_mb=COMPACT_MB, full_top=None):
+    """The plan of the compact ZIP, from the plan of the full one (plan_zip): the same files under the same paths,
+    without the single panels of a figure (the pictures in out/ or panels/ beside figure.png) and without every
+    file above `compact_mb` MB, except a preview picture, which always stays. So a full-size figure that is large
+    is left out and its preview is in, and tables, captions, settings and spec files are in unless one is above
+    the size. 'left' holds what the full ZIP leaves out and, after it, what only the compact ZIP leaves out, each
+    with its size and why (and that it is in `full_zip`). A preview is named as it is named inside the ZIP.
+    'compact' says so for the page and for MANIFEST.tsv: {'full_zip', 'full_top' (the top folder of the full ZIP,
+    by default its name without .zip), 'mb', 'only': the number of files that only the compact ZIP leaves out,
+    'bytes': their size}."""
+    limit = compact_mb * 1024 * 1024
+    by_folder = {}
+    for f in plan["files"]:
+        if f["path"].lower().endswith(SHOWN_AS_PICTURE):
+            by_folder.setdefault(f["path"].split("/", 1)[0] if "/" in f["path"] else "", []).append(
+                {"path": f["path"], "name": f["path"].rsplit("/", 1)[-1]})
+    form, previews = {}, {}
+    for pictures in by_folder.values():                   # the pictures of one step folder, as the page sees them
+        twice = _not_shown_twice(pictures)[1]
+        form.update(twice)
+        for g in pictures:
+            if twice.get(g["path"]) == "a preview":
+                folder, stem = g["path"].rpartition("/")[0], g["name"].rsplit(".", 1)[0]
+                previews[(folder, re.sub(r"[._-]preview$", "", stem, flags=re.I).lower())] = \
+                    plan["names"][g["path"]].rsplit("/", 1)[-1]
+    files, only = [], []
+    for f in plan["files"]:
+        folder, _, name = f["path"].rpartition("/")
+        why = None
+        if form.get(f["path"]) == "a panel":
+            why = "a single panel of a figure"
+        elif f["size"] > limit and form.get(f["path"]) != "a preview":
+            preview = previews.get((folder, name.rsplit(".", 1)[0].lower()))
+            why = f"the full-size figure; its preview {preview} is inside" if preview else \
+                f"larger than {compact_mb:g} MB"
+        if why:
+            only.append({"path": f["path"], "size": f["size"], "why": f"{why}; it is in {full_zip}",
+                         "zip": f["zip"]})
+        else:
+            files.append(f)
+    left = [dict(x, why=f"{x['why']}; in the results folder only") for x in plan["left"]] + only
+    return {"files": files, "names": {f["path"]: f["zip"] for f in files}, "left": left,
+            "renamed": plan["renamed"], "same": plan["same"], "shared": plan.get("shared", 0),
+            "compact": {"full_zip": full_zip, "full_top": full_top or re.sub(r"\.zip$", "", full_zip, flags=re.I),
+                        "mb": compact_mb, "only": len(only),
+                        "bytes": sum(x["size"] for x in only)}}
+
+
 def manifest_text(top, plan, own):
-    """MANIFEST.tsv: one row per file of the ZIP with its size, then the files that were left out."""
+    """MANIFEST.tsv: one row per file of the ZIP with its size, then the files that were left out. In the compact
+    ZIP, the row of a file that only it leaves out ends with the file's path inside the full ZIP, which is not
+    always its path in the results folder (plan_zip puts a folder's name in front of some names)."""
     rows = ["path_in_zip\tbytes\tstep\tkind\tin_zip\tpath_in_results_folder\tnote"]
     for name, size in own:
         rows.append(f"{top}/{name}\t{size}\t\t{SL.kind_of(name)}\tyes\t\twritten by report.py")
@@ -1013,9 +1280,11 @@ def manifest_text(top, plan, own):
         if f.get("failed") and not f["path"].startswith(SL.FAILED_PREFIX):
             note = "written by a run that failed: not a result" + (f"; {note}" if note else "")
         rows.append(f"{top}/{f['zip']}\t{f['size']}\t{f['step'] or ''}\t{f['kind']}\tyes\t{f['path']}\t{note}")
+    full_top = (plan.get("compact") or {}).get("full_top")
     for x in plan["left"]:
+        there = f", at {full_top}/{x['zip']}" if full_top and x.get("zip") else ""
         rows.append(f"\t{x['size']}\t{_step_of_folder(x['path']) or ''}\t{SL.kind_of(x['path'])}\tno\t{x['path']}\t"
-                    f"left out: {x['why']}")
+                    f"left out: {x['why']}{there}")
     return "\n".join(rows) + "\n"
 
 
@@ -1049,7 +1318,8 @@ def write_zip(path, root, top, plan, own):
 
 
 def _remove_earlier(root, keep):
-    """Remove a summary page or a ZIP that an earlier run of this script wrote under another session name."""
+    """Remove a summary page or a ZIP that an earlier run of this script wrote under another session name, and a
+    compact ZIP that this run does not write again (it would hold an older page)."""
     for p in Path(root).iterdir():
         if p in keep or not p.is_file():
             continue
@@ -1057,7 +1327,7 @@ def _remove_earlier(root, keep):
             if p.name.endswith(SL.SUMMARY_END):
                 with open(p, encoding="utf-8", errors="replace") as fh:
                     ours = f'content="{MARK}"' in fh.read(1000)
-            elif p.name.endswith(SL.ZIP_END):
+            elif p.name.endswith((SL.ZIP_END, COMPACT_END)):
                 with zipfile.ZipFile(p) as z:
                     ours = z.comment == MARK.encode("ascii")
             else:
@@ -1104,6 +1374,7 @@ section.step { border-top: 2px solid var(--line); margin-top: 2.2rem; padding-to
 figure { margin: 1.2rem 0 1.6rem; }
 figure img { display: block; max-width: 100%; height: auto; background: #ffffff; border: 1px solid var(--line);
   border-radius: 4px; margin-bottom: .5rem; }
+figure img.wide { max-width: calc(100vw - 2.4rem); position: relative; left: 50%; transform: translateX(-50%); }
 .label { font-weight: 600; margin: .2rem 0; }
 .label code { font-weight: 400; }
 .path { display: block; color: var(--soft); font-weight: 400; font-size: .8rem; }
@@ -1147,9 +1418,10 @@ def _meta(e, top=None):
 
 def _path(f, top=None, zipped=False):
     """The path of a file as a text shows it: inside the ZIP (with its top folder when `top` is given), or in the
-    results folder for a text that lies there."""
+    results folder for a text that lies there. A file that only the compact ZIP leaves out is shown by its path
+    below the top folder of the full ZIP."""
     if not zipped or not f.get("zip"):
-        return f["path"]
+        return f.get("in_full") or f["path"] if zipped else f["path"]
     return f"{top}/{f['zip']}" if top else f["zip"]
 
 
@@ -1160,23 +1432,28 @@ def _outside(f, zipped):
     return None
 
 
+def _out_words(f, why):
+    """Where a file is that the ZIP of this page does not hold."""
+    return f"not in this compact ZIP: {why}" if f.get("compact") else \
+        f"in the results folder only, not in the ZIP: {why}"
+
+
 def _path_html(f, top=None, zipped=False):
     """<code>path</code>, with a mark when the file is in the results folder only and not in the ZIP."""
     why = _outside(f, zipped)
     out = f"<code>{_esc(_path(f, top, zipped))}</code>"
-    return out + (f' <span class="out">(in the results folder only, not in the ZIP: {_esc(why)})</span>' if why
-                  else "")
+    return out + (f' <span class="out">({_esc(_out_words(f, why))})</span>' if why else "")
 
 
 def _path_md(f, zipped=False):
     why = _outside(f, zipped)
-    return f"`{_path(f, None, zipped)}`" + (f" (in the results folder only, not in the ZIP: {why})" if why else "")
+    return f"`{_path(f, None, zipped)}`" + (f" ({_out_words(f, why)})" if why else "")
 
 
 def _files_line(f, top=None, zipped=False):
     state = _size(f["size"]) if f["there"] else "no longer there"
     if zipped and f["there"] and not f.get("zip"):
-        state += f"; not in the ZIP: {f.get('left') or 'left out'}"
+        state += f"; not in {'this compact' if f.get('compact') else 'the'} ZIP: {f.get('left') or 'left out'}"
     return _path(f, top, zipped), f"{f['kind']}, {state}"
 
 
@@ -1253,7 +1530,8 @@ def _size_note(made, info, max_mb, full):
             return None
         return (f"{smaller} of {_n(len(made), 'figure')} {'is' if smaller == 1 else 'are'} shown smaller than "
                 f"{'its file' if smaller == 1 else 'their files'}: a picture with a side above {FIGURE_SIDE} "
-                f"pixels, or a file above {FIGURE_BYTES / 1e6:g} MB, is reduced for this page. {full}")
+                f"pixels, or a file above {FIGURE_BYTES / 1e6:g} MB, is reduced for this page, a main figure only "
+                f"as far as the page's limit of {max_mb:g} MB asks. {full}")
     r, w = info["results"], info["working"]
     if info.get("no_pillow"):
         words = [f"At their usual size the figures would make this page larger than {max_mb:g} MB, and without the "
@@ -1324,6 +1602,21 @@ def _figure_words(e, f, pictures):
     return e["title"] if own and e.get("title") else f["name"]
 
 
+def _stand_words(pm, top, zipped, f):
+    """The one line under a figure that is shown as another form of itself (its preview, the picture without its
+    frame), as HTML: what is shown, how large the full picture is and where it is."""
+    st = pm["stand"]
+    what = "its preview" if st["form"] == "a preview" else "the picture without its frame"
+    shown = f", {pm['was'][0]:,} × {pm['was'][1]:,} pixels" if pm.get("was") else ""
+    if pm.get("was") and pm.get("now") and tuple(pm["now"]) != tuple(pm["was"]):
+        shown += f", made smaller for this page: {pm['now'][0]:,} × {pm['now'][1]:,} pixels"
+    size = f"{st['full'][0]:,} × {st['full'][1]:,} pixels" if st.get("full") else _size(f.get("size") or 0)
+    place = "is in the ZIP at the path above" if zipped and f.get("zip") else \
+        "is the file at the path above" if not zipped else "is where the path above says"
+    return (f"Shown here: {what} ({_path_html(st['file'], top, zipped)}{shown}). The full picture, {size}, is too "
+            f"large to put into this page; it {place}.")
+
+
 def _twice_words(twice):
     kinds = {}
     for why in twice.values():
@@ -1334,36 +1627,50 @@ def _twice_words(twice):
 
 
 def render_html(root, entries, notes, title=None, max_mb=MAX_MB, where=None, top=None, zip_name=None, failed=(),
-                kept_scripts=None, report=None):
+                kept_scripts=None, report=None, compact=None):
     """The page. With `where` (the plan of the ZIP), `top` (the ZIP's top folder) and `zip_name`, every path on
     the page is the file's path inside the ZIP; without them, its path from the results folder. `kept_scripts`:
     the names of the files handed over (lower case), to say which step was made by a script that is not among
     them; None for no check. `report`, when a dict is given, gets 'figures', 'not_shown', 'size' (what
-    pictures_for_page did, or None), 'scripts_missing' ({path: [steps]}), 'main' (the result steps) and
-    'working' (the working steps)."""
-    steps = build_steps(root, entries, notes, where)
-    missing = _missing_scripts(steps, kept_scripts)
-    figures = [f for s in steps for g in s["groups"] for f in g["figures"]]
-    results = set()
-    for s in steps:                                       # the main figures: in a result step, the figures with
-        if s["role"] == "result":                         # a caption (all of them when none has one); where the
-            captioned = [g for g in s["groups"] if g["caption"]] or s["groups"]   # step has a figure.png, only it
-            found = {f["path"] for g in captioned for f in g["figures"]}
-            whole = {f["path"] for g in s["groups"] for f in g["figures"] if _is_whole_figure(f["name"])}
-            results |= whole or found
-        elif s["role"] is None:                           # a step without a mark is shown open: its figures too
-            results |= {f["path"] for g in s["groups"] for f in g["figures"]}
+    pictures_for_page did, or None), 'stand_ins' (figures shown as another form of themselves), 'shown' ({path:
+    (w, h) as shown}), 'scripts_missing' ({path: [steps]}), 'main' (the result steps) and 'working' (the working
+    steps). `compact`, when given, is {'where': the plan of the compact ZIP (plan_compact), 'top', 'zip_name',
+    'write'}: the room for the pictures is what the longer of the two pages leaves, so that both hold the same
+    pictures, and the page is the same whether the compact ZIP is written or not. With 'write', the page of the
+    compact ZIP is made too, with the paths of that ZIP, and put into `report` as 'compact_page'."""
+    kinds = [(where, top, zip_name)] + ([(compact["where"], compact["top"], compact["zip_name"])] if compact else [])
     blank = {"uri": "", "bytes": 0, "was": None, "now": None, "reduced": False, "why": None}
-    args = (root, steps, notes, title, max_mb, where, top, zip_name, failed, missing, results)
-    text_bytes = len(_page(*args, {f["path"]: blank for f in figures}, None).encode("utf-8"))
-    made, info = pictures_for_page(root, figures, max_mb, results, text_bytes)
+    sets = []
+    for w, t, z in kinds:
+        steps = build_steps(root, entries, notes, w)
+        missing = _missing_scripts(steps, kept_scripts)
+        figures = [f for s in steps for g in s["groups"] for f in g["figures"]]
+        results = set()
+        for s in steps:                                   # the main figures: in a result step, the figures with
+            if s["role"] == "result":                     # a caption (all of them when none has one); where the
+                captioned = [g for g in s["groups"] if g["caption"]] or s["groups"]   # step has a figure.png, only it
+                found = {f["path"] for g in captioned for f in g["figures"]}
+                whole = {f["path"] for g in s["groups"] for f in g["figures"] if _is_whole_figure(f["name"])}
+                results |= whole or found
+            elif s["role"] is None:                       # a step without a mark is shown open: its figures too
+                results |= {f["path"] for g in s["groups"] for f in g["figures"]}
+        args = (root, steps, notes, title, max_mb, w, t, z, failed, missing, results)
+        sets.append((args, steps, missing, figures, results,
+                     len(_page(*args, {f["path"]: blank for f in figures}, None).encode("utf-8"))))
+    args, steps, missing, figures, results, _ = sets[0]
+    made, info = pictures_for_page(root, figures, max_mb, results, max(x[-1] for x in sets))
     page = _page(*args, made, info)
     if report is not None:
         report.update(figures=sum(1 for p in made.values() if p["uri"]),
                       not_shown=sum(1 for p in made.values() if not p["uri"]), size=info, scripts_missing=missing,
+                      stand_ins=sum(1 for p in made.values() if p["uri"] and p.get("stand")),
+                      stand_forms=sorted({p["stand"]["form"] for p in made.values() if p["uri"] and p.get("stand")}),
+                      shown={k: p["now"] for k, p in made.items() if p["uri"] and p["now"]},
                       main=[s["entry"]["step"] for s in _main_steps(steps)],
                       working=[s["entry"]["step"] for s in steps if s["role"] == "working"],
                       gone=sum(1 for s in steps for f in s["files"] if not f.get("there")))
+        if compact and compact.get("write", True):
+            report["compact_page"] = _page(*sets[1][0], made, info)
     return page
 
 
@@ -1371,6 +1678,7 @@ def _page(root, steps, notes, title, max_mb, where, top, zip_name, failed, missi
     root = Path(root)
     zipped = where is not None
     placed = where["names"] if zipped else {}
+    compact = where.get("compact") if zipped else None
     hidden = sum(1 for p in made.values() if not p["uri"] and p["why"] and p["why"] != LEFT_OUT)
     name = page_title(root, notes, title)
     o = ["<!DOCTYPE html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
@@ -1379,14 +1687,22 @@ def _page(root, steps, notes, title, max_mb, where, top, zip_name, failed, missi
          f"<title>{_esc(name)}</title>", f"<style>\n{CSS}\n</style>", "</head>", "<body>",
          '<header class="top">', f"<h1>{_esc(name)}</h1>"]
     count = f'{_n(len(steps), "step")}, in the order of their numbers. '
-    if zipped:
+    if compact:
+        o.append(f'<p class="meta">{count}This page is one file: every figure shown is inside it, and it opens '
+                 f"without a network. It is the page of the compact ZIP <code>{_esc(zip_name)}</code>, which holds "
+                 "the smaller files (as a rule every table, caption and settings file) and the previews of the "
+                 "figures; a path on this page is the file's place "
+                 "inside that ZIP. A file marked as not in this compact ZIP is in the full ZIP "
+                 f"<code>{_esc(compact['full_zip'])}</code>, at the path shown, below its top folder.</p>")
+    elif zipped:
         o.append(f'<p class="meta">{count}This page is one file: every figure shown is inside it, and it opens '
                  f"without a network. All the files are in <code>{_esc(zip_name)}</code>; a path on this page is "
                  "the file's place inside that ZIP.</p>")
     else:
         o.append(f'<p class="meta">{count}File paths start at the folder that holds this page.</p>')
-    full = "The full pictures are in the ZIP at the paths shown." if zipped else \
-        "The full pictures are the files at the paths shown."
+    full = (f"The full pictures are at the paths shown: in this compact ZIP, or, where a path is marked, in "
+            f"{compact['full_zip']}.") if compact else "The full pictures are in the ZIP at the paths shown." \
+        if zipped else "The full pictures are the files at the paths shown."
     note = _size_note(made, info, max_mb, full)
     if note:
         o.append(f'<p class="note">{_esc(note)}</p>')
@@ -1402,7 +1718,18 @@ def _page(root, steps, notes, title, max_mb, where, top, zip_name, failed, missi
                  f"{PIXELS_CAP / 1e6:g} million pixels, or a file above {FIGURE_BYTES / 1e6:g} MB that could not be "
                  "read" + (", or made smaller without the Python package Pillow" if no_pillow else "") +
                  "). Each is named under its number, with where the file is.</p>")
-    if zipped and where["left"]:
+    if compact:
+        both = len(where["left"]) - compact["only"]
+        o.append(f'<p class="note">{_n(compact["only"], "file")} ({_size(compact["bytes"])}) '
+                 f"{'is' if compact['only'] == 1 else 'are'} not in this compact ZIP: the single panels of a figure, "
+                 f"and files above {compact['mb']:g} MB (a full-size figure whose preview is inside, among them). "
+                 f"{'It is' if compact['only'] == 1 else 'They are'} in the full ZIP "
+                 f"<code>{_esc(compact['full_zip'])}</code>."
+                 + (f" {_n(both, 'more file')} {'is' if both == 1 else 'are'} in neither ZIP (large files and "
+                    "working folders)." if both else "") +
+                 " Each is named in the list of files of its step and in <code>MANIFEST.tsv</code> inside this "
+                 "ZIP, with its size.</p>")
+    elif zipped and where["left"]:
         o.append(f'<p class="note">{len(where["left"])} file{"s are" if len(where["left"]) != 1 else " is"} not '
                  f"in the ZIP (large files and working folders). {'They are' if len(where['left']) != 1 else 'It is'} "
                  "named in the list of files of its step and in <code>MANIFEST.tsv</code> inside the ZIP.</p>")
@@ -1507,11 +1834,16 @@ def _page(root, steps, notes, title, max_mb, where, top, zip_name, failed, missi
                 if pm["uri"] is None:
                     where_now = "The file is in the ZIP at the path above." if zipped and f.get("zip") else \
                         "The file is in the results folder at the path above." if not zipped else \
+                        "The file is not in this compact ZIP: the path above says where it is." if compact else \
                         "The file is in neither this page nor the ZIP."
                     body.append(f'<p class="meta">Not shown: {_esc(pm["why"])}. {where_now}</p>')
                     continue
                 pictures += 1
-                body.append(f'<img alt="Figure {e["step"]}.{k}: {html.escape(f["name"])}" src="{pm["uri"]}">')
+                # a main figure wider than the text may use the width of the window
+                wide = ' class="wide"' if f["path"] in results and (pm["now"] or (0, 0))[0] > WIDE_PX else ""
+                body.append(f'<img alt="Figure {e["step"]}.{k}: {html.escape(f["name"])}" src="{pm["uri"]}"{wide}>')
+                if pm.get("stand"):
+                    body.append(f'<p class="meta">{_stand_words(pm, top, zipped, f)}</p>')
             if g["listed"]:
                 more = len(g["listed"])
                 body.append(f'<p class="meta">{_n(more, "more picture")} of this step '
@@ -1526,9 +1858,12 @@ def _page(root, steps, notes, title, max_mb, where, top, zip_name, failed, missi
             body.append(f'<p class="meta">{_n(off, "picture")} of this step {"is" if off == 1 else "are"} not '
                         f"shown, to keep this page under {max_mb:g} MB; {'it is' if off == 1 else 'they are'} "
                         "in the list of files below.</p>")
-        if s["twice"]:
+        stood = {made[f["path"]]["stand"]["file"]["path"] for f in shown_here
+                 if made[f["path"]]["uri"] and made[f["path"]].get("stand")}
+        twice = {k: v for k, v in s["twice"].items() if k not in stood}
+        if twice:
             body.append(f'<p class="meta">Other forms of the figure above are in the list of files below and are '
-                        f"not shown: {_esc(_twice_words(s['twice']))}.</p>")
+                        f"not shown: {_esc(_twice_words(twice))}.</p>")
         for f, kind, text in s["texts"]:
             shown = _path_html(f, top, zipped)
             if kind == "plain":
@@ -1821,7 +2156,7 @@ def names_back(root):
 
 
 def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=True, include_large=False,
-          large_mb=LARGE_MB, report=None):
+          large_mb=LARGE_MB, report=None, compact=False, compact_mb=COMPACT_MB):
     """Write the summary page, index.html (the same page), index.md and the ZIP into the results folder.
 
     Returns [summary page, ZIP, then index.html and index.md] (without the ZIP when with_zip is False; without
@@ -1832,7 +2167,12 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
     names the log has: names_back), 'rules' ("notes" when the notes have a section "Rules applied", "table" when
     a step's rules_applied.tsv is shown in its place, else None), 'rules_head' (the heading of that section as the
     notes write it, also when nothing is under it; None without one), 'rules_tables' ([(step, path)] of such tables)
-    and 'rules_scripts' (the scripts the session ran after which that section is expected)."""
+    and 'rules_scripts' (the scripts the session ran after which that section is expected).
+
+    With `compact`, <name>-compact.zip is written beside the full ZIP (plan_compact: without the single panels and
+    without files above `compact_mb` MB, a preview always in), with a page of its own whose paths are those of
+    the compact ZIP. `report` then gets 'compact': {'path', 'files', 'bytes', 'left': the number of files only it
+    leaves out, 'left_bytes'}. It is not among the paths returned."""
     root = Path(root)
     entries = merge_steps(SL.read_log(root))
     if not entries:
@@ -1846,7 +2186,11 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
     session = session_name(root, entries, name)
     top = session + "-results"
     page, archive = root / (session + SL.SUMMARY_END), root / (session + SL.ZIP_END)
-    for p in (page, archive) if with_zip else (page,):
+    small = root / (session + COMPACT_END)
+    if compact and not with_zip:
+        raise ReportError("The compact ZIP is written beside the full ZIP and says which files are only in the "
+                          "full one: give --compact without --no-zip.")
+    for p in ((page, archive) if with_zip else (page,)) + ((small,) if compact else ()):
         if p.exists() and not SL.written_by_report(p):
             raise ReportError(f"The results folder already holds {p.name}, which report.py did not write: give "
                               "another session name with --name.")
@@ -1855,8 +2199,13 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
     kept_scripts = {f["path"].rsplit("/", 1)[-1].lower() for f in plan["files"]}
     plan = plan if with_zip else None
     info = report if report is not None else {}
-    text = render_html(root, entries, notes, title, max_mb, plan, top, archive.name, failed, kept_scripts, info)
-    _remove_earlier(root, (page, archive) if with_zip else (page,))
+    # the compact ZIP is planned also when it is not written: its page has the longer text, and the pictures are
+    # sized for it, so that the page is the same with and without --compact
+    lean = plan_compact(plan, archive.name, compact_mb, top) if with_zip else None
+    lean_top = session + COMPACT_END[:-len(".zip")]
+    text = render_html(root, entries, notes, title, max_mb, plan, top, archive.name, failed, kept_scripts, info,
+                       {"where": lean, "top": lean_top, "zip_name": small.name, "write": compact} if lean else None)
+    _remove_earlier(root, ((page, archive) if with_zip else (page,)) + ((small,) if compact else ()))
     page.write_text(text, encoding="utf-8")
     paths, kept = [page], []
     for extra, body in (("index.html", lambda: text),
@@ -1886,6 +2235,13 @@ def build(root, title=None, notes_file=None, max_mb=MAX_MB, name=None, with_zip=
         info.update(files_in_zip=write_zip(archive, root, top, plan, own), left=plan["left"],
                     renamed=plan["renamed"], same=plan["same"])
         paths.insert(1, archive)
+        if compact:
+            own = [(page.name, info.pop("compact_page").encode("utf-8")),
+                   ("index.md", render_markdown(root, entries, notes, title, lean, page.name, failed)
+                    .encode("utf-8"))] + own[2:]
+            n = write_zip(small, root, lean_top, lean, own)
+            info["compact"] = {"path": small, "files": n, "bytes": small.stat().st_size,
+                               "left": lean["compact"]["only"], "left_bytes": lean["compact"]["bytes"]}
     return paths
 
 
@@ -1912,6 +2268,16 @@ def _parser():
     p.add_argument("--large-mb", type=float, default=LARGE_MB, metavar="N",
                    help=f"a file above this size is left out of the ZIP and named in its list (default "
                         f"{LARGE_MB:g})")
+    p.add_argument("--compact", action="store_true",
+                   help="also write <name>" + COMPACT_END + ", a small ZIP to share or to host: the page, the notes, "
+                        "the list of files, every preview picture and every other file up to --compact-mb (tables, "
+                        "captions, settings and spec files are as a rule that small); without the single panels of "
+                        "a figure and without any larger file, a table too (a full-size figure whose preview is "
+                        "in, among them). Its list of files names what was left out, with the size and the path in "
+                        "the full ZIP, which holds all of it")
+    p.add_argument("--compact-mb", type=float, default=COMPACT_MB, metavar="N",
+                   help=f"with --compact: a file above this size is left out of the compact ZIP, a preview picture "
+                        f"excepted (default {COMPACT_MB:g})")
     p.add_argument("--include-large", action="store_true",
                    help="put every file into the ZIP: also the large ones and those in working folders ("
                         + ", ".join(WORK_FOLDERS) + ")")
@@ -1926,7 +2292,7 @@ def main(argv=None):
         if args.notes and not Path(args.notes).is_file():
             raise ReportError(f"The notes file {args.notes} does not exist.")
         paths = build(args.root, args.title, args.notes, args.max_mb, args.name, not args.no_zip,
-                      args.include_large, args.large_mb, info)
+                      args.include_large, args.large_mb, info, args.compact, args.compact_mb)
     except (ReportError, OSError, zipfile.LargeZipFile) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -1935,6 +2301,11 @@ def main(argv=None):
     if not args.no_zip:
         archive = paths[1].resolve()
         print(f"full results: {archive} ({_size(archive.stat().st_size)}, {info['files_in_zip']} files)")
+    small = info.get("compact")
+    if small:
+        print(f"compact results: {small['path'].resolve()} ({_size(small['bytes'])}, {small['files']} files; "
+              f"{_n(small['left'], 'file')} of the full ZIP ({_size(small['left_bytes'])}) left out and named in "
+              f"its {MANIFEST_NAME}). Give this one when the results are to be shared or hosted.")
     also = paths[1 if args.no_zip else 2:]
     if also:
         print("also written: " + ", ".join(str(p.resolve()) for p in also))
@@ -1988,6 +2359,15 @@ def main(argv=None):
     elif info["not_shown"]:
         print(f"note: {info['not_shown']} figure{'s are' if info['not_shown'] != 1 else ' is'} too large to show "
               "on the page; the page names each one and says where the file is.")
+    if info.get("stand_ins"):
+        n = info["stand_ins"]
+        forms = info.get("stand_forms") or ["a preview"]
+        what = ("a preview or the picture without its frame" if len(forms) > 1 else
+                ("its preview" if n == 1 else "their previews") if forms[0] == "a preview" else
+                "the picture without its frame" if n == 1 else "the pictures without their frames")
+        print(f"note: {_n(n, 'figure')} {'is' if n == 1 else 'are'} too large to put into the page (above "
+              f"{PIXELS_CAP / 1e6:g} million pixels, or a file that could not be read): the page shows "
+              f"{what} in {'its' if n == 1 else 'their'} place and says where the full picture is.")
     if info["page_bytes"] > args.max_mb * 1024 * 1024:
         print(f"warning: the page is {_size(info['page_bytes'])}, above {args.max_mb:g} MB, although it holds no "
               "picture that could be left off: its text and tables alone are that large.", file=sys.stderr)

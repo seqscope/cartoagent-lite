@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-11-30 (dataset search). Transform: author. Standard library only;
-#   offline. The fixtures were written once with pyarrow (tests/fixtures/cartostore/make_fixture.py).
+#   offline. The fixtures were written once with pyarrow.
 """The small Parquet reader: with the standard library alone it reads the made-up index files (written like the real
 CartoStore ones: Snappy, dictionary encoding, version 1 pages) to exactly what pyarrow read from them; it reads two
 other forms (version 2 pages with gzip; no dictionary, no compression); and a form it does not know (ZSTD) or a

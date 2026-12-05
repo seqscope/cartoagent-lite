@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-11-30 (the Python reader of polygon PMTiles). Transform: author.
 #   Offline. The archives are written by tests/pmtiles_toy.py into a temporary folder, or are the two-tile fixtures
-#   of tests/fixtures/tiles/ (made by scripts/make_tile_fixture.py from a public Dataset) with the tables the
+#   of tests/fixtures/tiles/ (cut from a public Dataset) with the tables the
 #   pmpoint program wrote for them.
 """The reader of polygon PMTiles: tile numbers both ways, directories (run lengths, leaf directories, a missing
 tile), range reads (neighbours share a request, a server that ignores ranges, retries), the vector tile decoder

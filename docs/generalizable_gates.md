@@ -121,6 +121,9 @@ weighting; per-gate removal on common support vs sequential.
 
 ## Repository-wide sweep (2026-10-27): docs/gate_audit_1027.tsv
 
+The table is no longer in this repository: it is kept in `development/docs/` of
+https://github.com/seqscope/cartoagent-lite-docs.
+
 Ten finders read every cartoagent-lite module, script, harness config and skill in full; an adversarial verifier per group
 re-opened each cited line (66 corrected, 35 rejected, 59 added). 391 gate/threshold rows remain: 58 high, 154 medium,
 179 low severity; by role 109 verdict/label, 95 filter, 63 refusal, 51 model choice, 47 UI default, 26 descriptive.

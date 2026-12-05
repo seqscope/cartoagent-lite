@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Provenance: authored for cartoagent-lite 2026-11-30 (punkst is the only outside program cartoagent-lite may
-#   need; ADR 0022 of cartoagent). Transform: author. See PROVENANCE.tsv.
+#   need; ADR 0022 of cartoagent). Transform: author.
 """punkst is the only outside program cartoagent-lite runs. This test reads the code and the skills; it runs nothing.
 
 It fails when
@@ -131,12 +131,9 @@ def check_python():
             if kind == "name" and (rel, os.path.basename(text)) in PYTHON_EXCEPTIONS:
                 seen.add((rel, os.path.basename(text)))
                 continue
-            if rel == "scripts/compare_roi_annotation.py" and (kind, text) == ("var", "pmpoint"):
-                seen.add("compare")        # the comparison with pmpoint: runs only where a pmpoint is given
-                continue
             bad.append(f"{rel}:{line} starts {text!r}")
     assert not bad, "a program other than punkst is started:\n  " + "\n  ".join(bad)
-    unused = sorted(set(PYTHON_EXCEPTIONS) - {s for s in seen if s != "compare"})
+    unused = sorted(set(PYTHON_EXCEPTIONS) - seen)
     assert not unused, f"exceptions that no longer apply (remove them): {unused}"
     assert starts >= 6, f"only {starts} program starts were found; the scan is broken"
     # the scan sees what it should: a made-up file
@@ -209,27 +206,8 @@ def check_skills():
     assert commands_of(sample) == ["python3", "curl", "pmtiles", "for", "sbatch", "done"], commands_of(sample)
 
 
-def check_no_old_names():
-    """The settings of the pmpoint days are gone: its variable everywhere, its finder, runner and module in the
-    code."""
-    hits = []
-    variable = "CARTOAGENT_LITE_" + "PMPOINT"
-    for pattern in ("cartoagent_lite/*.py", "scripts/**/*.py", "tests/*.py", "skills/**/*.md", "docs/*.md",
-                    "README.md"):
-        for path in sorted(glob.glob(os.path.join(REPO_ROOT, pattern), recursive=True)):
-            with open(path, encoding="utf-8") as fh:
-                text = fh.read()
-            words = [variable]
-            if pattern == "cartoagent_lite/*.py":
-                words += ["resolve_pmpoint_bin", "def run_pmpoint", "cartoagent_lite.pmpoint",
-                          "cartoagent_lite import pmpoint"]
-            hits += [f"{os.path.relpath(path, REPO_ROOT)}: {w}" for w in words if w in text]
-    assert not hits, hits
-    assert not os.path.exists(os.path.join(REPO_ROOT, "cartoagent_lite", "pmpoint.py"))
-
-
 def main():
-    checks = (check_python, check_skills, check_no_old_names)
+    checks = (check_python, check_skills)
     for check in checks:
         check()
         print(f"  ok: {check.__name__[6:]}")

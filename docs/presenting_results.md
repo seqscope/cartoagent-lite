@@ -85,7 +85,8 @@ can report its Datasets with `session_log.add_datasets([...])`.
 
 ## At the end: two files
 
-Every session ends with exactly two files to hand over: one page to view and one ZIP with everything.
+Every session ends with exactly two files to hand over: one page to view and one ZIP with everything. A third
+file, the compact ZIP, is added only when the user wants to share or host the results (`--compact`, below).
 
 Write your judgement into `<results folder>/notes.md`, then build them:
 
@@ -166,22 +167,37 @@ under a heading that says so, with a warning. The script only lays the page out;
 - **Each figure once.** A step shows the figure, not its other forms: a preview of it (`figure_preview.png`), the
   bare picture beside `<name>.figure.png`, and the single panels of a comparison (the pictures in `out/` beside
   `figure.png`) are named in the step's list of files and are in the ZIP.
-- **Size of the page.** The page stays under 20 MB (`--max-mb N`), whatever the figures weigh. A picture with a
-  side above 2000 pixels, or a file above 1.5 MB, goes in reduced. When the page would still be too large, the
-  main figures (those of result steps, and of steps without a mark) stay the largest (1400 pixels on the longer
-  side), the working pictures (those of working steps, and pictures beside a figure, such as where its fields
-  lie) are made small and then only named, and after that the main figures are made smaller step by step; as
-  the last resort the figures at the end are named and not shown. A working picture keeps 600 pixels (where the
-  axis numbers of an overview can still be read) until the main figures are down to 1200. Without the Python
-  package Pillow no picture can be made smaller: the working pictures are then only named. One note at the top of
-  the page says what was done.
+- **Size of the page.** The page stays under 20 MB (`--max-mb N`), whatever the figures weigh, and it uses the
+  room it has. A picture with a side above 2000 pixels, or a file above 1.5 MB, goes in reduced at first. When
+  the page would be too large, the main figures (those of result steps, and of steps without a mark) stay the
+  largest (1400 pixels on the longer side), the working pictures (those of working steps, and pictures beside a
+  figure, such as where its fields lie) are made small and then only named, and after that the main figures are
+  made smaller step by step; as the last resort the figures at the end are named and not shown, and the room
+  they leave goes to the figures that stay. A working
+  picture keeps 600 pixels (where the axis numbers of an overview can still be read) until the main figures are
+  down to 1200. Then the room that is left under the limit is given out: each main figure is made as large as
+  its share allows, up to its own size (the file itself when it fits) and up to 6000 pixels on the longer side;
+  what is still left goes to the working pictures, up to 2000 pixels. A figure a little above 6000 pixels still
+  goes in as its own file when that file fits and is smaller than the picture reduced to 6000 pixels would be. So a page with few figures shows them
+  whole, and a page with many ends close to the limit. Without the Python package Pillow no picture can be made
+  smaller or larger: the working pictures are then only named. One note at the top of the page says what was
+  done. `--max-mb 40` gives the figures more room when the user can open a larger page. A main figure wider than
+  the text of the page is shown as wide as the window.
+- **A very large figure.** A picture above 100 million pixels (10,000 × 10,000), or a large file that cannot be
+  read, cannot be made smaller for the page. When the step holds another form of it, the page shows that form
+  in its place: its preview (`figure_preview.png`), or the bare picture beside `<name>.figure.png`; of several,
+  the largest that can be read. One line under it says what is shown, that the full picture is in the ZIP at the
+  path above, and its size in pixels; when the form shown was itself made smaller for the page, the line gives
+  both of its sizes. A main figure is so never left off the page while a smaller form of it
+  exists. Only a picture with no such form is named under its number and not shown. `report.py` prints one line
+  for each case. `platform_panels.py draw` keeps `figure.png` under 100 million pixels by itself
+  (`--max-megapixels`), so a new comparison figure is shown from its own file.
 - **An unpacked ZIP.** Run on the folder of an unpacked results ZIP, `report.py` first gives the files that got
   their folder's name in front inside the ZIP back the names the log has (`MANIFEST.tsv` lists both), so that the
   page shows them again.
 - **Labels.** A figure is labelled with its number and the title of its step, its path in small text below; in
-  a step of several pictures, the pictures beside its figure are labelled with their file names. A picture above 100
-  million pixels (10,000 × 10,000), or a large file that cannot be read to make it smaller, is not put into the
-  page: the page names it under its number and says where the file is. The full pictures are in the ZIP.
+  a step of several pictures, the pictures beside its figure are labelled with their file names. The full
+  pictures are in the ZIP.
 - **Words meant for you are not shown.** A line that a script wrote for the agent as an HTML comment
   (`<!-- ... -->`) in a caption or a text file is left off the page.
 - **What the ZIP leaves out.** A file above 50 MB (`--large-mb N`) and every file inside a folder named `work`,
@@ -190,6 +206,20 @@ under a heading that says so, with a warning. The script only lays the page out;
   figure from such a folder that the page shows is marked "in the results folder only, not in the ZIP". A link
   to a file or a folder is always left out and named. Working files kept outside the results folder
   (`--work work`) are never in the ZIP.
+- **A compact ZIP, to share or to host.** The full ZIP of a large session can be hundreds of MB, most of it
+  full-size figures and single panels. When the user wants to send the results to others or to put them on a web
+  page, run `report.py results --compact`. Beside the two files it writes `<name>-compact.zip`, under the top
+  folder `<name>-compact/`: the page, `index.md`, the notes, the log, `MANIFEST.tsv`, every preview picture, and
+  every other file up to 1.5 MB (`--compact-mb N`). Tables, captions, settings and spec files are as a rule that
+  small and so are in. It leaves out the single panels of a figure (the pictures in `out/` beside `figure.png`)
+  and every larger file, whatever its kind: a full-size figure whose preview is inside, and also a table above
+  the size. Its `MANIFEST.tsv` lists each file that was left out, with its size, the reason and its path inside
+  the full ZIP (there a file name can have its folder's name in front). Its page is written for it: a path is
+  the file's place inside the compact ZIP, and a file that is not inside is marked "not in this compact ZIP",
+  with the name of the full ZIP that holds it. The two files of the hand-over stay as they are: the summary page
+  is the same with and without `--compact`. Give the compact ZIP as a third file, say what it leaves out, and
+  say that the full ZIP holds everything. Without `--compact`, a compact ZIP of an earlier run is removed, since
+  its page would be an older one. `--compact` cannot be given with `--no-zip`.
 - **Your home folder.** The page, `index.md` and the copies of the log and the notes in the ZIP write the home
   folder as `~` and a script's full path as `cartoagent_lite/<name>.py`. The files of the steps are as the
   scripts wrote them: a settings file may still hold a full path.

@@ -325,13 +325,23 @@ It writes beside the spec (or into `--out-dir`):
 | File | What it holds |
 |---|---|
 | `out/<panel>.png` | one panel, with its scale bar on a dark box; `out/<panel>.json` says what was drawn (the field, the molecules of each gene inside it, the genes not on the panel) |
-| `figure.png` | the grid at full size: the label above each panel, in grey a gene with no molecule in that field, or what a panel drawn with `--draw-anyway` lacks, and the legend below, one entry per gene ("region: GENE"), on as many rows as the width asks for |
+| `figure.png` | the grid, at the spec's `um_per_px` unless that would pass 100 million pixels (see below): the label above each panel, in grey a gene with no molecule in that field, or what a panel drawn with `--draw-anyway` lacks, and the legend below, one entry per gene ("region: GENE"), on as many rows as the width asks for |
 | `figure_preview.png` | the same, 2000 pixels wide, for looking and sending |
 | `coverage.tsv` | per panel and gene: `on_panel`, `name_in_dataset`, `molecules_in_dataset`, `molecules_in_field`, `role`, `relies_on` (yes for the added marker a panel relies on), `state` (as in the gene table; a gene without counts that has molecules in the field is "measured"), `field_share_dots` (the share of the field its dots cover, 0 to 1), `field_share_tissue` (the share of the field that is tissue), `panel_notes`, and `region` (the region the gene marks) |
 | `figure.caption.md` | the caption. First what the reader needs: the regions and the number of technologies, the field, the scale bar, each region with its gene and colour and what the gene marks, and panel by panel what was noted. Then, under the heading "Settings", every value: colours as numbers, radii, each panel's Dataset address and field, the molecules in each field |
 | `field_locations.png`, `field_locations.caption.md` | every Dataset's whole Sample (a thinned copy) with the field of its panel as a box. Look at it to check that each field lies where you meant. `--no-field-picture` leaves it out (it reads a thinned copy of every Sample). When a read for this picture fails, the figure is still complete and one line says so: run the same command again into the step's folder to add the picture |
 | `settings.json` | every value used: `min_panels`, `min_regions`, `max_genes`, `genes_per_region`, `compare`, `survey_settings`, `technologies` (the number counted), the number of `columns`, under `rules` each rule of the run with where it came from ("default", or what stated it), the defaults and the thresholds below |
 | `figure.spec.yaml` | a copy of the spec, only when the spec lies outside this folder; with it `figure.survey_settings.yaml`, the survey settings file of the draw, when there is one |
+
+**A grid of many panels.** `figure.png` holds at most 100 million pixels (`--max-megapixels N`; 0 for no limit).
+A larger picture is hard to open, and the summary page cannot show it. When the grid at the spec's `um_per_px`
+would be larger (thirteen panels of 2 mm at 0.5 µm per pixel are about 300 million), `draw` makes the grid at a
+coarser pixel size that fits. One printed line gives both sizes, and so do `settings.json` (under `figure`) and
+the caption (under "Settings"). The single panels in `out/` keep the spec's `um_per_px`: use them when one panel
+is needed at full detail. Nothing of the comparison changes: every panel is made smaller by the same factor,
+with its scale bar. Tell the user when this happened, with both pixel sizes. A panel is never put in smaller than
+16 × 16 pixels and the text keeps a size that can be read, so under a very small limit the grid stays above it;
+the printed line then says so.
 
 **What it says about each panel.** One line per panel gives the molecules of each gene in the field, the share of
 the field under dots and the share that is tissue, and one of these notes where it applies (the same words are in

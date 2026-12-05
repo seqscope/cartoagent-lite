@@ -26,8 +26,9 @@ overview  a working picture of a few genes over a whole Sample (a thinned zoom l
           molecule), with axes in the Dataset's µm, to find the field that holds the regions. Several Datasets,
           or the Datasets of a spec, are drawn on one sheet, each under its own title.
 draw      one panel per Dataset: the same field size in tissue µm, the same dot size per gene and a scale bar on
-          every panel; the panels in <out-dir>/out/, the grid as figure.png and figure_preview.png (2000 px
-          wide), coverage.tsv (per panel and gene: its region, whether it is measured, how much of each
+          every panel; the panels in <out-dir>/out/, the grid as figure.png (at most --max-megapixels million
+          pixels, default 100: a larger grid is made at a coarser pixel size, the panels in out/ keep theirs)
+          and figure_preview.png (2000 px wide), coverage.tsv (per panel and gene: its region, whether it is measured, how much of each
           field the dots and the tissue cover), figure.caption.md, settings.json, and field_locations.png (each
           Dataset's whole Sample with the field drawn as a box). It stops when the spec still holds a TODO or a
           centre of [0, 0] (the values the gene table leaves to be filled in). It does not draw, and says why with
@@ -136,6 +137,8 @@ GENES_PER_REGION = 1             # a region has this many genes, each with a col
 SURVEY_COPY = "figure.survey_settings.yaml"   # the survey settings file, copied beside a copied spec
 MARK_MAX_CHARS = 40              # a panel's mark is a few words: it is written into the panel's label
 PREVIEW_WIDTH = 2000
+MAX_MEGAPIXELS = 100.0           # figure.png stays under this many million pixels (option --max-megapixels; 0: no
+#                                  limit): a larger picture is hard to open, and report.py cannot put it into the page
 MAX_PANEL_PIXELS = 40_000_000
 OVERVIEW_LEVELS_UP = 4           # a whole Sample is read this many zoom levels above the deepest one
 GENE_TABLE = ("dataset", "platform", "organism", "disease", "n_genes", "n_molecules", "gene", "on_panel",
@@ -445,7 +448,7 @@ def normalize_spec(raw, max_genes=MAX_GENES, draft=False, compare=None):
         raise PanelsError("The spec holds no settings (it must be a list of 'key: value').")
     known = {"tissue", "structure", "field_um", "um_per_px", "scalebar_um", "columns", "genes", "panels",
              "compare", "survey_settings"}
-    extra = sorted(set(raw) - known - {"compare_from", "columns_used"})     # the two a settings.json adds
+    extra = sorted(set(raw) - known - {"compare_from", "columns_used", "figure_made"})     # those a settings.json adds
     if extra:
         raise PanelsError(f"The spec has a key this script does not know ({extra[0]}); the keys are "
                           f"{', '.join(sorted(known))}.")
@@ -765,59 +768,82 @@ class _Scale:
 
 # ---------------------------------------------------------------- the figure
 
-def assemble(spec, panels, out_png):
+def assemble(spec, panels, out_png, max_pixels=None):
     """The grid: a line of text above each panel (its label; the genes it lacks, in grey), the panels with their
     scale bars, and the legend below: one entry per gene, "region: GENE" where the spec names the region the gene
     marks, on as many rows as the figure's width asks for. panels: [{"png", "label", "missing": [...], "note":
-    str}]. No title and no caption are drawn. Returns (figure path, preview path)."""
+    str}]. No title and no caption are drawn. Returns (figure path, preview path).
+
+    max_pixels: when the grid would hold more pixels than this, the panels are put into it smaller, so that it
+    fits (the panel files are not changed). spec["figure_made"] then says so: {"size_px": [w, h], "um_per_px": the
+    pixel size of the grid, "asked_px": [w, h] at the spec's um_per_px, "max_megapixels"}; without a limit, or
+    when the grid fits, it holds "size_px" and "um_per_px" only. A panel is never put in smaller than 16 x 16
+    pixels, and the text keeps a size that can be read: under a very small limit the grid therefore stays above
+    it, and "above_limit": True says so."""
     from PIL import Image, ImageDraw
     from cartoagent_lite import maps as M
-    ims = [Image.open(p["png"]).convert("RGB") for p in panels]
-    W, H = ims[0].size
-    gap = max(6, W // 60)
-    f_lab, _ = M._font(max(12, W // 36))
-    f_note, _ = M._font(max(10, W // 48))
+    with Image.open(panels[0]["png"]) as first:
+        W0, H0 = first.size
     probe = ImageDraw.Draw(Image.new("RGB", (8, 8)))
+    cols, scale, asked = None, 1.0, None
+    while True:
+        W, H = max(16, round(W0 * scale)), max(16, round(H0 * scale))
+        gap = max(6, W // 60)
+        f_lab, _ = M._font(max(12, W // 36))
+        f_note, _ = M._font(max(10, W // 48))
 
-    def height(font):
-        b = probe.textbbox((0, 0), "Ag", font=font)
-        return int((b[3] - b[1]) * 1.45)
+        def height(font):
+            b = probe.textbbox((0, 0), "Ag", font=font)
+            return int((b[3] - b[1]) * 1.45)
 
-    hl, hn = height(f_lab), height(f_note)
-    # a label or a note wider than its panel is wrapped, and every panel gets the room of the tallest
-    labels = [wrap_text(p["label"], W, lambda s: probe.textlength(s, font=f_lab)) for p in panels]
-    notes = [wrap_text(p["note"], W, lambda s: probe.textlength(s, font=f_note)) if p.get("note") else []
-             for p in panels]
-    lab_h, note_h = max(len(x) for x in labels) * hl, max(len(x) for x in notes) * hn
-    band = lab_h + note_h + gap // 2
-    cols = min(spec.get("columns") or columns_for(len(ims), W, H, band + gap), len(ims))
+        hl, hn = height(f_lab), height(f_note)
+        # a label or a note wider than its panel is wrapped, and every panel gets the room of the tallest
+        labels = [wrap_text(p["label"], W, lambda s: probe.textlength(s, font=f_lab)) for p in panels]
+        notes = [wrap_text(p["note"], W, lambda s: probe.textlength(s, font=f_note)) if p.get("note") else []
+                 for p in panels]
+        lab_h, note_h = max(len(x) for x in labels) * hl, max(len(x) for x in notes) * hn
+        band = lab_h + note_h + gap // 2
+        if cols is None:                                  # chosen once, at the size that was asked
+            cols = min(spec.get("columns") or columns_for(len(panels), W, H, band + gap), len(panels))
+        rows = (len(panels) + cols - 1) // cols
+        FW = cols * W + (cols - 1) * gap
+        sw = int(hl * 0.7)
+        lead = sw + sw // 2
+        # (lines, colour, x, first line): a new row when an entry does not fit beside the others, and an entry
+        # wider than the figure is wrapped onto lines of its own, so that the gene name is never cut off
+        legend, lx, top, tall = [], 0, 0, 1
+        for text, colour in legend_entries(spec):
+            lines = wrap_text(text, FW - lead, lambda s: probe.textlength(s, font=f_lab))
+            wide = lead + int(max(probe.textlength(s, font=f_lab) for s in lines))
+            if lx and lx + wide > FW:
+                lx, top, tall = 0, top + tall, 1
+            legend.append((lines, colour, lx, top))
+            tall = max(tall, len(lines))
+            lx += wide + 2 * sw
+        leg_h = (top + tall) * hl + gap
+        FH = rows * (band + H) + (rows - 1) * gap + gap + leg_h
+        asked = asked or (FW, FH)
+        if not max_pixels or FW * FH <= max_pixels or (W, H) == (16, 16):
+            break
+        scale *= min(0.99, (max_pixels / (FW * FH)) ** 0.5)
     spec["columns_used"] = cols
-    rows = (len(ims) + cols - 1) // cols
-    FW = cols * W + (cols - 1) * gap
-    sw = int(hl * 0.7)
-    lead = sw + sw // 2
-    # (lines, colour, x, first line): a new row when an entry does not fit beside the others, and an entry wider
-    # than the figure is wrapped onto lines of its own, so that the gene name is never cut off
-    legend, lx, top, tall = [], 0, 0, 1
-    for text, colour in legend_entries(spec):
-        lines = wrap_text(text, FW - lead, lambda s: probe.textlength(s, font=f_lab))
-        wide = lead + int(max(probe.textlength(s, font=f_lab) for s in lines))
-        if lx and lx + wide > FW:
-            lx, top, tall = 0, top + tall, 1
-        legend.append((lines, colour, lx, top))
-        tall = max(tall, len(lines))
-        lx += wide + 2 * sw
-    leg_h = (top + tall) * hl + gap
-    FH = rows * (band + H) + (rows - 1) * gap + gap + leg_h
+    spec["figure_made"] = {"size_px": [FW, FH], "um_per_px": float(f"{spec['um_per_px'] * W0 / W:.4g}")
+                      if spec.get("um_per_px") else None}
+    if (W, H) != (W0, H0):
+        spec["figure_made"].update(asked_px=list(asked), max_megapixels=max_pixels / 1e6)
+        if FW * FH > max_pixels:
+            spec["figure_made"]["above_limit"] = True
     fig = Image.new("RGB", (FW, FH), "white")
     d = ImageDraw.Draw(fig)
-    for k, (p, im) in enumerate(zip(panels, ims)):
+    for k, p in enumerate(panels):
         x, y = (k % cols) * (W + gap), (k // cols) * (band + H + gap)
         for j, line in enumerate(labels[k]):
             d.text((x, y + j * hl), line, fill="black", font=f_lab)
         for j, line in enumerate(notes[k]):
             d.text((x, y + lab_h + j * hn), line, fill="#666666", font=f_note)
-        fig.paste(im, (x, y + band))
+        with Image.open(p["png"]) as im:
+            im = im.convert("RGB")
+            fig.paste(im if im.size == (W, H) else im.resize((W, H), Image.LANCZOS), (x, y + band))
     for lines, colour, x, top in legend:
         y = FH - leg_h + top * hl
         d.rectangle([x, y + (hl - sw) // 2, x + sw, y + (hl - sw) // 2 + sw], fill=colour, outline="black")
@@ -831,6 +857,31 @@ def assemble(spec, panels, out_png):
         pv = fig.resize((PREVIEW_WIDTH, round(fig.height * PREVIEW_WIDTH / fig.width)), Image.LANCZOS)
     pv.save(preview)
     return str(out_png), preview
+
+
+def max_pixels_of(args):
+    """The most pixels figure.png may hold, from --max-megapixels (default MAX_MEGAPIXELS); None for no limit."""
+    v = getattr(args, "max_megapixels", None)
+    v = MAX_MEGAPIXELS if v is None else float(v)
+    if v < 0:
+        raise PanelsError("--max-megapixels must be 0 (no limit) or above.")
+    return int(v * 1e6) or None
+
+
+def coarser_line(spec):
+    """One sentence when the grid was made at a coarser pixel size than the panels, else ""."""
+    f = spec.get("figure_made") or {}
+    if not f.get("asked_px"):
+        return ""
+    (aw, ah), (w, h) = f["asked_px"], f["size_px"]
+    million = float(f"{aw * ah / 1e6:.3g}")               # 308 million, 0.447 million: never "0 million"
+    line = (f"The grid at {spec['um_per_px']:g} µm per pixel would be {aw:,} x {ah:,} pixels "
+            f"({million:g} million), above the limit of {f['max_megapixels']:g} million (--max-megapixels), "
+            f"so figure.png is made at {f['um_per_px']:g} µm per pixel ({w:,} x {h:,} pixels).")
+    if f.get("above_limit"):
+        line += (f" That is still above the limit ({float(f'{w * h / 1e6:.3g}'):g} million): the grid cannot be "
+                 "made smaller, because its panels and its text would no longer be readable.")
+    return line + f" The single panels in out/ keep {spec['um_per_px']:g} µm per pixel."
 
 
 def wrap_text(text, room, width):
@@ -1166,7 +1217,8 @@ def caption_text(spec, done, problems=()):
                     "from that too." for k, v in also_said(spec, compare)), "",
           "## Settings", "",
           f"Drawn from the Datasets' gene tiles (every molecule of the field), with no browser, at "
-          f"{spec['um_per_px']:g} µm per pixel.", "", "Genes:"]
+          f"{spec['um_per_px']:g} µm per pixel." + (" " + coarser_line(spec) if coarser_line(spec) else ""), "",
+          "Genes:"]
     for g in spec["genes"]:
         L.append(f"- {g['gene']}: {g['color']}, radius {g['radius_um']:g} µm, opacity {g['opacity']:g}; {g['role']}"
                  + (f"; region: {g['region']}" if g.get("region") else "")
@@ -1672,6 +1724,7 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
                           f"{', '.join(p['tag'] for p in spec['panels'])}.")
     size = tuple(int(round(v / spec["um_per_px"])) for v in spec["field_um"])
     margin = max(g["radius_um"] for g in spec["genes"]) + spec["um_per_px"]
+    max_pixels = max_pixels_of(args)
     # 1. what every Dataset has of the genes, before any field is read
     plan = []
     for pn in spec["panels"]:
@@ -1805,7 +1858,9 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
                              else f"{info['tissue_share']:.4f}",
                              "panel_notes": "; ".join(w.split(" (")[0] for w in info.get("warnings") or []),
                              "region": g.get("region", "")})
-    fig, preview = assemble(spec, figure_panels, out_dir / "figure.png")
+    fig, preview = assemble(spec, figure_panels, out_dir / "figure.png", max_pixels)
+    if coarser_line(spec):
+        print("note: " + coarser_line(spec) + " --max-megapixels 0 makes the grid at the full size")
     _tsv(out_dir / "coverage.tsv", COVERAGE, cov_rows)
     (out_dir / "figure.caption.md").write_text(caption_text(spec, done, problems), encoding="utf-8")
     settings = {"made_by": "cartoagent-lite platform_panels.py draw", "date": datetime.date.today().isoformat(),
@@ -1814,7 +1869,7 @@ def draw_spec(spec_path, out_dir, args, opener, binary):
                 "genes_per_region": limits["genes_per_region"],
                 "technologies": len(done) - sum(aside) if compare == "technology" else None,
                 "regions": regions_of(spec), "compare": compare, "survey_settings": survey_file,
-                "columns": spec.get("columns_used"), "rules": rules,
+                "columns": spec.get("columns_used"), "figure": spec.get("figure_made"), "rules": rules,
                 "defaults": dict(DEFAULTS, columns="chosen from the number of panels"), "settings": spec,
                 "panels": done,
                 "not_a_comparison": list(problems), "draw_anyway": anyway,
@@ -2499,6 +2554,11 @@ def _parser():
     naming(d, "the check (for a spec that does not say compare:)")
     d.add_argument("--no-field-picture", action="store_true", help="do not draw field_locations.png (each "
                    "Dataset's whole Sample with the field as a box); it reads a thinned copy of every Sample")
+    d.add_argument("--max-megapixels", type=float, metavar="N",
+                   help=f"figure.png holds at most this many million pixels (default {MAX_MEGAPIXELS:g}; 0: no "
+                        "limit). When the grid at the spec's um_per_px would be larger, the grid is made at a "
+                        "coarser pixel size that fits, and one line, settings.json and the caption say so with "
+                        "both sizes; the single panels in out/ keep the spec's um_per_px")
     d.add_argument("--only", action="append", metavar="LABEL", help="draw again only the panel with this label "
                    "(give the option once per panel); the others are kept")
     d.add_argument("--out-dir", help="where the results are written (default: the folder of the spec; with "

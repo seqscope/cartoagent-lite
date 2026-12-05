@@ -391,4 +391,5 @@ cross-dataset plan paid for it:
 - **A binary smoke check** that aborts on rc ≥ 128 before the allocation is spent — the
   SIGILL/weakest-node failure mode, caught in seconds rather than hours.
 
-Worked example and launch procedure: `docs/mosta_launch.md`.
+Worked example and launch procedure: `docs/mosta_launch.md`, kept in `development/` of
+https://github.com/seqscope/cartoagent-lite-docs.

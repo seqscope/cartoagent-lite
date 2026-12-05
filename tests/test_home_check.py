@@ -913,16 +913,9 @@ def test_profile_required():
                   (hc.region_composition, (pd.DataFrame(columns=["factor", "bed", "mass", "enrichment"]),))):
         _raises(profiles.ProfileRequired, fn, *a, match="home_check.")
     _raises(ValueError, functools_partial(hc.verdicts, rho_min=0.9), None, None, None, 18.0, match="rho_min")
-    # the scripts: accept_presence_v1 needs --profile (argparse) and refuses the empty profile before reading any input;
     # equiv_home_check's coordinate units come from the profile unless --units-per-um is given
     import importlib.util
     import argparse as _ap
-    spec = importlib.util.spec_from_file_location("accept_presence_v1_t", os.path.join(REPO_ROOT, "scripts", "accept_presence_v1.py"))
-    acc = importlib.util.module_from_spec(spec); spec.loader.exec_module(acc)
-    base = ["--npz", f"{d}/absent.npz", "--theta-mass", f"{d}/absent.tsv", "--beta", f"{d}/model.tsv", "--reference", f"{d}/absent.tsv"]
-    with contextlib.redirect_stderr(io.StringIO()):
-        _raises(SystemExit, acc.main, base)
-    _raises(profiles.ProfileRequired, acc.main, base + ["--profile", "none"], match="home_check.")
     spec = importlib.util.spec_from_file_location("equiv_home_check_p", os.path.join(REPO_ROOT, "scripts", "equiv_home_check.py"))
     eq = importlib.util.module_from_spec(spec); spec.loader.exec_module(eq)
     _raises(profiles.ProfileRequired, eq.units_per_um, _ap.Namespace(units_per_um=None, profile=None), match="units_per_um")

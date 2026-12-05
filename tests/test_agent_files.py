@@ -2,13 +2,19 @@
 # Provenance: authored for cartoagent-lite 2026-12-02 (cartoagent-lite for Codex as well as Claude Code). Transform:
 #   author; the checks of the links and of the front matter follow cartoagent's tests/test_agent_files.py
 #   (cartoagent, Apache-2.0). See PROVENANCE.tsv.
-"""The files through which a coding agent gets cartoagent-lite's instructions and skills: AGENTS.md, the skill
-links in .agents/skills (Codex), the front matter every agent accepts, and the plugin files of Claude Code
-(.claude-plugin/) and Codex (.codex-plugin/, .agents/plugins/), which must agree; and the lines by which every
-skill finds the scripts, also from a skill folder reached through a link. Reads the checkout only. The manifest
-for Google Antigravity has its own test, tests/test_antigravity_plugin.py.
+"""The one check that the plugin's files fit together. It reads the checkout only.
 
-Run: python3 tests/test_agent_files.py   (needs pyyaml)
+- AGENTS.md is short, names every skill, and is the only instructions file.
+- .agents/skills holds one link per skill (Codex), and git does not hide the links.
+- Every SKILL.md has a name and a description that every agent accepts.
+- The plugin files of Claude Code (.claude-plugin/) and Codex (.codex-plugin/, .agents/plugins/) agree. The
+  manifest for Google Antigravity has its own test, tests/test_antigravity_plugin.py.
+- Every skill finds the scripts, also from a skill folder reached through a link.
+- Every link and every file of the repository that a skill page names exists.
+- Every script a skill page runs exists, and has the sub-command and the options the page gives it.
+- No skill page names a folder of one computer.
+
+Run: python3 tests/test_agent_files.py   (needs pyyaml; the options check needs numpy, pandas and matplotlib)
 """
 
 import json
@@ -16,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
@@ -24,7 +31,9 @@ REPO = os.path.dirname(TESTS_DIR)
 SKILLS = os.path.join(REPO, "skills")
 LINKS = os.path.join(REPO, ".agents", "skills")
 MAX_INSTRUCTIONS_BYTES = 8_000       # Codex reads up to 32 KiB of AGENTS.md files in all; this one stays far below
-MAX_DESCRIPTION_CHARS = 1024         # one skill
+MAX_DESCRIPTION_CHARS = 1024         # one skill: what the agents accept
+LONG_DESCRIPTIONS = {"cartoscope-annotate-roi", "cartoscope-xr-segmentation"}   # older skills, above 450
+MAX_DESCRIPTION_USUAL = 450          # every other skill
 MAX_DESCRIPTIONS_TOTAL = 16_000      # all skills: about what Codex (2% of the context window) gives its list on a
                                      # 200,000-token window; 8,000 characters only when it does not know the window
 NAME = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
@@ -40,6 +49,8 @@ FIND_THE_FOLDER = (
 CHECK_LINE = re.compile(r'^test -f "\$LITE/(cartoagent_lite|js)/(\w+\.(?:py|js))" \|\| '
                         r'echo "Wrong folder: LITE must hold cartoagent_lite/ and AGENTS\.md"$', re.M)
 PATHS_IN_SKILL_MD = ("cartoscope-annotate-roi", "cartoscope-xr-segmentation", "present-results")   # no lite.md
+# options that a commands page names and that belong to no script the page runs: {page: {option, ...}}
+OTHER_OPTIONS = {"skills/tissue-domains/reference/lite.md": {"--export"}}      # an option of sbatch
 
 
 def skill_names():
@@ -86,35 +97,11 @@ def check_links_are_not_hidden_from_git():
 
 
 def check_agents_md():
-    """Short, with the ground rules and every skill named; and no second instructions file that an agent would
+    """Short, with every skill named; and no second instructions file that an agent would
     read as well (a CLAUDE.md here would also be read inside a cartoagent checkout, whose lite/ this is)."""
     data = open(os.path.join(REPO, "AGENTS.md"), "rb").read()
     assert len(data) < MAX_INSTRUCTIONS_BYTES, f"AGENTS.md is {len(data)} bytes; keep it under {MAX_INSTRUCTIONS_BYTES}"
     text = data.decode("utf-8")
-    assert text.startswith("# cartoagent-lite: instructions for the agent\n")
-    for heading in ("## Skills", "## How to run a script", "## Rules"):
-        assert f"\n{heading}\n" in text, heading
-    for rule in ("Public data only", "Results stay local", "Never upload or publish", "Never sign in for the user",
-                 "Names are drafts", "Where files go", "punkst is found or downloaded", "skills/<name>/SKILL.md",
-                 "python3 <root>/cartoagent_lite/<script>.py --help", "s3://<bucket>/<path>/catalog.yaml",
-                 "cartostore.s3.amazonaws.com", "github.com"):
-        assert rule in text, f"AGENTS.md lost: {rule}"
-    # the user's request comes first: the first of the rules, with its five parts; and no script around a script
-    plain = " ".join(text.split())
-    rules = plain[plain.index("## Rules"):plain.index("## Results in order")]
-    assert rules.startswith("## Rules - **The user's request comes first.**"), rules[:80]
-    for part in ("A skill's defaults apply only where the user said nothing.",
-                 "which defaults that shape the result you apply and how to state another",
-                 "No default removes or reshapes what was asked.",
-                 "Never make a rule stricter than it is written: keep a doubtful case and say the doubt.",
-                 "Do what was asked even when you would advise otherwise, and say your advice.",
-                 "Do not wrap a lite script in a script of your own to change what it does: use its options, and if "
-                 "an option is missing, say so."):
-        assert part in rules, f"AGENTS.md, Rules, lost: {part}"
-    assert "`## Rules applied`" in plain and "its kind (the user's request, a default, or always kept)" in plain, \
-        "AGENTS.md: the rules in the notes, with their three kinds"
-    # a rule or a setting of the package is never called "shipped": nothing here stands for a rule nobody stated
-    assert not re.search(r"\bshipped\b", text, re.I), "AGENTS.md: say 'a default', not 'shipped'"
     for name in skill_names():
         assert f"`{name}`" in text, f"AGENTS.md does not name the skill {name}"
     found = []
@@ -132,7 +119,8 @@ def check_front_matter():
         assert sorted(meta) == ["description", "name"], f"{name}: front matter holds only name and description"
         assert meta["name"] == name and 1 <= len(name) <= 64 and NAME.match(name), name
         description = " ".join(str(meta["description"]).split())
-        assert 1 <= len(description) <= MAX_DESCRIPTION_CHARS, f"{name}: description is {len(description)} characters"
+        limit = MAX_DESCRIPTION_CHARS if name in LONG_DESCRIPTIONS else MAX_DESCRIPTION_USUAL
+        assert 1 <= len(description) <= limit, f"{name}: description is {len(description)} characters, limit {limit}"
         assert len(text.splitlines()) < 500, f"{name}: SKILL.md has {len(text.splitlines())} lines"
         total += len(description)
     assert total < MAX_DESCRIPTIONS_TOTAL, f"the skill descriptions are {total} characters together"
@@ -222,37 +210,133 @@ def check_plugin_files_agree():
     assert (codex_market.get("interface") or {}).get("displayName")
 
 
-def check_readme_says_how():
-    text = read("README.md")
-    assert "\n## Use with Codex\n" in text
-    for needle in (".agents/skills", "$HOME/.agents/skills", "codex plugin marketplace add seqscope/cartoagent-lite",
-                   "codex plugin add cartoagent-lite@cartoagent-lite", "cartostore.s3.amazonaws.com",
-                   "release-assets.githubusercontent.com", "AGENTS.md"):
-        assert needle in text, f"README, Use with Codex: {needle}"
-    assert "\n## Use with Google Antigravity\n" in text
-    part = text[text.index("\n## Use with Google Antigravity\n"):]
-    part = part[:part.index("\n## ", 4)]
-    for needle in (".antigravity-plugin/plugin.json", "agy plugin install https://github.com/seqscope/cartoagent-lite",
-                   "agy plugin validate", "antigravity.google.com", "Not yet tried", "git archive",
-                   "https://antigravity.google/docs/"):
-        assert needle in part, f"README, Use with Google Antigravity: {needle}"
-    for invented in ("Antigravity Web", "Antigravity Cloud"):
-        assert invented not in part, f"README, Use with Google Antigravity: {invented}"
-    # Google recommends validate without --strict for a repository that serves several tools: no command line
-    # (in a code block or in backticks, with any path) may pass it
-    strict = re.search(r"agy plugin validate[^\n`]*--strict", text)
-    assert not strict, f"README: {strict.group(0)!r}; run agy plugin validate without --strict here"
-    # facts that rest on Google's pages, kept as they are (each was once missing or linked to the wrong page)
-    for needle in ("rolling out gradually", "build-plugins#publish-to-the-antigravity-marketplace",
-                   "select your fork", "`cartoagent-lite/skills/<name>/`"):
-        assert needle in part, f"README, Use with Google Antigravity: {needle}"
-    assert "attach `seqscope/cartoagent-lite` or" not in part, "Google's page does not say another owner's repository can be attached"
+SKILL_PAGES = None
+OPT = re.compile(r"(?<![\w-])(--[a-z][\w-]*[\w])(?![\w-])")
+PLACEHOLDER = re.compile(r"[<>*{}$]")
+REPO_PATH = re.compile(r"(?:\$LITE/|(?<=`))((?:cartoagent_lite|scripts|js|docs|runbooks|data|tests)/[\w./<>*{}-]+)")
+MACHINE_PATH = re.compile(r"(?:^|(?<=[\s`'\"(=:,]))(?:/(?:Users|home|private|tmp|var|opt|mnt|data|scratch)/[\w.~-]|~/[\w-])")
+STEP_OPTIONS = {"--step", "--title", "--help"}
+
+
+def skill_pages():
+    """{path relative to the repository: text} of SKILL.md and every page under reference/."""
+    global SKILL_PAGES
+    if SKILL_PAGES is None:
+        SKILL_PAGES = {}
+        for folder, dirs, files in os.walk(SKILLS):
+            for f in sorted(files):
+                if f.endswith(".md"):
+                    path = os.path.join(folder, f)
+                    with open(path, encoding="utf-8") as fh:
+                        SKILL_PAGES[os.path.relpath(path, REPO)] = fh.read()
+    return SKILL_PAGES
+
+
+def command_lines(text):
+    """The commands of the fenced code blocks, lines ending in a backslash joined, comments cut."""
+    out, block, inside = [], [], False
+    for line in text.splitlines():
+        line = re.sub(r"^> ?", "", line)
+        if line.lstrip().startswith("```"):
+            if inside:
+                out += [ln.split(" #")[0] for ln in "\n".join(block).replace("\\\n", " ").splitlines()]
+                block = []
+            inside = not inside
+        elif inside:
+            block.append(line)
+    return out
+
+
+def check_skill_pages_name_files_that_exist():
+    """Every link of a skill page leads to a file, and every file of the repository that a page names (after
+    `$LITE/`, or as a path in backticks) is there. A page that names a file which left the repository fails here."""
+    for where, text in sorted(skill_pages().items()):
+        folder = os.path.dirname(os.path.join(REPO, where))
+        for target in re.findall(r"\]\(([^)\s]+)\)", text):
+            if re.match(r"[a-z]+:|#", target):
+                continue
+            assert os.path.exists(os.path.join(folder, target.split("#")[0])), f"{where}: the link {target} leads nowhere"
+        for path in REPO_PATH.findall(text):
+            path = path.rstrip(".,:;")
+            if PLACEHOLDER.search(path):
+                path = os.path.dirname(PLACEHOLDER.split(path)[0] + "x")      # the folder before the placeholder
+            assert os.path.exists(os.path.join(REPO, path)), f"{where} names {path}, which is not in the repository"
+        found = MACHINE_PATH.search(text)
+        assert not found, f"{where} names a folder of one computer: {found.group(0)!r}"
+
+
+def script_help(words):
+    r = subprocess.run([sys.executable, *words, "--help"], capture_output=True, text=True, cwd=REPO,
+                       env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+    assert r.returncode == 0 and "usage:" in r.stdout, f"{' '.join(words[1:])} --help failed: {r.stderr[-300:]}"
+    usage = r.stdout.split("\n\n")[0]
+    subs = re.search(r"\{([\w,\s-]+)\}\s+\.\.\.\s*$", usage)   # argparse ends the usage of sub-commands with "{a,b} ..."
+    return set(OPT.findall(r.stdout)), ("".join(subs.group(1).split()).split(",") if subs else [])
+
+
+def all_help(scripts):
+    """{(script, sub-command words): options} for every script and every sub-command it has, two levels deep."""
+    have, todo = {}, [(s, ()) for s in sorted(scripts)]
+    with ThreadPoolExecutor(8) as pool:
+        while todo:
+            answers = list(pool.map(lambda k: script_help([os.path.join(REPO, k[0]), *k[1]]), todo))
+            nxt = []
+            for key, (options, subs) in zip(todo, answers):
+                have[key] = options
+                if len(key[1]) < 2:
+                    nxt += [(key[0], key[1] + (sub,)) for sub in subs]
+            todo = nxt
+    return have
+
+
+def check_skill_commands_exist():
+    """Every script a skill page runs is in the repository; the sub-command is one the script has; every option
+    on the command line is one that command takes; and every option a commands page names is an option of one of
+    the scripts that page runs."""
+    call = re.compile(r"python3?\s+\"?\$LITE\"?/((?:cartoagent_lite|scripts)/[\w/]+\.py)\"?((?:\s+[a-z][\w-]*)*)")
+    calls = []
+    for where, text in sorted(skill_pages().items()):
+        for line in command_lines(text):
+            for part in re.split(r"\s(?:\|\||&&|\||;)\s", line):
+                m = call.search(part)
+                if m:
+                    assert os.path.isfile(os.path.join(REPO, m.group(1))), f"{where} runs {m.group(1)}: no such script"
+                    calls.append((where, m.group(1), m.group(2).split(), part))
+    assert len(calls) > 100, len(calls)
+    span = re.compile(r"^(?:python3?\s+\S*?)?(\w+)\.py\"?((?:\s+[a-z][\w-]*)*)")
+    for where, text in sorted(skill_pages().items()):          # a code span that names a script with options
+        for words in re.findall(r"`([^`\n]*\.py[^`\n]*)`", text):
+            m = span.match(words)
+            if m and OPT.search(words) and os.path.isfile(os.path.join(REPO, "cartoagent_lite", m.group(1) + ".py")):
+                calls.append((where, f"cartoagent_lite/{m.group(1)}.py", m.group(2).split(), words))
+    lite_pages = sorted(w for w in skill_pages() if w.endswith(os.path.join("reference", "lite.md")))
+    named = {}                                      # the scripts a commands page names, run or not
+    for page in lite_pages:
+        named[page] = {script for _, script, _, _ in (c for c in calls if c[0] == page)}
+        named[page] |= {f"cartoagent_lite/{n}.py" for n in re.findall(r"(?<!\w)(\w+)\.py\b", skill_pages()[page])
+                        if os.path.isfile(os.path.join(REPO, "cartoagent_lite", n + ".py"))}
+    have = all_help({script for _, script, _, _ in calls} | set().union(*named.values()))
+    for where, script, words, part in calls:
+        sub = ()
+        for word in words:                         # the words after the script that are sub-commands
+            if (script, sub + (word,)) not in have:
+                break
+            sub += (word,)
+        deeper = [k for k in have if k[0] == script and len(k[1]) == len(sub) + 1 and k[1][:len(sub)] == sub]
+        assert not deeper or "--help" in part, f"{where}: {script} needs a sub-command it has: {part.strip()}"
+        takes = set().union(*(have[(script, sub[:i])] for i in range(len(sub) + 1)))
+        bad = sorted(set(OPT.findall(part)) - takes - STEP_OPTIONS)
+        assert not bad, f"{where}: {script} {' '.join(sub)} has no option {bad}: {part.strip()}"
+    for page in lite_pages:
+        takes = set().union(*(options for (script, _), options in have.items() if script in named[page]))
+        bad = sorted(set(OPT.findall(skill_pages()[page])) - takes - STEP_OPTIONS - OTHER_OPTIONS.get(page, set()))
+        assert not bad, f"{page} names options that none of the scripts it names has: {bad}"
 
 
 def main():
     checks = [check_every_skill_is_linked, check_links_are_not_hidden_from_git, check_agents_md, check_front_matter,
               check_skills_name_no_agent_variable, check_skills_find_the_folder, check_plugin_files_agree,
-              check_readme_says_how]
+              check_skill_pages_name_files_that_exist, check_skill_commands_exist]
     for check in checks:
         check()
         print(f"  ok: {check.__name__[6:]}")

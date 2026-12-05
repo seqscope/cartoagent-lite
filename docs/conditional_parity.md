@@ -3,7 +3,8 @@
      data/archive_cartoscope_extraction/conditional_tsv/batch_conditional_*.tsv (browser
      Compare>Conditional grids read out of MUI apiRef)
      + data/roi_geometries_combined_all.geojson (ROI polygons), under the capture folder. Study code:
-     scripts/parity_conditional.py; library under test: cartoagent_lite/conditional.py. -->
+     scripts/parity_conditional.py, kept since 2026-12-04 in development/ of
+     https://github.com/seqscope/cartoagent-lite-docs; library under test: cartoagent_lite/conditional.py. -->
 
 # Conditional parity — headless reconstruction vs the browser grid
 
@@ -92,7 +93,8 @@ result, not a missing key** (`counts[roi][fid] == {}`), verified in the study
 lying within 0.01 coordinate units of the ROI boundary.**
 
 All 4 disagreeing gene rows (out of 2090) are single-transcript flips, and every one is
-a transcript sitting essentially *on* the polygon edge. `scripts/parity_conditional.py`
+a transcript sitting essentially *on* the polygon edge. The study script, `scripts/parity_conditional.py`
+(it is no longer in this repository: `development/` of https://github.com/seqscope/cartoagent-lite-docs),
 measures the distance from the ROI ring to the transcript that flipped:
 
 | ROI | Factor | Gene | Browser | Recon | Distance of the flipped transcript from the ROI boundary |
@@ -155,6 +157,7 @@ cd cartoagent-lite    # your checkout
 python3 tests/test_conditional.py
 
 # the parity study (reads the molecules from public S3; the 2026-08-10 run used pmpoint: ~3 s, ~264 KB export)
+# the script is not in this repository: copy it from development/scripts/ of the guide repository first
 python3 scripts/parity_conditional.py \
     --capture-dir <capture-dir> \
     --dataset t18 --factor-model t18-f192
@@ -203,7 +206,8 @@ used only where no working punkst can be had, and it keeps the molecules punkst 
 The counting rule did not change. The coordinates did, a little: pmpoint wrote every y 0.0093 µm too far south, and
 today's tables hold the true y with three decimals. A molecule that close to an ROI outline can change side.
 
-Measured on 2026-11-30 with `scripts/compare_roi_annotation.py`, pmpoint's table against today's, five ROIs per
+Measured on 2026-11-30 with `scripts/compare_roi_annotation.py` (now in `development/` of the guide repository,
+https://github.com/seqscope/cartoagent-lite-docs), pmpoint's table against today's, five ROIs per
 Dataset (inside one tile, over a tile corner, with one side on a tile edge, the size of one cell, and 320 µm wide):
 
 | Dataset, model | Read with | Molecules in the five ROIs (pmpoint / today) | Molecules inside in one table only | Their largest distance from the outline | Largest difference of one conditional count | Largest change of a factor's share |

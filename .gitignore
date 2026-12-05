@@ -7,5 +7,3 @@ local/
 !tests/fixtures/tiles/*.pmtiles
 *.tsv.gz
 .claude/worktrees/
-# the built guide (mkdocs build; the pages are in guide/)
-site/

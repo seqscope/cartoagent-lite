@@ -468,18 +468,22 @@ def check_options_and_stops():
     assert "<h1>Another &lt;title&gt;</h1>" in page and "<p>Only a summary.</p>" in page and "Not verified" not in page
     assert len(embedded(page)) == 2 and "m.composition.png</code> <span>figure, no longer there</span>" in page
     assert "Composition of 2 regions." in page                 # the caption without its figure is still shown
-    # a large picture goes in reduced, and the page says so under its number; the file in the ZIP is the full one
+    # a large main figure goes in whole while the page has room for it: the page uses the room it has
     picture("02-overlay/map.overlay.figure.png", size=(3000, 1500))
     with contextlib.redirect_stdout(io.StringIO()):
         assert R.main([ROOT, "--name", "toy"]) == 0
     page = open(os.path.join(ROOT, "toy-summary.html"), encoding="utf-8").read()
     sizes = sorted(Image.open(io.BytesIO(b)).size for b in embedded(page))
-    assert sizes == [(40, 30), (2000, 1000)], sizes
-    # one note at the top says so, and no line under each figure
-    assert "Shown smaller" not in page and page.count("shown smaller") == 1
-    assert "1 of 2 figures is shown smaller than its file: a picture with a side above 2000 pixels, or a file " \
-           "above 1.5 MB, is reduced for this page" in page[:page.index("</header>")] and \
-        "The full pictures are in the ZIP at the paths shown." in page
+    assert sizes == [(40, 30), (3000, 1500)], sizes
+    assert "shown smaller" not in page.lower()
+    # a large working picture goes in reduced; one note at the top says so, and no line under each figure
+    made, how = R.pictures_for_page(ROOT, [{"path": "02-overlay/map.overlay.figure.png"},
+                                           {"path": "plain/again.png"}], results={"plain/again.png"})
+    assert how is None and made["02-overlay/map.overlay.figure.png"]["now"] == (2000, 1000) and \
+        made["02-overlay/map.overlay.figure.png"]["reduced"] and not made["plain/again.png"]["reduced"]
+    note = R._size_note(made, how, 20, "The full pictures are in the ZIP at the paths shown.")
+    assert note.startswith("1 of 2 figures is shown smaller than its file: a picture with a side above 2000 pixels, "
+                           "or a file above 1.5 MB, is reduced for this page") and note.endswith("paths shown."), note
     with zipfile.ZipFile(os.path.join(ROOT, "toy-results.zip")) as z:
         assert Image.open(io.BytesIO(z.read("toy-results/02-overlay/map.overlay.figure.png"))).size == (3000, 1500)
     small = R.picture(os.path.join(ROOT, "plain", "again.png"))
@@ -568,8 +572,9 @@ def check_what_the_review_found():
         assert "Not shown: the picture is 15,000 × 12,000 pixels, above the 100 million pixels" in one and \
             "The file is in the ZIP at the path above." in one
         assert "1 figure is not shown on this page, because it is too large to make smaller here" in page
+        # the picture of 9,500 pixels is a figure of an open step and the page has room: up to MAIN_SIDE pixels
         assert sorted(Image.open(io.BytesIO(b)).size for b in embedded(page)) == [(40, 30), (40, 30), (40, 30),
-                                                                                  (2000, 2000)]
+                                                                                  (R.MAIN_SIDE, R.MAIN_SIDE)]
         assert "Shown smaller" not in page and os.path.getsize(os.path.join(root, "review-summary."
                                                                                            "html")) < 2_000_000
         assert "note: 1 figure is too large to show on the page" in out and "Warning" not in err
@@ -868,10 +873,18 @@ def check_the_size_limit_holds():
             if how["dropped"]:
                 assert f"the last {len(how['dropped'])} figure" in head and \
                     "Not shown: left out to keep this page under its size limit." in page
+                # the room that the figure taken off leaves goes to the one that stays
             assert info["figures"] == len(sides) and info["not_shown"] == 10 - len(sides)
             seen.add((how["result_side"], how["working_side"], len(how["dropped"])))
         assert len(seen) >= 3, seen                          # the levels were really used
         assert any(d for _, _, d in seen) and any(w for _, w, _ in seen)
+        # a figure taken off leaves room: it goes to the figure that stays, which is then larger than the last level
+        two = ["02-grid/figure.png", "04-grid/figure.png"]
+        last = len(R.picture(os.path.join(root, two[0]), R.SIZE_LEVELS[-1][0], 600_000)["uri"])
+        made, how = R.pictures_for_page(root, [{"path": x} for x in two], (1.7 * last + R.PAGE_MARGIN) / 1024 / 1024)
+        assert how["dropped"] == two[1:] and made[two[1]]["uri"] is None and R._uri_bytes(made) <= 1.7 * last
+        assert max(made[two[0]]["now"]) > R.SIZE_LEVELS[-1][0] and how["result_side"] == max(made[two[0]]["now"]) \
+            and len(made[two[0]]["uri"]) > 1.2 * last, (made[two[0]]["now"], how)
         # without a mark on any step, every figure counts as a result figure
         made, how = R.pictures_for_page(root, [{"path": "02-grid/figure.png"}, {"path": "01-over/w0.png"}], 0.5)
         assert how["working"] == 0 and how["results"] == 2
@@ -914,6 +927,303 @@ def check_a_step_without_a_mark_keeps_its_size():
         assert "of this step are not shown, to keep this page" not in one
         assert two.count("<img ") == 0 or how["working_side"], two[:2000]
         assert info["main"] == [3] and info["working"] == [2]
+    finally:
+        ROOT = saved
+
+
+def check_a_figure_too_large_is_shown_as_its_preview():
+    """A main figure above the cap of pixels is never left off the page while a smaller form of it exists: its
+    preview is shown in its place, with one line that says where the full picture is and how large it is. Without
+    such a form the page names the figure as before. The cap is lowered here, so no large file is written."""
+    root = os.path.join(TMP, "standin", "results")
+    global ROOT
+    saved, ROOT = ROOT, root
+    cap, R.PIXELS_CAP = R.PIXELS_CAP, 10_000
+    try:
+        SL.append(root, entry(1, "Grid on 3 technologies", "01-grid", [
+            _noise("01-grid/figure.png", (300, 200), 1), _noise("01-grid/figure_preview.png", (90, 60), 2),
+            _noise("01-grid/out/p1.png", (60, 60), 3), write("01-grid/figure.caption.md", "The grid.\n")]))
+        SL.append(root, entry(2, "A map", "02-map", [_noise("02-map/m.figure.png", (200, 150), 4),
+                                                     _noise("02-map/m.png", (80, 60), 5)], script="maps.py"))
+        assert R.picture(os.path.join(root, "01-grid", "figure.png"), pixels_cap=10 ** 6)["uri"]
+        assert R.picture(os.path.join(root, "01-grid", "figure.png"))["uri"] is None
+        code, out, err = _report(root, "--name", "s")
+        assert code == 0, err
+        page = open(os.path.join(root, "s-summary.html"), encoding="utf-8").read()
+        one = page[page.index('id="step-1"'):page.index('id="step-2"')]
+        two = page[page.index('id="step-2"'):]
+        assert [Image.open(io.BytesIO(b)).size for b in embedded(page)] == [(90, 60), (80, 60)]
+        assert "Not shown" not in page and "is not shown on this page" not in page
+        assert one.count("Shown here: its preview (<code>s-results/01-grid/figure_preview.png</code>, 90 × 60 pixels). "
+                         "The full picture, 300 × 200 pixels, is too large to put into this page; it is in the ZIP "
+                         "at the path above.") == 1, one
+        # the label and the path are those of the figure; the preview is no longer counted as not shown
+        assert "Figure 1.1. Grid on 3 technologies" in one and \
+            '<span class="path"><code>s-results/01-grid/figure.png</code></span>' in one
+        assert "are not shown: 1 single panel." in one and "preview" not in one.split("Other forms")[1].split("</p>")[0]
+        assert "Shown here: the picture without its frame (<code>s-results/02-map/m.png</code>, 80 × 60 pixels). The "\
+               "full picture, 200 × 150 pixels, is too large" in two and "Other forms" not in two
+        assert "note: 2 figures are too large to put into the page" in out and \
+            "the page shows a preview or the picture without its frame in their place" in out, out
+        assert "too large to show on the page" not in out and R.page_problems(page) == []
+        # the page alone (no ZIP): the full picture is the file at the path
+        info = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            R.build(root, name="s", with_zip=False, report=info)
+        page = open(os.path.join(root, "s-summary.html"), encoding="utf-8").read()
+        assert info["stand_ins"] == 2 and info["not_shown"] == 0 and info["shown"]["01-grid/figure.png"] == (90, 60)
+        assert "(<code>01-grid/figure_preview.png</code>, 90 × 60 pixels). The full picture, 300 × 200 pixels, is too " \
+               "large to put into this page; it is the file at the path above." in page
+        # of two forms that can be read, the larger one stands in; one above the cap cannot
+        _noise("01-grid/figure-preview.jpg", (120, 80), 6)
+        SL.append(root, dict(entry(1, "Grid on 3 technologies", "01-grid", ["01-grid/figure-preview.jpg"]),
+                             numbered=False, again=True))
+        made, _ = R.pictures_for_page(root, [{"path": "01-grid/figure.png", "forms": [
+            ({"path": "01-grid/figure_preview.png"}, "a preview"), ({"path": "01-grid/figure-preview.jpg"}, "a preview"),
+            ({"path": "02-map/m.figure.png"}, "a preview"), ({"path": "01-grid/gone.png"}, "a preview")]}])
+        assert made["01-grid/figure.png"]["stand"]["file"]["path"] == "01-grid/figure-preview.jpg" and \
+            made["01-grid/figure.png"]["stand"]["full"] == (300, 200)
+        # no other form: the line of before; the printed note names the form that is shown for the other figure
+        for name in ("figure_preview.png", "figure-preview.jpg"):
+            os.remove(os.path.join(root, "01-grid", name))
+        code, out, err = _report(root, "--name", "s")
+        page = open(os.path.join(root, "s-summary.html"), encoding="utf-8").read()
+        assert "the page shows the picture without its frame in its place" in out and "preview in" not in out, out
+        assert "Not shown: the picture is 300 × 200 pixels, above the 0.01 million pixels this page can make " \
+               "smaller. The file is in the ZIP at the path above." in page
+        assert "1 figure is not shown on this page" in page and "note: 1 figure is too large to show on the page" in out
+        assert "note: 1 figure is too large to put into the page" in out
+        # a preview that is itself made smaller for the page: the line gives its own size and the size shown
+        _noise("03-wide/figure.png", (1100, 1000), 7)
+        _noise("03-wide/figure_preview.png", (1000, 900), 8)
+        R.PIXELS_CAP = 1_000_000
+        usual = len(R.picture(os.path.join(root, "03-wide", "figure_preview.png"))["uri"])
+        made, how = R.pictures_for_page(root, [{"path": "03-wide/figure.png", "forms": [
+            ({"path": "03-wide/figure_preview.png"}, "a preview")]}], (0.8 * usual + R.PAGE_MARGIN) / 1024 / 1024)
+        pm = made["03-wide/figure.png"]
+        assert how and pm["uri"] and pm["was"] == (1000, 900) and 700 <= pm["now"][0] < 1000, (how, pm["now"])
+        words = R._stand_words(pm, None, False, {"path": "03-wide/figure.png"})
+        assert f"<code>03-wide/figure_preview.png</code>, 1,000 × 900 pixels, made smaller for this page: " \
+               f"{pm['now'][0]:,} × {pm['now'][1]:,} pixels). The full picture, 1,100 × 1,000 pixels, is too large" \
+            in words, words
+        R.PIXELS_CAP = 10_000
+        _noise("01-grid/figure_preview.png", (90, 60), 2)
+        os.remove(os.path.join(root, "02-map", "m.png"))
+        code, out, err = _report(root, "--name", "s", "--no-zip")
+        assert "note: 1 figure is too large to put into the page" in out and \
+            "the page shows its preview in its place" in out, out
+    finally:
+        ROOT, R.PIXELS_CAP = saved, cap
+
+
+def check_the_page_uses_its_room():
+    """Main figures are as large as the limit of the page allows, up to their own size; working pictures come
+    after; the limit always holds."""
+    root = os.path.join(TMP, "room", "results")
+    global ROOT
+    saved, ROOT = ROOT, root
+    try:
+        fig, work = _noise("01-grid/figure.png", (2600, 1900), 1), _noise("02-over/w.png", (2400, 500), 2)
+        SL.append(root, entry(1, "Grid", "01-grid", [fig, write("01-grid/figure.caption.md", "G.\n")]))
+        SL.append(root, dict(entry(2, "Overview", "02-over", [work]), role="working"))
+        figures = [{"path": fig}, {"path": work}]
+        usual = {p: R.picture(os.path.join(root, p)) for p in (fig, work)}
+        assert usual[fig]["now"] == (2000, 1462) and usual[work]["now"] == (2000, 417)
+        base = sum(len(v["uri"]) for v in usual.values())
+
+        def made_with(room):                              # `room` characters of pictures fit into the page
+            made, how = R.pictures_for_page(root, figures, (room + R.PAGE_MARGIN) / 1024 / 1024, {fig})
+            assert R._uri_bytes(made) <= room
+            return made, how
+        # no more room than the usual sizes need: as before
+        made, how = made_with(base)
+        assert how is None and made[fig]["now"] == (2000, 1462) and made[work]["now"] == (2000, 417)
+        # some more room: the main figure takes it, and the working picture stays at its usual size
+        made, how = made_with(base + len(usual[fig]["uri"]) // 2)
+        assert how is None and 2000 < made[fig]["now"][0] < 2600 and made[fig]["reduced"], made[fig]["now"]
+        assert made[work]["now"] == (2000, 417)
+        assert len(made[fig]["uri"]) > 1.3 * len(usual[fig]["uri"]), "the room is used"
+        again, _ = made_with(base + len(usual[fig]["uri"]) // 2)
+        assert again[fig]["uri"] == made[fig]["uri"], "a second run gives the same page"
+        # room for the file itself: the main figure whole; a working picture never above the usual side
+        whole = R._uri_len(os.path.getsize(os.path.join(root, fig)), "png")
+        made, how = made_with(whole + len(usual[work]["uri"]) + 10)
+        assert how is None and made[fig]["now"] == (2600, 1900) and not made[fig]["reduced"]
+        assert base64.b64decode(made[fig]["uri"].split(",", 1)[1]) == open(os.path.join(root, fig), "rb").read()
+        assert made[work]["now"] == (2000, 417)
+        # less room than the usual sizes: a level of sizes first, and what is left of the room is used after it
+        made, how = made_with(int(base * 0.7))
+        assert how and how["working_side"] and max(made[work]["now"]) <= 900 < max(made[fig]["now"]) <= 2600
+        assert how["result_side"] == max(made[fig]["now"]) and R._uri_bytes(made) > 0.6 * base * 0.7
+        # a main figure is shown at up to MAIN_SIDE pixels even when its file is small
+        side, R.MAIN_SIDE = R.MAIN_SIDE, 1000
+        try:
+            flat = picture("03-flat/figure.png", size=(3000, 2400))
+            made, _ = R.pictures_for_page(root, [{"path": flat}], 20)
+            assert made[flat]["now"] == (2000, 1600), "never below the usual size"
+            R.MAIN_SIDE = 2500
+            made, _ = R.pictures_for_page(root, [{"path": flat}], 20)
+            assert made[flat]["now"] == (2500, 2000)
+            # a figure just above MAIN_SIDE whose file is smaller than the picture made at MAIN_SIDE pixels: the
+            # file itself goes in, not a larger picture that shows less; one with far more pixels is still reduced
+            from PIL import ImageDraw
+            for name, size in (("03-flat/lines.png", (2600, 1200)), ("03-flat/tall.png", (2600, 2600))):
+                im = Image.new("RGB", size, "white")
+                d = ImageDraw.Draw(im)
+                for x in range(0, size[0], 7):
+                    d.line([(x, 0), (x + 300, size[1])], fill=(x % 200, 30, 90))
+                im.save(os.path.join(root, name))
+            lines, tall = "03-flat/lines.png", "03-flat/tall.png"
+            file_bytes = os.path.getsize(os.path.join(root, lines))
+            at_top = R._Decoded(os.path.join(root, lines)).at(2500)
+            assert file_bytes < at_top["bytes"], (file_bytes, at_top["bytes"])
+            made, _ = R.pictures_for_page(root, [{"path": lines}, {"path": tall}], 20)
+            assert made[lines]["now"] == (2600, 1200) and not made[lines]["reduced"] and \
+                made[lines]["bytes"] == file_bytes, made[lines]["now"]
+            assert made[tall]["now"] == (2500, 2500) and made[tall]["reduced"], made[tall]["now"]
+        finally:
+            R.MAIN_SIDE = side
+        # the whole page: close to the limit, never above it
+        info = {}
+        max_mb = (base + len(usual[fig]["uri"]) // 2) / 1024 / 1024
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            R.build(root, name="room", max_mb=max_mb, with_zip=False, report=info)
+        size = os.path.getsize(os.path.join(root, "room-summary.html"))
+        assert 0.8 * max_mb * 1024 * 1024 < size <= max_mb * 1024 * 1024, (size, max_mb)
+        assert info["shown"][fig][0] > 2000
+        # a main figure wider than the text may use the width of the window; a working picture stays in the text
+        page = open(os.path.join(root, "room-summary.html"), encoding="utf-8").read()
+        assert page.count(' class="wide">') == 1 and 'figure.png" src="data:image/' in page and \
+            "figure img.wide { max-width: calc(100vw - 2.4rem);" in page and R.page_problems(page) == []
+    finally:
+        ROOT = saved
+
+
+def check_the_compact_zip():
+    """--compact: a small ZIP beside the full one, without the single panels and the large files, a preview always
+    in; its list of files names what was left out with the size, and its page says where such a file is."""
+    root = os.path.join(TMP, "compact", "results")
+    global ROOT
+    saved, ROOT = ROOT, root
+    try:
+        SL.append(root, entry(1, "Grid on 3 technologies", "01-grid", [
+            _noise("01-grid/figure.png", (700, 600), 1), _noise("01-grid/figure_preview.png", (700, 500), 2),
+            _noise("01-grid/out/p1.png", (50, 50), 3), write("01-grid/out/p1.json", "{}\n"),
+            write("01-grid/figure.caption.md", "The grid.\n"), write("01-grid/settings.json", "{}\n"),
+            write("01-grid/figure.spec.yaml", "tissue: toy\n"), write("01-grid/coverage.tsv", "panel\tgene\na\tG\n")]))
+        SL.append(root, dict(entry(2, "Overviews", "02-over", [
+            _noise("02-over/small.png", (60, 40), 4), _noise("02-over/large.png", (700, 600), 5),
+            write("02-over/long.tsv", "x\n" + "0123456789\n" * 150_000)]), role="working"))
+        write(SL.NOTES_NAME, "The answer.\n\n## Step 1\nThe grid.\n")
+        sizes = {n: os.path.getsize(os.path.join(root, n)) for n in
+                 ("01-grid/figure.png", "01-grid/figure_preview.png", "02-over/large.png", "02-over/long.tsv")}
+        assert all(v > 1024 * 1024 for v in sizes.values()), sizes
+        code, out, err = _report(root, "--name", "c", "--compact", "--compact-mb", "1")
+        assert code == 0 and err == "", err
+        small_zip = os.path.join(root, "c-compact.zip")
+        assert f"\ncompact results: {small_zip} (" in out and "4 files of the full ZIP (" in out and \
+            "Give this one when the results are to be shared or hosted." in out, out
+        with zipfile.ZipFile(small_zip) as z:
+            names = z.namelist()
+            assert z.testzip() is None and z.comment == R.MARK.encode("ascii")
+            page = z.read("c-compact/c-summary.html").decode("utf-8")
+            manifest = [r.split("\t") for r in z.read("c-compact/MANIFEST.tsv").decode("utf-8").splitlines()]
+            md = z.read("c-compact/index.md").decode("utf-8")
+        assert names[:5] == [f"c-compact/{n}" for n in ("c-summary.html", "index.md", SL.LOG_NAME, SL.NOTES_NAME,
+                                                        "MANIFEST.tsv")], names[:5]
+        assert sorted(names[5:]) == [f"c-compact/{n}" for n in (
+            "01-grid/coverage.tsv", "01-grid/figure.caption.md", "01-grid/figure.spec.yaml",
+            "01-grid/figure_preview.png", "01-grid/out/p1.json", "01-grid/settings.json", "02-over/small.png")], names
+        # the list of files: what is inside, then what was left out, with its size and where it is
+        left = {r[5]: (int(r[1]), r[6]) for r in manifest[1:] if r[4] == "no"}
+        assert left == {
+            "01-grid/figure.png": (sizes["01-grid/figure.png"], "left out: the full-size figure; its preview "
+                                   "figure_preview.png is inside; it is in c-results.zip, at "
+                                   "c-results/01-grid/figure.png"),
+            "01-grid/out/p1.png": (os.path.getsize(os.path.join(root, "01-grid/out/p1.png")),
+                                   "left out: a single panel of a figure; it is in c-results.zip, at "
+                                   "c-results/01-grid/out/p1.png"),
+            "02-over/large.png": (sizes["02-over/large.png"], "left out: larger than 1 MB; it is in c-results.zip, "
+                                  "at c-results/02-over/large.png"),
+            # a table above the size is left out like any other file
+            "02-over/long.tsv": (sizes["02-over/long.tsv"], "left out: larger than 1 MB; it is in c-results.zip, "
+                                 "at c-results/02-over/long.tsv"),
+        }, left
+        assert sorted(r[0] for r in manifest[1:] if r[4] == "yes") == sorted(n for n in names
+                                                                             if not n.endswith("MANIFEST.tsv"))
+        # its page: the same pictures, the paths of the compact ZIP, and where a file is that is not inside
+        full_page = open(os.path.join(root, "c-summary.html"), encoding="utf-8").read()
+        assert page != full_page and embedded(page) == embedded(full_page) and R.page_problems(page) == []
+        head = page[:page.index("</header>")]
+        assert "It is the page of the compact ZIP <code>c-compact.zip</code>" in head and \
+            "is in the full ZIP <code>c-results.zip</code>, at the path shown, below its top folder." in head
+        assert "4 files (" in head and "are not in this compact ZIP: the single panels of a figure, and files above " \
+            "1 MB" in head and "They are in the full ZIP <code>c-results.zip</code>." in head, head[-900:]
+        assert '<code>01-grid/figure.png</code> <span class="out">(not in this compact ZIP: the full-size ' \
+               "figure; its preview figure_preview.png is inside; it is in c-results.zip)</span>" in page
+        assert "not in this compact ZIP: larger than 1 MB; it is in c-results.zip" in page
+        assert "c-results/" not in page and "in the results folder only" not in page
+        for path in re.findall(r"<code>(c-compact/[^<]+?[^/])</code>(?! <span class=\"out\">)", page):
+            assert path in names or "; not in this compact ZIP: " in page.split(f"<code>{path}</code> <span>")[1] \
+                .split("</span>")[0], path
+        shown = re.findall(r"!\[[^\]]*\]\(<([^>]+)>\)", md)
+        assert shown == ["02-over/small.png"] and "(not in this compact ZIP: the full-size figure" in md, shown
+        # file names that get their folder's name in front (a name used in two folders): the list of the compact
+        # ZIP gives a file that was left out by its path inside the full ZIP, and a preview by its name inside
+        plan = R.plan_zip(root, SL.read_log(root, failed=None), own=("c-summary.html", "index.md", "MANIFEST.tsv"))
+        twice = dict(plan, files=[dict(f, zip=f["path"].replace("/", "/" + f["path"].split("/")[0] + ".", 1)
+                                       if f["path"].startswith("01-grid/") and f["path"].count("/") == 1 else f["zip"])
+                                  for f in plan["files"]])
+        twice["names"] = {f["path"]: f["zip"] for f in twice["files"]}
+        lean = R.plan_compact(twice, "c-results.zip", 1, "c-results")
+        rows = [r.split("\t") for r in R.manifest_text("c-compact", lean, []).splitlines()]
+        row = [r for r in rows if r[5] == "01-grid/figure.png"][0]
+        assert row[0] == "" and row[4] == "no" and row[6] == (
+            "left out: the full-size figure; its preview 01-grid.figure_preview.png is inside; it is in "
+            "c-results.zip, at c-results/01-grid/01-grid.figure.png"), row
+        assert ["c-compact/01-grid/01-grid.figure_preview.png", "yes"] in [[r[0], r[4]] for r in rows]
+        assert R.plan_compact(plan, "c-results.zip")["compact"]["full_top"] == "c-results"
+        # the full ZIP is as without --compact: every file, its own page, and no ZIP inside a ZIP
+        with zipfile.ZipFile(os.path.join(root, "c-results.zip")) as z:
+            full = z.namelist()
+            assert z.read("c-results/c-summary.html").decode("utf-8") == full_page
+        assert len(full) == 5 + 11 and "c-results/01-grid/figure.png" in full and "compact" not in full_page
+        size = os.path.getsize(small_zip)
+        assert size < os.path.getsize(os.path.join(root, "c-results.zip")) - 2_000_000, size
+        # written again: the compact ZIP of before is in neither ZIP; the default size keeps files up to 1.5 MB
+        code, out, err = _report(root, "--name", "c", "--compact")
+        assert code == 0 and R.COMPACT_MB == 1.5
+        for name in ("c-results.zip", "c-compact.zip"):
+            with zipfile.ZipFile(os.path.join(root, name)) as z:
+                assert not any(n.endswith(".zip") for n in z.namelist()), z.namelist()
+        with zipfile.ZipFile(small_zip) as z:
+            inside = z.namelist()
+        assert "c-compact/02-over/large.png" in inside and "c-compact/01-grid/figure.png" in inside and \
+            "c-compact/01-grid/out/p1.png" not in inside
+        # without --compact the compact ZIP of an earlier run is removed (it would hold an older page)
+        with_compact = open(os.path.join(root, "c-summary.html"), encoding="utf-8").read()
+        code, out, err = _report(root, "--name", "c")
+        assert code == 0 and not os.path.exists(small_zip) and "compact results" not in out
+        # the page is the same with and without --compact, also when the limit of the page decides the sizes: the
+        # room for the pictures is that of the longer page in both runs
+        assert open(os.path.join(root, "c-summary.html"), encoding="utf-8").read() == with_compact
+        pages = []
+        for more in ((), ("--compact",)):
+            code, out, err = _report(root, "--name", "c", "--max-mb", "1.2", *more)
+            assert code == 0 and "would make the page larger than 1.2 MB" in out, out + err
+            pages.append(open(os.path.join(root, "c-summary.html"), encoding="utf-8").read())
+        with zipfile.ZipFile(small_zip) as z:
+            lean_page = z.read("c-compact/c-summary.html")
+        assert pages[0] == pages[1] and len(pages[1].encode("utf-8")) <= 1.2 * 1024 * 1024 >= len(lean_page)
+        code, out, err = _report(root, "--name", "c")
+        # --compact with --no-zip: one sentence; a file of that name that is not ours is never overwritten
+        code, out, err = _report(root, "--name", "c", "--compact", "--no-zip")
+        assert code == 2 and err.startswith("error: The compact ZIP is written beside the full ZIP") and \
+            err.count("\n") == 1, err
+        write("c-compact.zip", "mine\n")
+        code, out, err = _report(root, "--name", "c", "--compact")
+        assert code == 2 and "already holds c-compact.zip, which report.py did not write" in err, err
+        assert open(small_zip).read() == "mine\n"
     finally:
         ROOT = saved
 
@@ -1197,6 +1507,7 @@ def check_rules_applied():
 CHECKS = [check_markdown, check_page, check_zip, check_names_and_large_files, check_notes_failed_runs_and_titles,
           check_options_and_stops, check_what_the_review_found, check_a_failed_run_without_step,
           check_a_session_of_many_figures, check_the_size_limit_holds, check_a_step_without_a_mark_keeps_its_size,
+          check_a_figure_too_large_is_shown_as_its_preview, check_the_page_uses_its_room, check_the_compact_zip,
           check_the_panel_script_and_the_page, check_rules_applied]
 
 

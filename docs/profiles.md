@@ -1,5 +1,6 @@
 <!-- provenance: authored 2026-10-27 for the generalizable-gates sweep (branch sweep/generalizable-gates).
-     Governing documents: docs/generalizable_gates.md (the principle), docs/gate_audit_1027.tsv (the audited gates).
+     Governing documents: docs/generalizable_gates.md (the principle), docs/gate_audit_1027.tsv (the audited gates; kept since 2026-12-04
+     in development/ of https://github.com/seqscope/cartoagent-lite-docs).
      User ruling for the sweep: "profile, not default". -->
 
 # Declared dataset profiles
@@ -151,8 +152,9 @@ Each profile holds one fragment per module (`ls data/profiles/<name>/`; the swee
 `cartoagent_lite/` and `scripts/` into them). MOSTA declares the pup's values as INHERITED (not validated on MOSTA) except its
 coordinate units (`thin_tier` / `home_check` / `stepview.units_per_um` 2.0, `axis_options.um_per_unit` 0.5), the
 Stereo-seq section detector (`sections.detect_*`, TUNED there), the artefact reference gene and bars (`qc_checks`), and
-the fit-harness exclude regex. It declares **no** `junction_call`, `factor_vet_driver` or `factor_probe` fragment and no
-vetting catalog / partition paths (pup-only instruments): those runs refuse on MOSTA unless the values are passed.
+the fit-harness exclude regex. It declares **no** `junction_call` fragment (a pup-only instrument): that run refuses on MOSTA unless the values are
+passed. The fragments of the factor-vetting and domain-partition scripts left this repository with those scripts
+(`development/` of https://github.com/seqscope/cartoagent-lite-docs).
 
 **Orchestrators.** `cartoagent_lite.tissue_domains` reads `"profile"` from its config (`profiles.load`, relative to the config's
 directory), takes every default the config leaves out from it (`k` = `kit.k_dom`, `floor_area_um2` = `peel.floor_hex18`

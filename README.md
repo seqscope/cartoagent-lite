@@ -1,6 +1,7 @@
 # cartoagent-lite
 
-cartoagent-lite is a set of skills for coding agents (a plugin for Claude Code, for OpenAI Codex: *Use with
+cartoagent-lite is a set of skills for coding agents (a plugin for Claude Code and for ChatGPT, in a web browser:
+*Use on the web* below; for OpenAI Codex in a terminal: *Use with
 Codex* below, and for Google Antigravity: *Use with Google Antigravity* below) for analysing spatial-omics Datasets deployed in
 [CartoStore](https://github.com/seqscope/cartostore) and shown in
 [CartoScope](https://main.cartoscope.app/summary/) (closed-source; public issue tracker at
@@ -48,13 +49,6 @@ One line per skill (the skill folders are in `skills/`):
 | `boundary-spread` | Measures how far marker genes spread beyond the outline of their region in each platform: the density by the signed distance to the outline over the whole region, with the true area of every distance band, a summary per gene (density inside, background, share outside, edge width) and one figure with a line per Dataset (`boundary_spread.py`). Shared with cartoagent. |
 | `present-results` | Keeps the results of an analysis of more than one step in order and hands them over: numbered steps (`--step`), one figure at a time with its number and title, long tables kept out of the chat, a stop when a step needs the user's eye, and at the end two files to hand over (`report.py`): `<name>-summary.html`, one page to view (the summary, then the rules applied: each rule, whether it is the user's request, a default or a rule that is always kept, and how many Datasets it left out), and `<name>-results.zip`, all results. |
 
-The factor-analysis work the skills support (fit sweeps, factor annotation, validation, export to a collaborator):
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/cartoagent_lite_factor_workflow_dark.svg">
-  <img alt="Workflow: self-adjudicating punkst fit sweeps (local node, SLURM, or any scheduler) choose K; cartloader deploys to CartoScope; Stage 0-7 factor annotation combines headless evidence (punkst, pseudobulk, bulk DE) with browser ops via skills/ (ROI, bookmarks, burst draw); curated factors pass causal validation (LOTO + matched null) and ship as a collaborator export with a coordinate-frame manifest." src="docs/diagrams/cartoagent_lite_factor_workflow.svg">
-</picture>
-
 The spatial annotation loop: factor names label regions, an anatomy gate turns labels the section cannot hold into
 `unknown`, region labels feed back into the factor names, and a stop rule decides when the catalogs are released.
 cartoagent-lite builds the evidence packets, checks and bookkeeping; the naming is done by an agent or a person, and
@@ -64,10 +58,51 @@ formats: `docs/catalog_format.md`.
 
 <img alt="Spatial annotation loop: fits and a label-free setup (QC, K_low, K_fine, lambda), with one feature list per fit (the full gene list for the region fit, technical genes excluded for the program fit) that is also the catalog universe for that model's items, lead to tissue regions and round-0 factor names from genes. Each round then proposes region labels from factor names, passes them through an anatomy gate against a per-section reference (fail: unknown, re-propose; persistent failures: revisit lambda / K), records the region catalog, reads each factor's home and abroad verdicts, renames factors citing distinguishing genes, combines or sub-factorizes programs, updates the factor catalog, and stops when stable or at the budget, releasing catalogs, the unresolved list and provenance. Sources (web, literature, LLM) feed the naming steps; annotview and CartoScope show the catalogs." src="docs/annotation_loop.svg">
 
+## User guide
+
+The user guide, for people who use cartoagent-lite through a coding agent, is at
+https://seqscope.github.io/cartoagent-lite-docs/: setup with pictures, how to ask, worked examples, one page per
+skill. It is kept in its own repository so that this one stays small. The same repository keeps, in its folder
+`development/`, the records and scripts of the development of cartoagent-lite that nothing here reads (section
+*Layout*).
+
+## Use on the web
+
+The main way to use cartoagent-lite is in a web browser, with the plugin added to your account once. What
+follows is the account of the owner of the repository, of 2026-12-04; a point marked "not tried" is not part
+of it. The *User guide* above has the steps with pictures.
+
+- **Claude Code in the cloud** ([claude.ai/code](https://claude.ai/code)). On the page of your Claude account
+  that lists Connectors and Skills, choose **Add** > **Add marketplace** > **Add from a repository**, type
+  `seqscope/cartoagent-lite` and click **Sync**. The owner says that a ZIP of this repository can be uploaded
+  as a plugin as well; the same menu has the entry **Upload plugin** (its steps were not seen). Then start a
+  session with no repository added, in the environment named Default.
+- **ChatGPT in Work mode.** Upload a ZIP of this repository as a plugin, then type your request in Work mode.
+- **Not in a plain chat.** cartoagent-lite does not work in a Claude chat without Claude Code, nor in ChatGPT
+  in Chat mode, because of the default limits on the network access of a chat (every Dataset is read from
+  `cartostore.s3.amazonaws.com`). Google Gemini and Antigravity in a web
+  browser have no way to import a plugin yet.
+- **Nothing to install.** With the plugin, no package had to be installed and no repository was added to the
+  session.
+- **To update** in Claude: **Add** > **Manage marketplaces** > **Check for updates**. The automatic sync works
+  only when the GitHub App is connected. For a plugin uploaded as a ZIP, upload a new ZIP (not tried).
+- **The results** are downloaded from the session: Claude Code lists the summary page and the ZIP under
+  **Outputs**; ChatGPT gives each with a download button, and sometimes fails to give a link that works
+  (asking again for the two files is one thing to try; not tried).
+- A benchmark over the whole catalog (a survey of 457 Datasets and eight figures) took 1 hour and 35 minutes in
+  Claude Code with Opus 5.5 at medium effort, and was much faster in ChatGPT.
+- The menus, and what a member may do, differ between Personal, Team and Enterprise accounts. On a Team or
+  Enterprise account an owner or administrator may first have to allow plugins or marketplaces.
+- A ZIP of the repository: on its GitHub page, **Code** > **Download ZIP**. Not checked: whether that ZIP is
+  accepted as it is, and the labels of the plugin screens of ChatGPT.
+- To share or host the results of a large session, `report.py --compact` also writes `<name>-compact.zip`: the
+  summary page, the notes, the tables and the preview of every figure (45 MB where the full ZIP of the
+  benchmark is 255 MB).
+
 ## Install as a plugin
 
-The repository is its own plugin marketplace (`.claude-plugin/`), so the skills load in any project as
-`cartoagent-lite:<skill>`:
+In a terminal, for Claude Code on your own computer. The repository is its own plugin marketplace
+(`.claude-plugin/`), so the skills load in any project as `cartoagent-lite:<skill>`:
 
 ```bash
 claude plugin marketplace add seqscope/cartoagent-lite
@@ -91,7 +126,8 @@ The marketplace is read from GitHub over https. To try a branch before it merges
 
 ## Use with Codex
 
-The same skills work in OpenAI Codex (the CLI, the IDE extension and Codex cloud). Codex reads three things of this
+The same skills work in OpenAI Codex (the CLI, the IDE extension and Codex cloud). In ChatGPT in a web browser,
+upload the plugin and use Work mode (*Use on the web* above). Codex reads three things of this
 repository: `AGENTS.md` (the ground rules, read at the start of every session), the skills in `.agents/skills/` (one
 link per skill folder in `skills/`), and, for an install as a plugin, `.codex-plugin/plugin.json` with
 `.agents/plugins/marketplace.json`. Pick one of the four ways below; with two of them at once Codex lists every
@@ -124,7 +160,7 @@ for d in "$HOME/cartoagent-lite"/skills/*/; do ln -sfn "${d%/}" "$HOME/.agents/s
 `for d in "$HOME/cartoagent-lite"/skills/*/; do rm "$HOME/.agents/skills/$(basename "$d")"; done`. `AGENTS.md` is not
 read this way; its rules are also in the skills.
 
-**3. Codex cloud.** Choose a repository that holds these files (this one, or your fork) for the cloud environment;
+**3. Codex cloud (not tried; on the web the uploaded plugin of *Use on the web* is the way that was tried).** Choose a repository that holds these files (this one, or your fork) for the cloud environment;
 Codex checks it out, reads `AGENTS.md`, and skills stored in the repository are available in cloud tasks. In the
 environment's configuration:
 
@@ -163,10 +199,14 @@ What was checked, and what was not (2026-12-02, Codex CLI 0.173.0 on macOS, with
   add <a local copy>` followed by `codex plugin add cartoagent-lite@cartoagent-lite` installs the plugin, and the
   21 skills are then listed in an empty folder. These checks read what Codex would send to the model
   (`codex debug prompt-input`); no session was run.
-- not checked: a real session (whether the model picks the right skill and runs the scripts), the install from
-  GitHub (`codex plugin marketplace add seqscope/cartoagent-lite`), the plugin browser of the ChatGPT desktop app,
-  Codex cloud, and a workspace where an administrator manages plugins (there an administrator imports the
-  marketplace under Admin > Plugins, and may have switched off marketplaces that users add).
+- tried since by the owner of the repository (2026-12-04): real sessions in ChatGPT in Work mode, with the plugin
+  uploaded as a ZIP. cartoagent-lite worked there with no package to install, and the two result files came
+  with a download button (*Use on the web*).
+- not checked: a real session in the Codex CLI, the install from GitHub in the CLI
+  (`codex plugin marketplace add seqscope/cartoagent-lite`), the plugin browser of the ChatGPT desktop app,
+  a Codex cloud environment on a repository (way 3), and a workspace where an administrator manages plugins
+  (there an administrator imports the marketplace under Admin > Plugins, and may have switched off marketplaces
+  that users add).
 - On Windows a clone may hold the links of `.agents/skills/` as small text files (git's `core.symlinks`); use the
   plugin there.
 
@@ -248,7 +288,8 @@ network access the machine has: these are the first three checks below.
    `agy` in a folder outside the clone and ask "What are your rules about uploading results?". Report whether the
    answer has the rule "Results stay local".
 
-**The Gemini app cannot run these skills.** The Gemini app takes a skill as a ZIP: one skill per ZIP, at most 100
+**The Gemini app cannot run these skills.** Google Gemini and Antigravity in a web browser have no way to import
+a plugin yet (the owner of the repository, 2026-12-04). The Gemini app takes a skill as a ZIP: one skill per ZIP, at most 100
 files, and scripts that need the internet are not supported
 ([Gemini Apps Help, upload a skill](https://support.google.com/gemini/answer/18977944),
 [create a skill](https://support.google.com/gemini/answer/17094296)). Every analysis skill here reads its Dataset
@@ -295,13 +336,15 @@ pip install -e ".[analysis]"      # from a checkout; or put the checkout on PYTH
 punkst is the only program outside Python that a script may need (section *punkst*); `tests/test_only_punkst.py`
 fails when a script or a skill starts another one. Tests are plain scripts:
 `python3 tests/test_<name>.py` (exit 0 = pass); a test that needs numpy or scipy prints SKIP without them.
+`tests/test_agent_files.py` is the one check that the files of the plugin fit together: the manifests, the front
+matter of every skill, `AGENTS.md`, and that every file, script and option a skill page names exists.
 
 ## The architectural rule
 
 **Use the browser only where nothing else can do the job: freehand drawing, live-session state, bookmarks and (for now)
 saving changes. Compute everything else headlessly.**
 
-Preference orders, stop at the first that works (full table: `docs/DESIGN.md` §2):
+Preference orders, stop at the first that works:
 
 - **Reads**: local file or cache → published S3/CartoStore object (https) → browser extraction.
 - **Computation**: local library → punkst, or Python, against pmtiles → browser only where no headless equivalent exists.
@@ -310,8 +353,6 @@ Preference orders, stop at the first that works (full table: `docs/DESIGN.md` §
   falsely) → React internals (last resort).
 - **Interactive geometry**: freehand drawing stays in the browser; computed polygons are built headlessly and uploaded.
 - Never click by pixel coordinates.
-
-Which CartoScope layer is which inference level, and what each one supports: `docs/inference_levels.md`.
 
 ## Results in order
 
@@ -349,14 +390,13 @@ figure at a time with its number and title, short tables, full paths of files th
 
 ## Worked examples
 
-Each row's full record is in this repository.
+Each row's record is in this repository. The records of four earlier examples (the MOSTA fit launch, factor
+vetting, the domain partition, and the scripts of the Conditional parity study) are in `development/` of
+https://github.com/seqscope/cartoagent-lite-docs.
 
 | Example | Outcome | Record |
 |---|---|---|
-| Conditional parity | The browser's Compare > Conditional grid reproduced headlessly (hard argmax over `{decode_id}_K1`). The browser capture files it was scored against are not distributed, so the study cannot be re-run from a fresh clone; the document is the record | `docs/conditional_parity.md` · `scripts/parity_conditional.py` |
-| MOSTA fit launch | A second dataset (Stereo-seq E16.5 whole embryo) through the fit harness, prep and fit staged | `docs/mosta_launch.md` · `scripts/fit_harness/` |
-| Factor vetting | Annotate, then adversarially verify, 192 factors of the t18-f192 model; the verdicts gate all later domain work | `docs/factor_vetting.md` · `scripts/factor_vet_driver.py` |
-| Domain partition | Interactive loop: morphology on the factor argmax map → user-labelled domains → ROI upload and bookmark | `docs/domain_partition.md` · `scripts/partition_payloads.py` |
+| Conditional parity | The browser's Compare > Conditional grid reproduced headlessly (hard argmax over `{decode_id}_K1`). The browser capture files it was scored against are not distributed, so the study cannot be re-run from a fresh clone; the document is the record | `docs/conditional_parity.md` |
 | AppSync bookmark read | Captured GraphQL shapes; the bookmark read replayed headlessly as a guest | `docs/appsync_findings.md` · `cartoagent_lite/appsync.py` |
 | Sandbox bulk ROIs | Bulk upload, delete and rename through the Manage panel (now in production), replacing most file-input automation | `docs/sandbox_upload.md` |
 | Per-cell ROI verification | A dozen segmented cells whose automated reading needs a human eye, uploaded as titled ROIs, verdicts merged back by cell id | `runbooks/percell_roi_verification.md` · `cartoagent_lite/percell_rois.py` |
@@ -370,18 +410,16 @@ Each row's full record is in this repository.
 | `skills/` | The skills: thin procedures over `js/` and `cartoagent_lite/`. `section-identification`, `cartoscope-bookmark`, `marker-dotplot`, `define-regions`, `spatial-maps`, `find-datasets`, `compare-models`, `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`, `spatial-annotation` and `visium-hd` keep their commands in `reference/lite.md`; cartoagent copies these skill folders and adds its own commands page |
 | `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`), and the spread of marker genes beyond a region's outline (`boundary_spread`). |
 | `js/` | CartoScope browser modules injected through Playwright: one fiber walk, one data-grid reader, ROI input and output, UI helpers, multi-step flows, burst draw, and the Bookmark file upload and download scripts |
-| `scripts/` | Runnable drivers: `parity_conditional.py`, `compare_roi_annotation.py` (today's per-ROI counts against pmpoint's, where a pmpoint is given), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), factor-vetting scripts, and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
-| `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, factor annotation stages, SLURM sweeps, collaborator export, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop, public dataset downloads |
-| `docs/` | Design rules (`DESIGN.md`), tested builds (`COMPAT.md`), dataset profiles (`profiles.md`), file formats, the AppSync and parity studies, the MOSTA launch record; `docs/diagrams/` holds the README schematics and their generator |
+| `scripts/` | `link-skills.sh` (the links of `.agents/skills/`), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), `partition_payloads.py` (splits a large ROI file for upload), and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
+| `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, SLURM sweeps, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop |
+| `docs/` | Tested builds (`COMPAT.md`), dataset profiles (`profiles.md`), how results are presented (`presenting_results.md`), file formats, the AppSync and parity studies; `docs/diagrams/` holds the picture at the top of this page |
 | `data/examples/` | A Bookmark settings file for a public Dataset, with its ROI, names and colours files (`docs/bookmark_files.md`) |
 | `data/catalogs.json` | Default dataset registry; overlay with `--catalogs` or `CARTOAGENT_LITE_CATALOGS` |
 | `data/profiles/` | Dataset profiles: every tuned value with where it came from (`docs/profiles.md`) |
-| `data/domain_partition_ssot/`, `data/factor_vetting*/` | Records of the domain-partition and factor-vetting examples (public Xenium Prime mouse pup, t18 models). Large files are release assets (checksums in `data/domain_partition_ssot/release_assets.sha256`) |
-| `tests/` | Behaviour tests, each a runnable script |
-| `guide/`, `mkdocs.yml` | The guide for people who use cartoagent-lite through a coding agent, as a MkDocs site: `pip install -r guide/requirements.txt`, then `mkdocs serve` or `mkdocs build --strict` (the site goes to `site/`, which git ignores). One page per skill is made at build time from `skills/<name>/SKILL.md` (`guide/hooks/skill_pages.py`); `tests/test_guide.py` checks the pages without mkdocs |
+| `tests/` | Tests of the calculations, the file formats, the summary page and the drawing rules, each a runnable script; `test_agent_files.py` checks that the files of the plugin fit together |
 | `AGENTS.md`, `.agents/skills/`, `.codex-plugin/`, `.agents/plugins/` | For OpenAI Codex: the instructions it reads, one link per skill (`scripts/link-skills.sh` makes them), and the plugin manifest and marketplace beside Claude Code's `.claude-plugin/` |
 | `.antigravity-plugin/` | For Google Antigravity: the plugin manifest (*Use with Google Antigravity*); it reads `AGENTS.md` and `.agents/skills/` as well |
-| `PROVENANCE.tsv` | Import record (destination, transform, date) |
+| not here | Development records that nothing in the plugin reads were moved out on 2026-12-04, to `development/` of https://github.com/seqscope/cartoagent-lite-docs, under the same paths: `PROVENANCE.tsv` (the import record that file headers name), `docs/DESIGN.md`, `docs/inference_levels.md`, `docs/gate_audit_1027.tsv`, `docs/mosta_launch.md`, `docs/factor_vetting.md`, `docs/domain_partition.md`, the factor-vetting and domain-partition scripts and data, `scripts/parity_conditional.py`, `scripts/compare_roi_annotation.py` and four runbooks |
 | `LICENSE` | MIT |
 
 ## Environment variables
@@ -396,7 +434,6 @@ Everything runs unconfigured except where a path or a tenant identifier is invol
 | `CARTOAGENT_LITE_PUNKST_RELEASE` | the web folder of the punkst release to download | the release named in section *punkst* |
 | `CARTOAGENT_LITE_APPSYNC_ENDPOINT` | CartoScope AppSync GraphQL URL | none: `cartoagent_lite.appsync` refuses to run without it |
 | `CARTOAGENT_LITE_COGNITO_IDENTITY_POOL` | Cognito Identity Pool id for the guest read | same |
-| `CARTOAGENT_LITE_CAPTURE_DIR` | folder with the original capture files (not distributed), for `scripts/parity_conditional.py` (also `--capture-dir`) | none: the script names it when missing |
 | `CARTOAGENT_LITE_STAGE` | which stage of a rendered fit sbatch runs: `prep`, `fit` or `all`; a prep stage inside a multi-task array is refused | `all` |
 | `CARTOAGENT_LITE_CACHE` | download cache for alias tables (`aliases/<catalog_id>/` under it) | `~/.cache/cartoagent_lite` |
 | `CARTOAGENT_LITE_TMPDIR` | scratch folder the fit harness passes to punkst as `--temp-dir`; point it at fast local disk | `<out_dir>/tmp` |
@@ -872,10 +909,9 @@ python3 cartoagent_lite/pmtiles_read.py polygons \
 
 The first prints what the file holds: its zoom levels, its bounds in µm and its attribute names. The second writes
 one row per cell outline that touches the box, with its vertices. The table has the same bytes as the one
-`pmpoint export-polygon --write-vertices` writes (`tests/test_pmtiles_vs_pmpoint.py` compares the two where pmpoint
-is installed). In Python, `cells()` gives one outline per cell and `hexagons()` one row per hexagon.
+`pmpoint export-polygon --write-vertices` writes (`tests/test_pmtiles_read.py` compares it with stored tables). In Python, `cells()` gives one outline per cell and `hexagons()` one row per hexagon.
 `xr_boundaries.py` (skill `cartoscope-xr-segmentation`) reads the cell outlines with it, and `domains.py` (the domain
-partition, `docs/domain_partition.md`) the hexagon table.
+partition) the hexagon table.
 
 ## Molecules inside ROIs
 
@@ -918,7 +954,8 @@ not a program is still a stop. The scripts that need punkst to draw a map or to 
 No script calls pmpoint any more. The old option `--pmpoint-bin` is accepted and ignored with a note, and a molecule
 table kept with `--transcript-cache` by an earlier version is still read. The counts are those of the pmpoint days
 except for molecules within 0.01 µm of an ROI outline: pmpoint wrote every y 0.0093 µm too far south.
-`scripts/compare_roi_annotation.py` prints the differences per ROI where a pmpoint is given.
+The script that measured the differences, `scripts/compare_roi_annotation.py`, is kept with the development files
+(section *Layout*).
 
 ## punkst
 

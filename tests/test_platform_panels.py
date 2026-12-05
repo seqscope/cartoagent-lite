@@ -1433,6 +1433,76 @@ def check_what_the_combined_check_found():
     assert im.shape[0] > Image.open(f2).size[1] + 40, "the long entries take more lines"
 
 
+def check_the_figure_stays_under_a_limit_of_pixels():
+    """figure.png holds at most --max-megapixels million pixels: a larger grid is made at a coarser pixel size, one
+    line, settings.json and the caption say so with both sizes, and the panels in out/ keep the size asked."""
+    from cartoagent_lite import miniyaml
+    cats = three_datasets()
+    P.tile_source = lambda catalog, file: catalog.local
+    opener = cats.__getitem__
+    raw = miniyaml.load(REGION_SPEC)
+    base = os.path.join(TMP, "pixels")
+
+    def drawn(folder, **kw):
+        os.makedirs(os.path.join(base, folder), exist_ok=True)
+        sp = os.path.join(base, folder, "panels.json")
+        with open(sp, "w") as fh:
+            json.dump(raw, fh)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert P.run_draw(args3(spec=sp, no_field_picture=True, **kw), opener=opener, binary=False) == 0
+        out = os.path.dirname(sp)
+        with open(os.path.join(out, "settings.json")) as fh:
+            st = json.load(fh)
+        with open(os.path.join(out, "figure.caption.md")) as fh:
+            cap = fh.read()
+        panels = sorted(Image.open(os.path.join(out, "out", n)).size for n in os.listdir(os.path.join(out, "out"))
+                        if n.endswith(".png"))
+        return Image.open(os.path.join(out, "figure.png")).size, panels, st, cap, buf.getvalue(), sp
+
+    # the default (100 million) and no limit: the grid at the size asked, and nothing said
+    full, panels, st, cap, said, sp = drawn("plain")
+    um = st["settings"]["um_per_px"]
+    assert P.max_pixels_of(args3()) == 100_000_000 and P.MAX_MEGAPIXELS == 100
+    assert st["figure"] == {"size_px": list(full), "um_per_px": um} and "--max-megapixels" not in said + cap
+    assert len(panels) == 3 and len(set(panels)) == 1
+    same, panels0, st0, _, said0, _ = drawn("none", max_megapixels=0)
+    assert same == full and panels0 == panels and "--max-megapixels" not in said0 and P.max_pixels_of(
+        args3(max_megapixels=0)) is None
+    # a limit below the grid: figure.png fits, the panels are as before, and the three places say both sizes
+    limit = full[0] * full[1] / 1e6 / 3
+    small, panels1, st1, cap1, said1, sp1 = drawn("low", max_megapixels=limit)
+    assert small[0] * small[1] <= limit * 1e6 < full[0] * full[1] and small[0] * small[1] > 0.8 * limit * 1e6, small
+    assert panels1 == panels, "the single panels keep the size asked"
+    made = st1["figure"]
+    assert made["size_px"] == list(small) and made["asked_px"] == list(full) and made["um_per_px"] > um and \
+        abs(made["max_megapixels"] - limit) < 1e-9 and st1["settings"]["um_per_px"] == um, made
+    line = (f"The grid at {um:g} µm per pixel would be {full[0]:,} x {full[1]:,} pixels "
+            f"({float(f'{full[0] * full[1] / 1e6:.3g}'):g} million), above the limit of {limit:g} million "
+            f"(--max-megapixels), so "
+            f"figure.png is made at {made['um_per_px']:g} µm per pixel ({small[0]:,} x {small[1]:,} pixels). The "
+            f"single panels in out/ keep {um:g} µm per pixel.")
+    assert said1.count("note: " + line + " --max-megapixels 0 makes the grid at the full size") == 1, said1
+    assert cap1.count(line) == 1 and cap1.index(line) > cap1.index("## Settings")
+    assert "0 million" not in line.replace(".0 million", "") and "still above the limit" not in said1 + cap1 and \
+        "above_limit" not in made
+    # a limit that no grid can meet (a panel is never below 16 x 16 pixels): the grid is made at its smallest, and
+    # the line, the caption and settings.json say that it is still above the limit
+    tiny, panels2, st2, cap2, said2, _ = drawn("tiny", max_megapixels=0.0001)
+    assert tiny[0] * tiny[1] > 100 and tiny[0] * tiny[1] < small[0] * small[1] and panels2 == panels, tiny
+    still = (f"({tiny[0]:,} x {tiny[1]:,} pixels). That is still above the limit "
+             f"({float(f'{tiny[0] * tiny[1] / 1e6:.3g}'):g} million): the grid cannot be made smaller, because its "
+             "panels and its text would no longer be readable. The single panels in out/ keep")
+    assert said2.count(still) == 1 and cap2.count(still) == 1 and st2["figure"]["above_limit"] is True, said2
+    assert "above the limit of 0.0001 million" in said2 and "(0 million)" not in said2
+    # the settings of such a figure are a spec that can be read again, and a limit below 0 is a stop
+    assert P.normalize_spec(json.loads(json.dumps(st1["settings"])))["um_per_px"] == um
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert "--max-megapixels must be 0" in raises(lambda: P.run_draw(
+            args3(spec=sp1, no_field_picture=True, max_megapixels=-1), opener=opener, binary=False))
+    assert P._parser().parse_args(["draw", "--spec", "x", "--max-megapixels", "25"]).max_megapixels == 25
+
+
 def many_datasets(n):
     """n toy Datasets that all measure G1 (a cluster) and G2 (a line): a set of n technologies."""
     cats = {}
@@ -1959,7 +2029,8 @@ def check_what_the_request_check_found():
 CHECKS = [check_names_and_expansion, check_spec, check_geometry, check_render, check_commands, check_script_stops,
           check_states_and_rules, check_shares_and_squares, check_scalebar_box, check_draw_rules,
           check_old_panel_files, check_what_the_check_found, check_combined_figure, check_genes_by_region,
-          check_what_the_combined_check_found, check_requests_and_many_panels,
+          check_what_the_combined_check_found, check_the_figure_stays_under_a_limit_of_pixels,
+          check_requests_and_many_panels,
           check_what_the_request_check_found]
 
 

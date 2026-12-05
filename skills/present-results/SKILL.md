@@ -84,7 +84,8 @@ and regions are drafts until the user approves them.
 
 ## 5 · At the end: two files
 
-Every session ends with exactly two files: one page to view and one ZIP with everything.
+Every session ends with exactly two files: one page to view and one ZIP with everything. A third file, the
+compact ZIP, is added only when the user wants to share or host the results (`--compact`, below).
 
 Write your judgement into `results/notes.md`, with a `## Step N` part for every step (it is the short finding a
 reader sees first):
@@ -147,13 +148,24 @@ python3 "$LITE/cartoagent_lite/report.py" results
 - `results/<name>-results.zip`: all the results under one top folder, with the page, `index.md` and
   `MANIFEST.tsv`, the list of every file with its size.
 - `<name>` is the folder's name and the date and minute of the first step; `--name NAME` sets another.
-- The page stays under 20 MB (`--max-mb N`): main figures (of result steps and of steps without a mark) are
-  kept the largest, working pictures are made small first and then only named, and one note at the top says
-  what was done. The Datasets under the summary are those of the main figures; those named only in other steps
-  follow in a fold. A picture above 100 million
-  pixels is only named, with where the file is. Files above 50 MB and working folders (`work`,
-  `tiles`, `tmp`, `cache`, `punkst`) are left out of the ZIP and named in it; `--include-large` puts them in.
-  Tell the user when files were left out.
+- The page stays under 20 MB (`--max-mb N`) and uses the room it has: main figures (of result steps and of
+  steps without a mark) are shown as large as fits, up to their own size and up to 6000 pixels; working pictures
+  come after, are made small first and then only named. One note at the top says what was done. The Datasets
+  under the summary are those of the main figures; those named only in other steps follow in a fold.
+- A very large figure. A picture above 100 million pixels cannot be made smaller for the page. The page then
+  shows its preview (`figure_preview.png`), or the picture without its frame, in its place, and one line under
+  it says that the full picture is in the ZIP, with its size in pixels. Only a picture with no preview is named and not shown. `report.py` prints a
+  line in both cases: tell the user. `platform_panels.py draw` keeps `figure.png` under that size by itself.
+- Files above 50 MB and working folders (`work`, `tiles`, `tmp`, `cache`, `punkst`) are left out of the ZIP and
+  named in it; `--include-large` puts them in. Tell the user when files were left out.
+- A compact ZIP, to share or to host. When the user wants to send the results to others or put them on a web
+  page, add `--compact`. It writes `results/<name>-compact.zip` beside the other two: the page, the notes, every
+  preview picture and every other file up to 1.5 MB (`--compact-mb N`). Tables, captions, settings and spec
+  files are as a rule that small. It leaves out the single panels of a figure and every larger file, a table
+  too, such as a full-size figure whose preview is inside. Its `MANIFEST.tsv` names what was left out, with the
+  size and the path in the full ZIP, and its page says where such a file is. Give it as a third file, say what
+  it leaves out, and say that the full ZIP holds everything. Sharing or hosting it is still the user's step, or
+  needs the user's yes.
 - Inside the ZIP a file whose name is used in two step folders gets its folder's name in front, so no two
   files download under one name. Nothing on disk is renamed.
 - `index.html` (the same page under its old name) and `index.md` are written too. Do not hand them over.
