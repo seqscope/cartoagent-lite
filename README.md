@@ -378,6 +378,7 @@ Each row's full record is in this repository.
 | `data/profiles/` | Dataset profiles: every tuned value with where it came from (`docs/profiles.md`) |
 | `data/domain_partition_ssot/`, `data/factor_vetting*/` | Records of the domain-partition and factor-vetting examples (public Xenium Prime mouse pup, t18 models). Large files are release assets (checksums in `data/domain_partition_ssot/release_assets.sha256`) |
 | `tests/` | Behaviour tests, each a runnable script |
+| `guide/`, `mkdocs.yml` | The guide for people who use cartoagent-lite through a coding agent, as a MkDocs site: `pip install -r guide/requirements.txt`, then `mkdocs serve` or `mkdocs build --strict` (the site goes to `site/`, which git ignores). One page per skill is made at build time from `skills/<name>/SKILL.md` (`guide/hooks/skill_pages.py`); `tests/test_guide.py` checks the pages without mkdocs |
 | `AGENTS.md`, `.agents/skills/`, `.codex-plugin/`, `.agents/plugins/` | For OpenAI Codex: the instructions it reads, one link per skill (`scripts/link-skills.sh` makes them), and the plugin manifest and marketplace beside Claude Code's `.claude-plugin/` |
 | `.antigravity-plugin/` | For Google Antigravity: the plugin manifest (*Use with Google Antigravity*); it reads `AGENTS.md` and `.agents/skills/` as well |
 | `PROVENANCE.tsv` | Import record (destination, transform, date) |

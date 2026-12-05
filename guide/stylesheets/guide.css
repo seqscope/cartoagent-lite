@@ -1,0 +1,11 @@
+/* A request to paste (```text title="Type this") is one long line. A code block with a title is shown wrapped, so
+   the whole request can be read without scrolling. The copy button still gives the text as it was written. */
+.md-typeset .highlight > .filename + pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A small picture in a table cell (the list of worked examples) keeps a width at which it can be read. */
+.md-typeset td img[width] {
+  min-width: 10rem;
+}
