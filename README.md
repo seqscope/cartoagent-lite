@@ -77,7 +77,8 @@ of it. The *User guide* above has the steps with pictures.
   `seqscope/cartoagent-lite` and click **Sync**. The owner says that a ZIP of this repository can be uploaded
   as a plugin as well; the same menu has the entry **Upload plugin** (its steps were not seen). Then start a
   session with no repository added, in the environment named Default.
-- **ChatGPT in Work mode.** Upload a ZIP of this repository as a plugin, then type your request in Work mode.
+- **ChatGPT in Work mode.** Upload the plugin ZIP (see the point *The plugin ZIP* below) as a plugin, then type
+  your request in Work mode.
 - **Not in a plain chat.** cartoagent-lite does not work in a Claude chat without Claude Code, nor in ChatGPT
   in Chat mode, because of the default limits on the network access of a chat (every Dataset is read from
   `cartostore.s3.amazonaws.com`). Google Gemini and Antigravity in a web
@@ -93,8 +94,12 @@ of it. The *User guide* above has the steps with pictures.
   Claude Code with Opus 5.5 at medium effort, and was much faster in ChatGPT.
 - The menus, and what a member may do, differ between Personal, Team and Enterprise accounts. On a Team or
   Enterprise account an owner or administrator may first have to allow plugins or marketplaces.
-- A ZIP of the repository: on its GitHub page, **Code** > **Download ZIP**. Not checked: whether that ZIP is
-  accepted as it is, and the labels of the plugin screens of ChatGPT.
+- **The plugin ZIP.** In a clone, `python3 scripts/make_plugin_zip.py ../cartoagent-lite.zip` writes it (about
+  2 MB). ChatGPT accepted a ZIP of this form on 2026-12-05. It refused the ZIP that GitHub makes (**Code** >
+  **Download ZIP**) and the one of `git archive`: its upload asks for a version in the manifest of Codex, which
+  this repository leaves out on purpose, and the ZIP of the script holds no links and no tests. The script puts
+  the version of `pyproject.toml` into the manifest inside the ZIP; `--version 0.1.1` sets another. Not tried:
+  this ZIP in **Upload plugin** of Claude. Not checked: the labels of the plugin screens of ChatGPT.
 - To share or host the results of a large session, `report.py --compact` also writes `<name>-compact.zip`: the
   summary page, the notes, the tables and the preview of every figure (45 MB where the full ZIP of the
   benchmark is 255 MB).
@@ -420,6 +425,7 @@ https://github.com/seqscope/cartoagent-lite-docs.
 | `AGENTS.md`, `.agents/skills/`, `.codex-plugin/`, `.agents/plugins/` | For OpenAI Codex: the instructions it reads, one link per skill (`scripts/link-skills.sh` makes them), and the plugin manifest and marketplace beside Claude Code's `.claude-plugin/` |
 | `.antigravity-plugin/` | For Google Antigravity: the plugin manifest (*Use with Google Antigravity*); it reads `AGENTS.md` and `.agents/skills/` as well |
 | not here | Development records that nothing in the plugin reads were moved out on 2026-12-04, to `development/` of https://github.com/seqscope/cartoagent-lite-docs, under the same paths: `PROVENANCE.tsv` (the import record that file headers name), `docs/DESIGN.md`, `docs/inference_levels.md`, `docs/gate_audit_1027.tsv`, `docs/mosta_launch.md`, `docs/factor_vetting.md`, `docs/domain_partition.md`, the factor-vetting and domain-partition scripts and data, `scripts/parity_conditional.py`, `scripts/compare_roi_annotation.py` and four runbooks |
+| `assets/`, `scripts/make_plugin_zip.py` | The logo the manifest of Codex names, and the script that writes the ZIP for **Upload plugin** in ChatGPT (*Use on the web*) |
 | `LICENSE` | MIT |
 
 ## Environment variables
