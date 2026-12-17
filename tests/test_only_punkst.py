@@ -37,6 +37,8 @@ PYTHON_NAMES = {"sys.executable", "a.python"}
 PYTHON_EXCEPTIONS = {
     ("cartoagent_lite/baseline.py", "git"):
         "reads the committed copy of a table before a script overwrites it; without git the file on disk is used",
+    ("scripts/make_plugin_zip.py", "git"):
+        "a developer's script, not part of any skill: it reads the commit to put it into the version of the plugin ZIP",
     ("scripts/equiv_home_check.py", "bash"):
         "a developer's comparison with an earlier script, not part of any skill",
 }

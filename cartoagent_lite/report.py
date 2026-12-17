@@ -2937,7 +2937,9 @@ def _record_page(root, steps, notes, title, max_mb, where, top, zip_name, failed
         else:
             o += body
         if s["files"]:
-            o.append(f'<details class="plain"><summary>{"The one file" if len(s["files"]) == 1 else f"All {len(s['files'])} files"} of this step</summary>'
+            n_files = len(s["files"])
+            which = "The one file" if n_files == 1 else f"All {n_files} files"
+            o.append(f'<details class="plain"><summary>{which} of this step</summary>'
                      '<ul class="files">')
             for f in s["files"]:
                 path, words = _files_line(f, top, zipped)

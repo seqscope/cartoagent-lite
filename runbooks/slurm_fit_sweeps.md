@@ -345,7 +345,6 @@ for the Phase-4 second-dataset run (DESIGN §9) and dataset-agnostic by construc
 | `punkst_fit.sbatch.template` | generic array-capable sbatch: `pts2tiles` → `tiles2hex` → `topic-model`, with a per-task `POST_CMD` slot for `SEEDRESULT` self-adjudication |
 | `render_sbatch.py` | stdlib-only renderer, config JSON → concrete sbatch; validates required keys |
 | `configs/*.json` | one config per dataset — **the only place dataset values live** |
-| `../tests/test_render_sbatch.py` | offline gate: renders, asserts, `bash -n`, refuse-on-missing-key |
 
 A second dataset is a second **config**, not a second script:
 

@@ -94,12 +94,26 @@ of it. The *User guide* above has the steps with pictures.
   Claude Code with Opus 5.5 at medium effort, and was much faster in ChatGPT.
 - The menus, and what a member may do, differ between Personal, Team and Enterprise accounts. On a Team or
   Enterprise account an owner or administrator may first have to allow plugins or marketplaces.
-- **The plugin ZIP.** In a clone, `python3 scripts/make_plugin_zip.py ../cartoagent-lite.zip` writes it (about
-  2 MB). ChatGPT accepted a ZIP of this form on 2026-12-05. It refused the ZIP that GitHub makes (**Code** >
-  **Download ZIP**) and the one of `git archive`: its upload asks for a version in the manifest of Codex, which
-  this repository leaves out on purpose, and the ZIP of the script holds no links and no tests. The script puts
-  the version of `pyproject.toml` into the manifest inside the ZIP; `--version 0.1.1` sets another. Not tried:
-  this ZIP in **Upload plugin** of Claude. Not checked: the labels of the plugin screens of ChatGPT.
+- **The plugin ZIP.** Each release at <https://github.com/seqscope/cartoagent-lite/releases> has it under
+  **Assets**, as `cartoagent-lite-<version>.zip` (about 2 MB). To make one yourself from a clone, commit first
+  and then run `python3 scripts/make_plugin_zip.py ..`, which writes it into the folder above the clone.
+  ChatGPT accepted a ZIP of this form on 2026-12-05. It refused the ZIP that GitHub makes (**Code** >
+  **Download ZIP**, and the "Source code" archives of a release) and the one of `git archive`: its upload asks
+  for a version in the manifest of Codex, which this repository leaves out on purpose, and the ZIP of the
+  script holds no links and no tests. Not tried: this ZIP in **Upload plugin** of Claude. Not checked: the
+  labels of the plugin screens of ChatGPT.
+- **Which version a ZIP is.** The version names the commit the ZIP was made from: the version of
+  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.0+g1a2b3c4`. It
+  stands in the name of the ZIP (with `-` for `+`), in the manifest inside it, and in the file `VERSION`
+  inside it, which also gives the whole commit and its date. To see whether a ZIP is the latest, compare that
+  commit with the newest one at <https://github.com/seqscope/cartoagent-lite/commits/main>. The script refuses
+  to run while files have changes that are not committed; `--allow-uncommitted` makes a trial ZIP whose
+  version ends with `.dirty`, and `--version 0.2.1` sets a version by hand. Not tried: whether the upload of
+  ChatGPT accepts a version with a plus sign; if it refuses one, use `--version`.
+- **Making a release.** Set the new version in `pyproject.toml` and `.antigravity-plugin/plugin.json` (a test
+  checks that the two agree), commit, push, then tag that commit and push the tag:
+  `git tag v0.2.0 && git push origin v0.2.0`. GitHub then makes the release and attaches the plugin ZIP
+  (`.github/workflows/release.yml`). It stops when the tag is not `v` plus the version of `pyproject.toml`.
 - To share or host the results of a large session, `report.py --compact` also writes `<name>-compact.zip`: the
   two pages, the notes, the tables and the preview of every figure (45 MB where the full ZIP of the
   benchmark is 255 MB).
@@ -250,7 +264,7 @@ agy plugin validate /path/to/cartoagent-lite       # checks the manifest and the
   tools: the root `AGENTS.md` and the files of the other tools give warnings that are expected, and `--strict`
   turns warnings into a failure
   ([Build plugins, Warnings in multi-tool repositories](https://antigravity.google/docs/build-plugins#warnings-in-multi-tool-repositories)).
-- This manifest states a `version` (the one of `pyproject.toml`; `tests/test_antigravity_plugin.py` keeps the two
+- This manifest states a `version` (the one of `pyproject.toml`; `tests/test_agent_files.py` keeps the two
   equal), because a manifest without one gets a warning. The manifests of Claude Code and Codex state none, for
   the reason given under *Install as a plugin*.
 - It names no logo, because the repository has no picture. Google asks for a logo only for its Marketplace, and
@@ -425,7 +439,7 @@ https://github.com/seqscope/cartoagent-lite-docs.
 | `AGENTS.md`, `.agents/skills/`, `.codex-plugin/`, `.agents/plugins/` | For OpenAI Codex: the instructions it reads, one link per skill (`scripts/link-skills.sh` makes them), and the plugin manifest and marketplace beside Claude Code's `.claude-plugin/` |
 | `.antigravity-plugin/` | For Google Antigravity: the plugin manifest (*Use with Google Antigravity*); it reads `AGENTS.md` and `.agents/skills/` as well |
 | not here | Development records that nothing in the plugin reads were moved out on 2026-12-04, to `development/` of https://github.com/seqscope/cartoagent-lite-docs, under the same paths: `PROVENANCE.tsv` (the import record that file headers name), `docs/DESIGN.md`, `docs/inference_levels.md`, `docs/gate_audit_1027.tsv`, `docs/mosta_launch.md`, `docs/factor_vetting.md`, `docs/domain_partition.md`, the factor-vetting and domain-partition scripts and data, `scripts/parity_conditional.py`, `scripts/compare_roi_annotation.py` and four runbooks |
-| `assets/`, `scripts/make_plugin_zip.py` | The logo the manifest of Codex names, and the script that writes the ZIP for **Upload plugin** in ChatGPT (*Use on the web*) |
+| `assets/`, `scripts/make_plugin_zip.py` | The logo the manifest of Codex names, and the script that writes the ZIP for **Upload plugin** in ChatGPT (*Use on the web*); its version names the commit |
 | `LICENSE` | MIT |
 
 ## Environment variables

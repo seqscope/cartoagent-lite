@@ -14,20 +14,33 @@ jobs:
       # pyyaml is for tests only: test_miniyaml compares lite's own YAML reader with it
       - run: pip install numpy scipy matplotlib pandas pyyaml
       - name: python tests (each file is a standalone script)
-        # Every script runs, and each failure also becomes an annotation with its last lines: the annotations of a
-        # check run can be read without signing in, the log cannot.
+        # The files run several at a time, one per processor. Each writes to a file of its own, and the outputs are
+        # printed after all have ended, in the order of the names, so the lines of two files never mix. Every script
+        # runs, and each failure also becomes an annotation with its last lines: the annotations of a check run can
+        # be read without signing in, the log cannot.
         run: |
           set -uo pipefail
+          out="$RUNNER_TEMP/test-out"
+          rm -rf "$out"
+          mkdir -p "$out"
+          jobs=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+          echo "running $(ls tests/test_*.py | wc -l | tr -d ' ') test files, $jobs at a time"
+          ls tests/test_*.py | xargs -P "$jobs" -I{} bash -c '
+            n=$(basename "$1" .py); rc=0; SECONDS=0
+            python3 "$1" > "$2/$n.txt" 2>&1 || rc=$?
+            echo "$rc $SECONDS" > "$2/$n.rc"' _ {} "$out" || true
           failed=0
           : > test.log
           for t in tests/test_*.py; do
-            echo "== $t"
-            rc=0
-            python3 "$t" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?
-            tee -a test.log < "$RUNNER_TEMP/out.txt"
+            n=$(basename "$t" .py)
+            # a file with no result did not run or did not end: that is a failure too
+            read -r rc secs < "$out/$n.rc" 2>/dev/null || { rc=127; secs="?"; }
+            echo "== $t ($secs s)"
+            touch "$out/$n.txt"
+            tee -a test.log < "$out/$n.txt"
             if [ "$rc" -ne 0 ]; then
               failed=1
-              msg=$(tail -n 8 "$RUNNER_TEMP/out.txt" | tr -d '\r' | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+              msg=$(tail -n 8 "$out/$n.txt" | tr -d '\r' | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
               echo "::error title=$t failed (exit $rc)::$msg"
             fi
           done
