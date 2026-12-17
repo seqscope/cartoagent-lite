@@ -923,8 +923,10 @@ def _run(args):
         if not len(comp):
             raise CompositionError("There is no molecule inside the regions given; check their coordinates (µm).")
         table = pd.DataFrame(columns=BASE_COLS + ["roi"])
+        cached = RS.cache_text(sums)      # a weighted ROI cache of cache_roi.py was read: the settings file says so
         table.attrs.update(layers=models, exports={}, labelled=comp.attrs["labelled"], empty=comp.attrs["empty"],
-                           label_counts=rc.sums_label_counts(sums, models), cells={}, route=rc.route_text(how))
+                           label_counts=rc.sums_label_counts(sums, models), cells={},
+                           route=rc.route_text(how, cached))
     else:
         why = "; ".join(w for w, on in (
             ("the clusters of cells need the cell of each molecule", any(cell_model(catalog, m) for m in models)),

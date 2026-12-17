@@ -723,7 +723,7 @@ def options(binary, subcommand):
             text = (r.stdout or "") + (r.stderr or "")
         except (OSError, subprocess.SubprocessError):
             text = ""
-        _OPTIONS[key] = set(re.findall(r"(?<![\w-])--[a-z][a-z0-9-]*", text))
+        _OPTIONS[key] = set(re.findall(r"(?<![\w-])--[A-Za-z][A-Za-z0-9-]*", text))
     return _OPTIONS[key]
 
 
@@ -740,10 +740,15 @@ def de_chisq_pair_args(counts_a, counts_b, out_tsv, min_fc=1.5, max_pval=1e-3, m
             "--max-pval", max_pval, "--min-count", min_count, "--min-count-per-feature", min_gene_total]
 
 
-def pixel_source_args(pmtiles, decode_id, n_factors, features):
+def pixel_source_args(pmtiles, decode_id, n_factors, features, fields=None):
     """How punkst's pixel tests read a model's labels from a Dataset's molecule file: `--pmtiles` with the names of
-    its gene and count fields, the prefix of the model's label columns (its decode id), K and the gene list file."""
-    return ["--pmtiles", str(pmtiles), "--pmtiles-feature-field", "gene", "--pmtiles-count-field", "count",
+    its gene and count fields, the prefix of the model's label columns (its decode id), K and the gene list file.
+    fields: {"feature_field": name, "count_field": name} when the Catalog names the two fields
+    (roi_cache.catalog_fields); a name that is missing or None is `gene` or `count`, the names cartloader writes.
+    The list always has the same twelve items in the same order."""
+    fields = fields or {}
+    return ["--pmtiles", str(pmtiles), "--pmtiles-feature-field", str(fields.get("feature_field") or "gene"),
+            "--pmtiles-count-field", str(fields.get("count_field") or "count"),
             "--pmtiles-factor-prefix", str(decode_id), "--K", int(n_factors), "--features", str(features)]
 
 

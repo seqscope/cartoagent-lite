@@ -29,7 +29,7 @@ import pandas as pd
 from cartoagent_lite.regions import RegionsError, _quiet
 from cartoagent_lite.tables import read_header, read_tsv
 
-RENAME = {"X": "x", "Y": "y", "feature": "gene", "Feature": "gene"}   # tool header -> table column
+RENAME = {"X": "x", "Y": "y", "feature": "gene", "Feature": "gene", "ct": "count"}   # tool header -> table column
 GENES_ALL_WARN = 0.95       # labelled share below this: a note
 GENES_ALL_FAIL = 0.50       # labelled share below this: a stop (unless allowed)
 LABEL_MIN_UNLABELLED = 10   # an export with fewer unlabelled molecules than this is never flagged
@@ -258,20 +258,23 @@ def route_text(how, reason=None, inside=None):
 
 
 def checked_sums(binary, src, plan, decodes, n_factors, prefix, pool_id=None, genes=None, check=True, allow=False,
-                 option=None, note=_quiet, log=None, say=None, threads=4):
+                 option=None, note=_quiet, log=None, say=None, threads=4, work=None, fields=None):
     """roi_sums.sums of a region plan ([(region name, [(title, feature)])]) over the molecule file `src` for the
     models `decodes` {model name: decode id} with `n_factors` {model name: factors}, then the label check of every
     region (check_export_labels: the check, stop and option of the molecule table's route). The one helper of the
     scripts that sum per region: region_sums (a Catalog), roi_annotate.py and conditional.py (the registry).
     check=False: no label check. genes: sum only these genes (the label check then sees only their molecules; a
-    script that checks labels sums every gene). RegionsError for a stop of the sums (a punkst v0.1.5: ask
+    script that checks labels sums every gene). work: the working folder, where a weighted ROI cache saved by
+    cache_roi.py for the same molecule file, outlines and models is read in place of `src` (roi_sums.sums; the
+    label check is the same). fields: {feature_field, count_field} of the molecule file where the Catalog names
+    them. RegionsError for a stop of the sums (a punkst v0.1.5: ask
     roi_sums.route first) and for a failed read of the Python reader (no punkst)."""
     from cartoagent_lite import molecules as M
     from cartoagent_lite import roi_sums as rs
     Path(prefix).parent.mkdir(parents=True, exist_ok=True)
     try:
         s = rs.sums(binary, src, plan, dict(decodes), dict(n_factors), prefix, pool_id=pool_id, genes=genes,
-                    log=log, say=say, threads=threads)
+                    log=log, say=say, threads=threads, work=work, fields=fields)
     except (rs.SumsError, M.MoleculesError) as e:
         raise RegionsError(str(e)) from None
     if check and decodes:
@@ -345,6 +348,18 @@ def _n_factors(catalog, model):
     return int(n)
 
 
+def molecule_fields(catalog, models):
+    """{feature_field, count_field} of the molecule file as the Catalog entries of `models` name them
+    (pmtiles_feature_field, pmtiles_count_field), or None when none does: punkst then finds the usual names
+    itself. RegionsError when two models name different fields, since they are read from one molecule file."""
+    from cartoagent_lite import roi_cache
+    found = [roi_cache.catalog_fields(catalog.factor(m)) for m in models]
+    if any(f != found[0] for f in found[1:]):
+        raise RegionsError("The Catalog names different fields of the molecule file for the models "
+                           f"{', '.join(str(m) for m in models)}, so they cannot be summed in one call.")
+    return found[0] if found and any(found[0].values()) else None
+
+
 def region_sums(binary, catalog, models, plan, work, pool_id=None, genes=None, note=_quiet, log=None, say=None,
                 tag="sums", n_factors=None, allow=False, option=None):
     """The roi_sums.Sums of a region plan ([(region name, [(title, feature)])]) over the Catalog's genes_all.pmtiles
@@ -352,15 +367,18 @@ def region_sums(binary, catalog, models, plan, work, pool_id=None, genes=None, n
     v0.1.6 or newer), or the same sums from molecules read with Python (binary None), into
     <work>/regions/<catalog id>/. pool_id: one region of that name for the union. n_factors: {model: number of
     factors} where the caller knows it (default: the Catalog's). The label check (checked_sums) stops when most
-    molecules of a region carry no label of a model, unless allow (the script's `option`). RegionsError when binary
-    is a punkst v0.1.5 (roi_sums.route says which)."""
+    molecules of a region carry no label of a model, unless allow (the script's `option`). When `work` holds a
+    weighted ROI cache for the same regions and models (saved by cache_roi.py), punkst reads it in place of the
+    molecule file; roi_sums.cache_text(sums) then says so. RegionsError when binary is a punkst v0.1.5
+    (roi_sums.route says which)."""
     from cartoagent_lite import regions as R
     src = R.molecules_source(catalog)
     decodes = {str(m): label_column(catalog.factor(m), m)[:-3] for m in models}
     ks = {str(m): int((n_factors or {}).get(str(m)) or _n_factors(catalog, m)) for m in models}
     base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
     return checked_sums(binary, src, plan, decodes, ks, base / tag, pool_id=pool_id, genes=genes, allow=allow,
-                        option=option, note=note, log=log, say=say)
+                        option=option, note=note, log=log, say=say, work=work,
+                        fields=molecule_fields(catalog, models))
 
 
 def region_tables(binary, catalog, model, roi_files, work, pool=True, n_labels=None, note=_quiet, log=None):

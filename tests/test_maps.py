@@ -166,6 +166,23 @@ def check_argument_lists():
                               density_background=True, background_max=0.25, density_quantile=0.99)[14:] == [
         "A", "--color-list", "010203", "--density-background", "--background-max", 0.25,
         "--density-adjust-quantile", 0.99, *box, "--threads", 2, "--out", "g.png"]
+    # straight from the Dataset's molecule file (punkst v0.1.6): no table, each molecule with weight one; the names
+    # of the gene and count fields only when the Catalog names them
+    url = "https://x/genes_all.pmtiles"
+    assert mp.draw_factors_args(fr, "o.png", channels=([13, 5], ["#ff0000", "00ff00"]),
+                                pmtiles=(url, "m-pixel", 48)) == [
+        "draw-pixel-factors", "--pmtiles", url, "--pmtiles-factor-prefix", "m-pixel", "--K", 48,
+        "--pmtiles-unit-count", "--channel-list", 13, 5, "--color-list", "ff0000", "00ff00", *box, "--out", "o.png"]
+    assert mp.draw_factors_args(fr, "o.png", in_color="c.tsv", pmtiles=(url, "m-pixel", 48),
+                                fields={"feature_field": "symbol", "count_field": None})[:11] == [
+        "draw-pixel-factors", "--pmtiles", url, "--pmtiles-feature-field", "symbol", "--pmtiles-factor-prefix",
+        "m-pixel", "--K", 48, "--pmtiles-unit-count", "--in-color"]
+    assert mp.draw_genes_args(fr, "g.png", None, None, None, ["PTPRC"], ["#E69F00"], pmtiles=url) == [
+        "draw-pixel-features", "--pmtiles", url, "--feature-list", "PTPRC", "--color-list", "E69F00", *box,
+        "--threads", 8, "--out", "g.png"]
+    assert mp.draw_genes_args(fr, "g.png", None, None, None, ["PTPRC"], ["#E69F00"], pmtiles=url,
+                              fields={"feature_field": "symbol", "count_field": "ct"})[1:7] == [
+        "--pmtiles", url, "--pmtiles-feature-field", "symbol", "--pmtiles-count-field", "ct"]
 
 
 # ---------------------------------------------------------------- 3. images
@@ -361,6 +378,113 @@ def check_regions_and_genes():
     assert not [f for f in os.listdir(out) if f.endswith((".colors.tsv", ".index"))], "working files stay in --work"
 
 
+def punkst_v016():
+    """A stand-in for a punkst whose draw commands read the Dataset's molecule file (punkst v0.1.6): it lists
+    --pmtiles in their --help and is the toy stand-in otherwise. With FAKE_PUNKST_BLACK=1 a draw writes a black
+    image, as punkst does for a box in which it finds nothing to draw."""
+    path = os.path.join(TMP, "v016", "punkst")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as fh:
+        fh.write(f"""#!{sys.executable}
+import os, sys
+args = sys.argv[1:]
+draw = args[0].startswith("draw-pixel-")
+if draw and "--help" in args:
+    print("  --pmtiles : Point PMTiles input")
+    sys.exit(0)
+if draw and os.environ.get("FAKE_PUNKST_BLACK"):
+    from PIL import Image
+    with open(os.environ["FAKE_PUNKST_LOG"], "a") as fh:
+        fh.write(" ".join(args) + "\\n")
+    v = lambda k: float(args[args.index(k) + 1])
+    size = (int(round((v("--xmax") - v("--xmin")) / v("--scale"))), int(round((v("--ymax") - v("--ymin")) / v("--scale"))))
+    Image.new("RGB", size, (0, 0, 0)).save(args[args.index("--out") + 1])
+    sys.exit(0)
+os.execv({PUNKST!r}, [{PUNKST!r}] + args)
+""")
+    os.chmod(path, os.stat(path).st_mode | 0o111)
+    return path
+
+
+def check_maps_from_the_molecule_file():
+    """A gene map and a factor map of chosen factors are drawn straight from the molecule file when punkst can
+    (v0.1.6): no molecule table is read. A factor map of every factor and one with --top-only use the table."""
+    out, work, new = os.path.join(TMP, "out4"), os.path.join(TMP, "work4"), punkst_v016()
+    link = "https://example-bucket.s3.amazonaws.com/toy-regions/genes_all.pmtiles"
+    where = "--xmin 60.000000 --xmax 160.000000 --ymin 60.000000 --ymax 160.000000 --scale 1"
+
+    def go(argv, catalog=CATALOG, env=None, box="60,60,160,160"):
+        open(LOG, "w").close()
+        r = run([argv[0], "--dataset", toy.ADDR, "--catalog-dir", catalog, "--out-dir", out, "--work", work,
+                 "--punkst", new, "--box", box, *argv[1:]], env=env)
+        return r, punkst_lines()
+
+    r, lines = go(["factors", "--model", "toyR", "--factors", "3,1", "--name", "a"])
+    assert r.returncode == 0, r.stderr
+    assert lines == [f"draw-pixel-factors --pmtiles {link} --pmtiles-factor-prefix toyR-pixel --K 4 "
+                     f"--pmtiles-unit-count --channel-list 3 1 --color-list ff00ff ffff00 {where} --out "
+                     + os.path.join(out, "a.toyR.png")], lines
+    assert f"molecules: punkst draws straight from {link} (no molecule table)" in r.stdout, r.stdout
+    assert not os.path.exists(os.path.join(work, "molecules")), "no molecule table is read"
+    d = json.load(open(os.path.join(out, "a.toyR.png.json")))
+    assert d["input"] == link and d["pixel_mode"] == "blend" and d["bounds"] == [60.0, 60.0, 160.0, 160.0], d
+    assert open(os.path.join(out, "a.factors.legend.tsv")).read().splitlines()[1:] == [
+        "a.toyR.png\ttoyR\t3\tBCell\t#ff00ff", "a.toyR.png\ttoyR\t1\tTCell\t#ffff00"]
+    # the other factors in one colour: a colour table for every factor, still no molecule table
+    r, lines = go(["factors", "--model", "toyR", "--factors", "1", "--others", "#404040", "--name", "b"])
+    assert r.returncode == 0, r.stderr
+    assert len(lines) == 1 and f"--pmtiles {link} " in lines[0] and " --in-color " in lines[0], lines
+    # a gene map, with the grey background of every molecule
+    r, lines = go(["genes", "--genes", "G1a,G3a", "--density-background", "--name", "g"])
+    assert r.returncode == 0, r.stderr
+    assert lines == [f"draw-pixel-features --pmtiles {link} --feature-list G1a G3a --color-list E69F00 56B4E9 "
+                     f"--density-background {where} --threads 8 --out " + os.path.join(out, "g.genes.png")], lines
+    assert json.load(open(os.path.join(out, "g.genes.png.json")))["input"] == link
+    assert not os.path.exists(os.path.join(work, "molecules"))
+    # the Catalog names the fields of the molecule file in the model's entry: punkst is told (a factor map)
+    named = os.path.join(TMP, "catalog-fields")
+    shutil.copytree(CATALOG, named)
+    with open(os.path.join(named, "catalog.yaml")) as fh:
+        text = fh.read()
+    assert "    decode_id: toyR-pixel\n" in text
+    with open(os.path.join(named, "catalog.yaml"), "w") as fh:
+        fh.write(text.replace("    decode_id: toyR-pixel\n", "    decode_id: toyR-pixel\n    pmtiles_feature_field: "
+                              "symbol\n    pmtiles_count_field: ct\n"))
+    r, lines = go(["factors", "--model", "toyR", "--factors", "1", "--name", "c"], catalog=named)
+    assert r.returncode == 0, r.stderr
+    assert (f"--pmtiles {link} --pmtiles-feature-field symbol --pmtiles-count-field ct --pmtiles-factor-prefix "
+            "toyR-pixel --K 4 ") in lines[0], lines
+    # --top-only (punkst v0.1.6 crashes on it with --pmtiles) and a map of every factor (the legend is ordered by
+    # the molecules of the box) are drawn from the molecule table
+    mol = os.path.join(work, "molecules", "toy-regions", "box_60_60_160_160", "genes_all")
+    r, lines = go(["factors", "--model", "toyR", "--factors", "3,1", "--top-only", "--name", "t"])
+    assert r.returncode == 0, r.stderr
+    assert len(lines) == 2 and lines[0].startswith("export-pmtiles ") and lines[1].startswith(
+        f"draw-pixel-factors --in {mol} --filter --result-set 0 ") and " --top-only " in lines[1], lines
+    assert "draws straight from" not in r.stdout
+    assert json.load(open(os.path.join(out, "t.toyR.png.json")))["input"] == mol + ".tsv"
+    r, lines = go(["factors", "--model", "toyR", "--name", "all"])
+    assert r.returncode == 0, r.stderr
+    assert len(lines) == 1 and lines[0].startswith(f"draw-pixel-factors --in {mol} "), lines
+    # a box without molecules: punkst draws a black image without a word; the run stops with the sentence of the
+    # molecule-table route and leaves no image
+    for argv in (["factors", "--model", "toyR", "--factors", "1"], ["genes", "--genes", "G1a"]):
+        r, lines = go([*argv, "--name", "none"], env={"FAKE_PUNKST_BLACK": "1"}, box="1000,1000,1100,1100")
+        stops(r, "The box x 1000..1100, y 1000..1100 µm holds no molecule, so no map can be drawn; give a box or "
+                 "ROI inside the tissue.")
+        draw = "draw-pixel-features" if argv[0] == "genes" else "draw-pixel-factors"
+        assert [ln.split()[0] for ln in lines] in ([draw, "export-pmtiles"], [draw]), lines   # the box is read once
+        assert not [f for f in os.listdir(out) if f.startswith("none.")], os.listdir(out)
+    # the same sentence without punkst v0.1.6
+    stops(run(["genes", *base(out, "--genes", "G1a", "--box", "1000,1000,1100,1100", "--name", "none")]),
+          "holds no molecule, so no map can be drawn")
+    # a box with molecules but none of the gene asked for: a black map, as from the molecule table
+    r, lines = go(["genes", "--genes", "GX", "--name", "dark"], env={"FAKE_PUNKST_BLACK": "1"})
+    assert r.returncode == 0, r.stderr
+    assert [ln.split()[0] for ln in lines] == ["draw-pixel-features"], "the box was read for an earlier map"
+    assert not np.asarray(Image.open(os.path.join(out, "dark.genes.png")))[:50].any()
+
+
 def check_refusals():
     out = os.path.join(TMP, "out3")
     stops(run(["factors", *base(out, "--model", "toyR")]), "This script does not draw a whole Sample.")
@@ -386,7 +510,8 @@ def check_refusals():
 
 
 CHECKS = [check_frame, check_scale, check_argument_lists, check_fit_image, check_overlays,
-          check_legend_and_sidecar, check_factor_map_of_a_box, check_regions_and_genes, check_refusals]
+          check_legend_and_sidecar, check_factor_map_of_a_box, check_regions_and_genes,
+          check_maps_from_the_molecule_file, check_refusals]
 
 
 def main():

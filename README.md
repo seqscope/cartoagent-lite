@@ -427,7 +427,7 @@ https://github.com/seqscope/cartoagent-lite-docs.
 | Path | What |
 |---|---|
 | `skills/` | The skills: thin procedures over `js/` and `cartoagent_lite/`. `section-identification`, `cartoscope-bookmark`, `marker-dotplot`, `define-regions`, `spatial-maps`, `find-datasets`, `compare-models`, `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`, `spatial-annotation` and `visium-hd` keep their commands in `reference/lite.md`; cartoagent copies these skill folders and adds its own commands page |
-| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`), and the spread of marker genes beyond a region's outline (`boundary_spread`). |
+| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, the sums per region `roi_sums`, the saved molecules of regions that later runs read again `roi_cache`, written by the script `cache_roi.py`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`), and the spread of marker genes beyond a region's outline (`boundary_spread`). |
 | `js/` | CartoScope browser modules injected through Playwright: one fiber walk, one data-grid reader, ROI input and output, UI helpers, multi-step flows, burst draw, and the Bookmark file upload and download scripts |
 | `scripts/` | `link-skills.sh` (the links of `.agents/skills/`), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), `partition_payloads.py` (splits a large ROI file for upload), and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
 | `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, SLURM sweeps, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop |
@@ -874,7 +874,10 @@ outline step. The skill is `define-regions`.
 `cartoagent_lite/maps.py` draws a pixel map of a region of a deployed Dataset: the factors of one model, or up to 4
 genes. The region is an ROI file or a box in the Catalog's µm. punkst reads only the tiles the box needs and draws
 the map; the script adds the ROI outline and a scale bar, and writes the map, a small file that says where it sits
-on the tissue (`<png>.json`), a legend table, and the map with its legend as one picture.
+on the tissue (`<png>.json`), a legend table, and the map with its legend as one picture. With punkst v0.1.6 a gene
+map, and a factor map of chosen factors without `--top-only`, is drawn straight from the Dataset's molecule file;
+a factor map of every factor and a `--top-only` map read the molecule table of the box first. One printed line
+says which.
 
 ```bash
 python3 cartoagent_lite/maps.py factors \
@@ -888,7 +891,10 @@ python3 cartoagent_lite/maps.py genes \
 The first shows where factor 13 of the 48-factor model is in a 200 µm box, every other factor in dark grey. The
 second draws two genes over every molecule in grey, one map per region of the ROI file. Results go to
 `results/maps/`, working files to `work/`. cartoagent's `draw factors` and `draw genes` use the same pixel grid,
-outline, scale bar and punkst commands, so the same box and scale give the same image in both. Not drawn here yet:
+outline, scale bar and punkst commands, so the same box and scale give the same image in both when both read the
+molecule table. A map drawn straight from the molecule file can differ in single pixels (0.05 to 0.5 % of them in
+a box of a Xenium Sample): the table keeps positions with two decimals, which moves a molecule on a pixel edge
+into the next pixel. Not drawn here yet:
 a whole Sample, hexagons, single molecules, panels and turned maps. The skill is `spatial-maps`.
 
 `cartoagent_lite/overlay.py` stacks several layers in one picture: an image of the tissue (DAPI, H&E), factors,
@@ -960,6 +966,26 @@ read the molecule table, and so does every script that reads it because the punk
 it leaves the hole out. For a region without a hole the two counts differ only by
 a few molecules on the outline or on a tile edge (up to about 0.5 % for a small region). `--allow-partial-labels` is the same on every route: the check looks at all the molecules of a region (in `marker_shares.py` too, not only those of the marker genes), and when fewer than half of them carry a label of a model (and at least 10 carry none) the script stops with one sentence, unless the option is given; the run then goes on, says so in a note and in its settings file. `gene_neighbours.py` does not rank or draw a gene with fewer molecules than `--min-molecules`; it gives that gene one table row marked "too few molecules".
 
+**Saving the molecules of regions read again and again.** When several analyses will read the same large regions
+(a composition, marker shares, the region test), `cartoagent_lite/cache_roi.py` saves their molecules once in the
+working folder, `<work>/weighted-rois/` (`cartoagent_lite/roi_cache.py`). The copy is "weighted": each molecule keeps
+the factors each model gives it with their probabilities, so it counts toward each factor by its probability, as
+when it is read from the Dataset. One analysis alone is faster without it. It needs punkst v0.1.6.
+
+```bash
+python3 cartoagent_lite/cache_roi.py \
+    --dataset s3://cartostore/data/batch=2026_05/xenium-geo-public-dataset-collection/xenium-human-kidney-igan-bull2024-20260615-sc/catalog.yaml \
+    --models t12-f48 --rois data/examples/igan_infiltrates/infiltrates.geojson --work work
+```
+
+`composition.py`, `marker_shares.py`, `dotplot.py --rois` and `region_de.py` then read the copy by themselves when the working folder, the outlines, the models (in the same order) and the
+punkst program are the same and the molecule file has not changed (one small web request per run checks it); a run of
+`composition.py`, `marker_shares.py` or `region_de.py` that reads it says so in its printed line, and `composition.py` and
+`region_de.py` in their settings file too (`dotplot.py --rois` reads it without a line). The
+copy holds a box around each outline, 1 µm wider, and the reading script decides which molecules are inside, so
+the numbers are the same with and without it. `--refresh` saves a new copy; deleting `<work>/weighted-rois/` is
+always safe. The skill `compare-conditions` has the options.
+
 punkst v0.1.5 or newer is used. Where no working punkst can be had (the release has no build for this machine, the
 download fails, or the punkst found is older or does not run), the scripts that only need the molecules of a small
 region read them with Python instead (`cartoagent_lite/molecules.py`, `pmtiles_read.molecule_table`): `roi_annotate.py`,
@@ -1022,3 +1048,4 @@ packages have is kept once, here; cartoagent copies it and adds its own commands
 ## Licence and author
 
 MIT (`LICENSE`), the same licence as cartoagent. Primary author: ChangHee Lee.
+

@@ -252,14 +252,27 @@ def check_open(folder, keys):
             assert words in str(e) and "toyR" in str(e), str(e)
         else:
             raise AssertionError(words)
-    # one Sample's own Catalog is refused by the plain loader, and taken when asked for as a Sample
+    # one Sample's own Catalog with its own molecule file opens as one Sample, although a model of it was fitted
+    # on several Samples; without a molecule file it is refused by the plain loader, and taken when asked for
+    # as a Sample
     fetch = bf.folder_fetcher(folder, multi.address.https_folder)
+    assert bf.load_catalog(multi.samples[0]["address"], fetch).factor_ids() == ["toyR", "solo"]
+    bare = os.path.join(TMP, "toy-multi-bare")
+    shutil.copytree(folder, bare)
+    path = os.path.join(bare, "toy-multi-c1", "catalog.yaml")
+    with open(path) as fh:
+        text = fh.read()
+    assert "    all: genes_all.pmtiles\n" in text
+    with open(path, "w") as fh:
+        fh.write(text.replace("    all: genes_all.pmtiles\n", "", 1))
+    fetch = bf.folder_fetcher(bare, multi.address.https_folder)
     try:
         bf.load_catalog(multi.samples[0]["address"], fetch)
     except bf.SeveralSamples:
         pass
     else:
-        raise AssertionError("a Catalog with models fitted on several Samples must be refused by default")
+        raise AssertionError("a Catalog with models fitted on several Samples and no molecule file of its own "
+                             "must be refused by default")
     assert bf.load_catalog(multi.samples[0]["address"], fetch, sample_of_multi=True).factor_ids() == ["toyR", "solo"]
     # an address given in full, and a single Sample given for the whole Dataset
     full = D.sample_addresses(multi.address, {"samples": {"x": "s3://other/place/x/catalog.yaml", "y": "y-folder"}})

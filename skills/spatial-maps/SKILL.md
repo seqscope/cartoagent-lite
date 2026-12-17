@@ -194,3 +194,14 @@ Both come with a caption file and a settings file; the figures hold no caption t
 
 To find or define the region first, use the skill `define-regions`; for the marker genes of the factors on the
 map, the skill `marker-dotplot`; to explore the region in CartoScope, the skill `cartoscope-bookmark`.
+
+## Where the molecules come from
+
+With the lite script (`reference/lite.md`) and punkst v0.1.6, a gene map, and a factor map of chosen factors without
+`--top-only`, is drawn straight from the Dataset's molecule file; a factor map of every factor and a `--top-only`
+map read the molecule table of the box first, as the installed command always does. The script picks the route
+itself and prints which one it used. The two routes differ only in single pixels (well under 1 %);
+`reference/lite.md`, *Where the molecules come from*, says why.
+
+Several sums or tests over the same large region can read a saved copy of its molecules instead of the Dataset
+(the lite script `cache_roi.py`, skill `compare-conditions`). Maps do not use it.
