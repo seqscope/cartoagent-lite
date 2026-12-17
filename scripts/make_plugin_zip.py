@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Make the ZIP of cartoagent-lite for "Upload plugin" in ChatGPT or Claude. Commit first, then run it.
 
-    python3 scripts/make_plugin_zip.py ..            # writes ../cartoagent-lite-0.2.0-g1a2b3c4.zip
+    python3 scripts/make_plugin_zip.py ..            # writes ../cartoagent-lite-0.2.1-g1a2b3c4.zip
     python3 scripts/make_plugin_zip.py OUT.zip       # the same ZIP under a name of your own
 
 The version in the ZIP names the commit it was made from: the version of pyproject.toml, a plus sign, "g" and
-the first seven characters of the commit, like 0.2.0+g1a2b3c4. So two ZIPs of different commits never carry
+the first seven characters of the commit, like 0.2.1+g1a2b3c4. So two ZIPs of different commits never carry
 the same version, also when nobody raised the number in pyproject.toml. The script refuses to run while files
 that git tracks have changes that are not committed, because the commit would then not say what is in the ZIP;
 --allow-uncommitted makes the ZIP anyway and ends the version with ".dirty". The version stands in three
@@ -67,7 +67,7 @@ def git(*args):
 
 
 def commit_version(allow_uncommitted=False):
-    """(version, commit, date of the commit): the version of pyproject.toml with the commit, like 0.2.0+g1a2b3c4."""
+    """(version, commit, date of the commit): the version of pyproject.toml with the commit, like 0.2.1+g1a2b3c4."""
     base = pyproject_version()
     if not base:
         sys.exit("pyproject.toml gives no version.")
@@ -105,7 +105,7 @@ def main(argv=None):
     ap.add_argument("out", help="the ZIP to write, or a folder to write cartoagent-lite-<version>.zip into; "
                                 "outside the repository")
     ap.add_argument("--version", help="set the version by hand, like 0.2.1 (default: the version of "
-                                      "pyproject.toml with the commit, like 0.2.0+g1a2b3c4)")
+                                      "pyproject.toml with the commit, like 0.2.1+g1a2b3c4)")
     ap.add_argument("--allow-uncommitted", action="store_true",
                     help="make the ZIP also when files have changes that are not committed; the version then "
                          "ends with .dirty")

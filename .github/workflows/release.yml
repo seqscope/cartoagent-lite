@@ -1,5 +1,5 @@
 name: release
-# Pushing a tag like v0.2.0 makes a release on GitHub with the plugin ZIP of that commit attached: the small ZIP
+# Pushing a tag like v0.2.1 makes a release on GitHub with the plugin ZIP of that commit attached: the small ZIP
 # of scripts/make_plugin_zip.py for "Upload plugin", not the archive of the whole repository.
 on:
   push:

@@ -103,7 +103,7 @@ of it. The *User guide* above has the steps with pictures.
   script holds no links and no tests. Not tried: this ZIP in **Upload plugin** of Claude. Not checked: the
   labels of the plugin screens of ChatGPT.
 - **Which version a ZIP is.** The version names the commit the ZIP was made from: the version of
-  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.0+g1a2b3c4`. It
+  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.1+g1a2b3c4`. It
   stands in the name of the ZIP (with `-` for `+`), in the manifest inside it, and in the file `VERSION`
   inside it, which also gives the whole commit and its date. To see whether a ZIP is the latest, compare that
   commit with the newest one at <https://github.com/seqscope/cartoagent-lite/commits/main>. The script refuses
@@ -112,7 +112,7 @@ of it. The *User guide* above has the steps with pictures.
   ChatGPT accepts a version with a plus sign; if it refuses one, use `--version`.
 - **Making a release.** Set the new version in `pyproject.toml` and `.antigravity-plugin/plugin.json` (a test
   checks that the two agree), commit, push, then tag that commit and push the tag:
-  `git tag v0.2.0 && git push origin v0.2.0`. GitHub then makes the release and attaches the plugin ZIP
+  `git tag v0.2.1 && git push origin v0.2.1`. GitHub then makes the release and attaches the plugin ZIP
   (`.github/workflows/release.yml`). It stops when the tag is not `v` plus the version of `pyproject.toml`.
 - To share or host the results of a large session, `report.py --compact` also writes `<name>-compact.zip`: the
   two pages, the notes, the tables and the preview of every figure (45 MB where the full ZIP of the

@@ -1,6 +1,6 @@
 [project]
 name = "cartoagent-lite"
-version = "0.2.0"
+version = "0.2.1"
 description = "Claude plugin and Python library for analysing spatial-omics Datasets deployed in the CartoScope ecosystem over https; the base that cartoagent builds on"
 readme = "README.md"
 license = "MIT"
