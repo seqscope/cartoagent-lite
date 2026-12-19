@@ -107,7 +107,38 @@ def check_style_and_save():
     assert F.MISSING_HEX == "#808080"
 
 
-CHECKS = [check_label_text, check_members_and_genes, check_dot_area, check_style_and_save]
+def check_dark_page():
+    """A dark page: black corners, black text turned light, dot faces kept; the figure restored after the save;
+    the page back to light after set_page."""
+    import matplotlib.pyplot as plt
+    from PIL import Image
+    assert F.page() == "light" and F.page_color() == "white"
+    assert F.flip_neutral("#ffffff")[:3] == (0.0, 0.0, 0.0) and F.flip_neutral("#e41a1c") is None
+    assert abs(F.flip_neutral("#555555")[0] - 0xaa / 255) < 1e-9
+    F.style(7)
+    fig = plt.figure(figsize=F.mm(30, 20))
+    ax = fig.add_axes([0.2, 0.2, 0.7, 0.7])
+    sc = ax.scatter([0, 1], [0, 1], c=["#ffffff", "#e41a1c"], edgecolors=F.INK)
+    t = ax.set_title("t", color="black")
+    face = sc.get_facecolors().copy()
+    d = tempfile.mkdtemp()
+    before = F.set_page("dark")
+    try:
+        seen = {}
+        with F.paged(fig) as bg:
+            seen.update(bg=bg, title=t.get_color(), face=sc.get_facecolors().copy())
+        assert seen["bg"] == "black" and matplotlib.colors.to_rgb(seen["title"]) == (1.0, 1.0, 1.0)
+        assert np.array_equal(seen["face"], face) and t.get_color() == "black"      # restored after the block
+        png = F.save_figure(fig, os.path.join(d, "dark"), formats=("png",))[0]
+        a = np.asarray(Image.open(png).convert("RGB"))
+        assert (a[0, 0] == 0).all() and (a[-1, -1] == 0).all()
+    finally:
+        F.set_page(before)
+        shutil.rmtree(d, ignore_errors=True)
+    assert F.page() == "light"
+
+
+CHECKS = [check_label_text, check_members_and_genes, check_dot_area, check_style_and_save, check_dark_page]
 
 
 def main():
