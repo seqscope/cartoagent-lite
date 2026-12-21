@@ -35,8 +35,7 @@ def check_args():
     flags = pr.pixel_source_args("", "m-pixel", 12, "f.txt")[2:]
     a = pr.multi_conditional_de_args(["--contrast", "c.tsv"], flags, "out/p", threads=3)
     assert a == ["multi-conditional-de-pixel", "--contrast", "c.tsv", "--pmtiles-feature-field", "gene",
-                 "--pmtiles-count-field", "count", "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features",
-                 "f.txt", "--grid-size", 20, "--min-count", 10, "--min-count-per-feature", 30, "--threads", 3,
+                 "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features", "f.txt", "--grid-size", 20, "--min-count", 10, "--min-count-per-feature", 30, "--threads", 3,
                  "--out", "out/p"]
     assert "--max-pval" not in a, "punkst must not drop rows before the false discovery rate"
     b = pr.multi_conditional_de_args(["--pmtiles", "x", "y", "--labels", "a", "b"], flags, "p", min_gene_total=100,

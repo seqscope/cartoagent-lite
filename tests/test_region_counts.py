@@ -45,6 +45,50 @@ def check_read_export():
         raise AssertionError("a missing column must stop")
 
 
+def check_punkst_tiles():
+    """A Dataset whose tiles punkst wrote: the count is `ct` (in a table punkst exports, and in the tiles the Python
+    reader turns into a table), and a gene-bin file lists K1 and P1 without filling them. Both readers give the
+    columns of the older files."""
+    import pmtiles_toy as tiles
+    from cartoagent_lite import pmtiles_read as T
+    table = os.path.join(TMP, "punkst-export.tsv")
+    with open(table, "w") as fh:                       # the header `punkst export-pmtiles` writes for such a file
+        fh.write("#x\ty\tgene\tct\tm_K1\tm_P1\n1.0\t2.0\tGA\t2\t3\t1\n1.5\t2.5\tGB\t1\t-1\t0\n")
+    df = rc.read_export(table, ["gene", "count", "m_K1"])
+    assert list(df.columns) == ["gene", "count", "m_K1"] and list(df["count"]) == [2, 1], df
+    assert df["count"].dtype == np.int32 and list(df["m_K1"]) == [3, -1]
+    assert rc.export_sum(table[:-4]) == (3.0, {"m": 2.0})
+    assert list(rc.counts(df, "m_K1", 4).set_index("gene").loc["GA"]) == [0.0, 0.0, 0.0, 2.0]
+    # a table with both names keeps both: `count` is the count, and no column name is given twice
+    assert rc.header(["x", "y", "gene", "ct"]) == ["x", "y", "gene", "count"]
+    assert rc.header(["X", "Y", "feature", "count", "ct"]) == ["x", "y", "gene", "count", "ct"]
+    both = os.path.join(TMP, "both.tsv")
+    with open(both, "w") as fh:
+        fh.write("#x\ty\tgene\tcount\tct\tm_K1\n1.0\t2.0\tGA\t2\t9\t3\n")
+    assert list(rc.read_export(both)["count"]) == [2] and rc.export_sum(both[:-4]) == (2.0, {"m": 2.0})
+
+    def point(u, v, **attrs):
+        return {"type": 1, "close": False, "rings": [[(u, v)]], "attrs": attrs}
+
+    fields = {"gene": "String", "ct": "Number", "K1": "Number", "P1": "Number", "cell_id": "String"}
+    path = os.path.join(TMP, "genes_bin1.pmtiles")
+    tiles.write_archive(path, {(18, 131080, 131060): tiles.vector_tile([{"name": "genes_bin1", "features": [
+        point(10, 10, gene="GA", ct=2, cell_id="a-1"), point(20, 20, gene="GB", ct=1, cell_id="b-1")]}])},
+        metadata={"vector_layers": [{"id": "genes_bin1", "fields": fields}], "K": 1,
+                  "punkst_factor_models": [{"K": 1, "prefix": "", "top_k": 1}]})
+    out = os.path.join(TMP, "bin1")
+    res = T.molecule_table(path, out + ".tsv")
+    assert res["columns"] == ["gene", "count", "K1", "P1", "cell_id"], res
+    df = rc.read_export(out + ".tsv", ["gene", "count"])
+    assert list(df["gene"].astype(str)) == ["GA", "GB"] and list(df["count"]) == [2, 1]
+    # K1 and P1 are never filled: no label (-1 and 0 in the table, as punkst's own export writes them), no model
+    with open(out + ".tsv") as fh:
+        assert fh.read().splitlines()[1].split("\t")[2:] == ["GA", "2", "-1", "0", "a-1"]
+    full = rc.read_export(out + ".tsv")
+    assert list(full["K1"]) == [-1, -1] and list(full["P1"]) == [0.0, 0.0], full
+    assert rc.export_sum(out) == (3.0, {}), "the unfilled K1 of a gene-bin file is not a model's label column"
+
+
 def check_counts():
     df = rc.read_export(SMALL, ["gene", "count", COL])
     t = rc.counts(df, COL, 4)
@@ -136,7 +180,7 @@ def check_pooled_equals_sum():
         raise AssertionError("a repeated title must stop")
 
 
-CHECKS = [check_read_export, check_counts, check_label_check, check_pooled_equals_sum]
+CHECKS = [check_read_export, check_punkst_tiles, check_counts, check_label_check, check_pooled_equals_sum]
 
 
 def main():

@@ -749,10 +749,10 @@ def read_table(path, grids, wanted, chunk_rows=CHUNK_ROWS):
     """One pass over a molecule table (the form punkst export-pmtiles writes). grids: {key: Grid}; wanted: gene
     names in lower case. Returns ({key: molecules of every gene per grid cell}, {key: {gene as the Dataset spells
     it: (x, y, count)}}, the number of rows read)."""
-    from cartoagent_lite.region_counts import RENAME
+    from cartoagent_lite.region_counts import header
     from cartoagent_lite.tables import read_header
     hdr = read_header(path)
-    norm = [RENAME.get(c, c) for c in hdr]
+    norm = header(hdr)
     for c in ("x", "y", "gene"):
         if c not in norm:
             raise BoundarySpreadError(f"The molecule table {path} has no column {c}.")

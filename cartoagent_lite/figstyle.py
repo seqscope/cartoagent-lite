@@ -1,7 +1,8 @@
 # Provenance: ported 2026-11-28 from cartoagent/plotting.py (cartoagent, Apache-2.0) at
 #   26b996937491e5cc1a30452ecc20cb24cb23ffa6; the names below moved word for word (cartoagent now takes them from
 #   here through cartoagent/lite.py). MISSING_HEX and save_figure are new. add_axes_mm, renderer and swatch_edge
-#   (_swatch_edge) moved from cartoagent/plotting.py at 5aa9141 (2026-12-01). Transform: port. See PROVENANCE.tsv.
+#   (_swatch_edge) moved from cartoagent/plotting.py at 5aa9141 (2026-12-01). The page (PAGES, page, set_page,
+#   page_color, flip_neutral, paged: cartoagent's --page dark) is new (2026-12-10). Transform: port. See PROVENANCE.tsv.
 """figstyle — the figure style and the small drawing helpers several plots share (matplotlib, numpy).
 
 Conventions: sizes in mm (`mm(w, h)` -> inches); fonts 6-7 pt Arial (Helvetica, then Liberation Sans and DejaVu
@@ -86,16 +87,208 @@ def style(font_size=FONT_SIZE):
     return fam
 
 
+# ---------------------------------------------------------------- the page: light (white) or dark (black)
+#
+# Every figure is drawn for a white page. A dark page (`set_page("dark")`, cartoagent's `--page dark`) is made at
+# save time (`paged`): the NEUTRAL colours of what is drawn (white, black and greys: the spread of their R, G and B
+# below NEUTRAL_SPREAD) get the opposite lightness (white <-> black, #555555 -> #aaaaaa), so that letters, titles,
+# axes, ticks, frames, legend text and outlines read on black. What a colour means is not touched: images (maps,
+# DAPI), the faces of collections (scatter dots, meshes, colour bars), the faces of marks (bars, chips, polygons,
+# marker faces), every saturated colour, and everything drawn on top of an image or a colour mesh (a legend, a scale
+# bar, an outline or a label inside a map keeps the colours chosen for that map). Backgrounds are swapped: the
+# figure, the axes (not those that hold an image or a mesh) and boxes behind text and legends (FancyBboxPatch). The
+# figure is restored when the save is done, so it can be saved again.
+
+PAGES = ("light", "dark")
+NEUTRAL_SPREAD = 0.15       # a colour whose max(R, G, B) - min(R, G, B) is below this is neutral (0..1)
+_PAGE = ["light"]
+
+
+def page():
+    """The page figures are saved on: 'light' (white, the default) or 'dark' (black)."""
+    return _PAGE[0]
+
+
+def set_page(name):
+    """Set the page of every save that follows ('light' or 'dark'; None: light). Returns the page before."""
+    name = name or "light"
+    if name not in PAGES:
+        raise ValueError(f"unknown page {name!r} ({', '.join(PAGES)})")
+    before, _PAGE[0] = _PAGE[0], name
+    return before
+
+
+def page_color(name=None):
+    """The colour of the page: 'white' or 'black'."""
+    return "black" if (name or _PAGE[0]) == "dark" else "white"
+
+
+def flip_neutral(c):
+    """The colour `c` with the opposite lightness when it is neutral (an RGBA tuple, its alpha kept), else None
+    (a saturated colour, a transparent one, or not a colour)."""
+    import colorsys
+    from matplotlib.colors import to_rgba
+    try:
+        r, g, b, a = to_rgba(c)
+    except (ValueError, TypeError):
+        return None
+    if a == 0 or max(r, g, b) - min(r, g, b) >= NEUTRAL_SPREAD:
+        return None
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    r, g, b = colorsys.hls_to_rgb(h, 1.0 - l, s)
+    return (r, g, b, a)
+
+
+class paged:
+    """`with paged(fig) as bg:` -> the page colour to give savefig as facecolor. On a light page nothing is done
+    (bg 'white'). On a dark page the figure's neutral colours are swapped while the block runs (see above) and
+    restored after it; a figure already swapped by an outer block is left as it is."""
+
+    def __init__(self, fig, name=None):
+        self.fig, self.name, self.undo = fig, name or _PAGE[0], None
+
+    def __enter__(self):
+        if self.name != "dark" or getattr(self.fig, "_cartoagent_dark", False):
+            return page_color(self.name)
+        self.undo = _darken(self.fig)
+        self.fig._cartoagent_dark = True
+        return "black"
+
+    def __exit__(self, *exc):
+        if self.undo is not None:
+            for obj, saved in reversed(self.undo):
+                for k, v in saved.items():
+                    setattr(obj, k, v)
+                obj.stale = True
+            self.fig._cartoagent_dark = False
+        return False
+
+
+def _darken(fig):
+    """Swap the neutral colours of a figure for a dark page; returns [(artist, {attribute: value before})]."""
+    from matplotlib.axes import Axes
+    from matplotlib.collections import Collection, QuadMesh
+    from matplotlib.image import _ImageBase
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import FancyBboxPatch, Patch
+    from matplotlib.spines import Spine
+    from matplotlib.text import Text
+    fig.draw_without_rendering()            # laid out: the boxes below are where things are drawn
+    r = fig._get_renderer()
+    every = fig.findobj(include_self=False)
+    axes = [a for a in every if isinstance(a, Axes)]      # fig.axes and the insets of axes (ax.inset_axes)
+    areas = {}                              # axes that hold an image or a colour mesh -> its box in pixels
+    for ax in axes:
+        if ax.get_visible() and any(a.get_visible() for a in list(ax.images)
+                                    + [c for c in ax.collections if isinstance(c, QuadMesh)]):
+            areas[ax] = ax.bbox.frozen()
+    undo = []
+
+    def keep(obj, *names):
+        undo.append((obj, {n: getattr(obj, n) for n in names}))
+
+    def on_area(a):
+        """True when the centre of what `a` draws lies inside an image or mesh (not counting a spine's own axes),
+        or when `a` is drawn in the axes of an image or mesh and clipped to it (an outline that runs off the map
+        has its centre outside it, but what is seen of it is on the map)."""
+        if not areas:
+            return False
+        if (a.axes in areas and not isinstance(a, Spine) and a.get_clip_on()
+                and (a.get_clip_box() is not None or a.get_clip_path() is not None)):
+            return True
+        try:
+            bb = a.get_window_extent(r)
+        except Exception:   # noqa: BLE001 - an artist without a box is not on a map
+            return False
+        if not np.all(np.isfinite(bb.extents)):     # an empty line (a legend handle) has an infinite box
+            return False
+        cx, cy = (bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2
+        own = a.axes if isinstance(a, Spine) else None
+        return any(b.x0 < cx < b.x1 and b.y0 < cy < b.y1 for ax, b in areas.items() if ax is not own)
+
+    def effects(a):
+        for pe in a.get_path_effects() or ():
+            gc = getattr(pe, "_gc", None)
+            if isinstance(gc, dict) and "foreground" in gc:
+                new = flip_neutral(gc["foreground"])
+                if new is not None:
+                    keep(pe, "_gc")
+                    pe._gc = {**gc, "foreground": new}
+
+    def patch(p, face):
+        keep(p, "_facecolor", "_edgecolor", "_original_facecolor", "_original_edgecolor")
+        e = flip_neutral(p.get_edgecolor())
+        if e is not None:
+            p.set_edgecolor(e)
+        if face:
+            f = flip_neutral(p.get_facecolor())
+            if f is not None:
+                p.set_facecolor(f)
+        effects(p)
+
+    backgrounds = {id(fig.patch)} | {id(ax.patch) for ax in axes if ax not in areas}
+    for a in every:
+        if isinstance(a, _ImageBase) or not a.get_visible():
+            continue
+        if any(a is ax.patch for ax in areas):
+            continue                        # the background of a map is part of the map
+        if id(a) in backgrounds:
+            patch(a, face=True)
+            continue
+        if not isinstance(a, (Text, Line2D, Patch, Collection)) or on_area(a):
+            continue
+        if isinstance(a, Text):
+            c = flip_neutral(a.get_color())
+            if c is not None:
+                keep(a, "_color")
+                a.set_color(c)
+            box = a.get_bbox_patch()
+            if box is not None:
+                patch(box, face=True)
+            arrow = getattr(a, "arrow_patch", None)
+            if arrow is not None:
+                patch(arrow, face=False)
+            effects(a)
+        elif isinstance(a, Line2D):
+            keep(a, "_color", "_markeredgecolor")
+            mec = a.get_markeredgecolor()          # before the line's colour changes ('auto' follows it)
+            c, e = flip_neutral(a.get_color()), flip_neutral(mec)
+            if c is not None:
+                a.set_color(c)
+            if e is not None:
+                a.set_markeredgecolor(e)
+            elif c is not None and str(a._markeredgecolor) == "auto":
+                a.set_markeredgecolor(mec)         # an edge that followed the line keeps what it was
+            effects(a)
+        elif isinstance(a, Patch):
+            patch(a, face=isinstance(a, FancyBboxPatch))     # a box behind text or a legend is a background
+        else:                               # a collection: its edges, never its faces
+            if a._edge_is_mapped or isinstance(a._edgecolors, str):
+                continue
+            ec = a.get_edgecolor()
+            if len(ec) == 0:
+                continue
+            new = np.array([flip_neutral(tuple(row)) or tuple(row) for row in ec], dtype=float)
+            if not np.array_equal(new, ec):
+                keep(a, "_edgecolors", "_original_edgecolor")
+                a._original_edgecolor = new
+                a._edgecolors = new
+            effects(a)
+    return undo
+
+
 def save_figure(fig, prefix, dpi=300, formats=("png", "pdf"), creator="cartoagent-lite", close=True):
-    """Save <prefix>.<fmt> for each format (white background, the tight box with a 0.02 in margin; the PDF's
-    Creator is `creator`). Makes the parent folder; closes the figure unless close=False. Returns the paths."""
+    """Save <prefix>.<fmt> for each format (on the page of `page()`: white by default, black with a dark page,
+    see `paged`; the tight box with a 0.02 in margin; the PDF's Creator is `creator`). Makes the parent folder;
+    closes the figure unless close=False. Returns the paths."""
     Path(prefix).parent.mkdir(parents=True, exist_ok=True)
     paths = []
-    for fmt in formats:
-        p = Path(f"{prefix}.{fmt}")
-        fig.savefig(p, dpi=dpi, facecolor="white", bbox_inches="tight", pad_inches=0.02,
-                    metadata={"Creator": creator} if fmt == "pdf" else None)
-        paths.append(str(p))
+    with paged(fig) as bg:
+        for fmt in formats:
+            p = Path(f"{prefix}.{fmt}")
+            fig.savefig(p, dpi=dpi, facecolor=bg, bbox_inches="tight", pad_inches=0.02,
+                        metadata={"Creator": creator} if fmt == "pdf" else None)
+            paths.append(str(p))
     if close:
         import matplotlib.pyplot as plt
         plt.close(fig)

@@ -69,17 +69,18 @@ def raises(fn):
 
 # ---------------------------------------------------------------- two toy Datasets
 
-def toy_dataset(name, genes, points, upper=False):
+def toy_dataset(name, genes, points, upper=False, count="count"):
     """A Catalog whose files are served from memory, and one gene tile file on disk. genes: {gene: count};
-    points: [(x µm, y µm, gene, count)] inside the first tile."""
+    points: [(x µm, y µm, gene, count)] inside the first tile. count: the attribute that holds a point's count
+    (`ct` in the tiles punkst writes)."""
     ox, oy, size = T.tile_origin(Z, X0, Y0)
     step = size / 4096
     feats = [{"type": 1, "close": False, "rings": [[(round((x - ox) / step), round((oy - y) / step))]],
-              "attrs": {"gene": g, "count": c}} for x, y, g, c in points]
+              "attrs": {"gene": g, count: c}} for x, y, g, c in points]
     path = os.path.join(TMP, f"{name}.genes_bin1.pmtiles")
     ptoy.write_archive(path, {(Z, X0, Y0): ptoy.vector_tile([{"name": "mol", "features": feats}]),
                               (Z - 1, X0 // 2, Y0 // 2): ptoy.vector_tile([{"name": "mol", "features": feats[:2]}])},
-                       metadata={"vector_layers": [{"id": "mol", "fields": {"gene": "String", "count": "Number"}}]})
+                       metadata={"vector_layers": [{"id": "mol", "fields": {"gene": "String", count: "Number"}}]})
     addr = bf.parse_address(f"s3://toy-bucket/data/{name}/catalog.yaml")
     data = {"assets": {"sge": {"counts": "genes_bin_counts.json", "bins": ["genes_bin1.pmtiles"]}}}
     table = json.dumps([{"gene": g, "count": c, "bin": 1} for g, c in genes.items()]).encode()
@@ -2026,7 +2027,32 @@ def check_what_the_request_check_found():
         P.open_dataset, P.index_row = real
 
 
+def check_punkst_count():
+    """The count of a point is `ct` in the tiles punkst writes, and in the table punkst exports from them: a count
+    of 2 stays 2 (it must not fall back to one molecule a row), as for a Dataset whose tiles pmpoint wrote."""
+    pts = [(20, 100, "Umod", 2), (30, 100, "Umod", 3), (60, 60, "Nphs2", 1)]
+    old = toy_dataset("toy-count", {"Umod": 5, "Nphs2": 1}, pts)
+    new = toy_dataset("toy-ct", {"Umod": 5, "Nphs2": 1}, pts, count="ct")
+    P.tile_source = lambda catalog, file: catalog.local
+    work = os.path.join(TMP, "work-ct")
+    got = {c.address.catalog_id: P.read_points(c, ["Umod"], (0, 0, 120, 120), work, None, say=lambda s: None)
+           for c in (old, new)}
+    for a, b in zip(got["toy-count"]["Umod"], got["toy-ct"]["Umod"]):
+        assert np.array_equal(a, b), (a, b)
+    assert sorted(got["toy-ct"]["Umod"][2]) == [2.0, 3.0], got["toy-ct"]
+    # the table punkst writes for such a file names the column ct
+    folder = os.path.join(work, "platform-panels", "toy-ct")
+    kept = os.path.join(folder, "genes_bin1.all.zmax")
+    with open(kept + ".tsv", "w") as fh:
+        fh.write("#x\ty\tgene\tct\n20.000\t100.000\tUmod\t2\n30.000\t100.000\tUmod\t3\n")
+    with open(kept + ".done", "w") as fh:
+        fh.write("complete\n")
+    x, y, c = P.read_points(new, ["Umod"], None, work, None, say=lambda s: None)["Umod"]
+    assert list(x) == [20.0, 30.0] and list(c) == [2.0, 3.0], (x, c)
+
+
 CHECKS = [check_names_and_expansion, check_spec, check_geometry, check_render, check_commands, check_script_stops,
+          check_punkst_count,
           check_states_and_rules, check_shares_and_squares, check_scalebar_box, check_draw_rules,
           check_old_panel_files, check_what_the_check_found, check_combined_figure, check_genes_by_region,
           check_what_the_combined_check_found, check_the_figure_stays_under_a_limit_of_pixels,

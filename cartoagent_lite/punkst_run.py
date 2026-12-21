@@ -742,8 +742,10 @@ def de_chisq_pair_args(counts_a, counts_b, out_tsv, min_fc=1.5, max_pval=1e-3, m
 
 def pixel_source_args(pmtiles, decode_id, n_factors, features):
     """How punkst's pixel tests read a model's labels from a Dataset's molecule file: `--pmtiles` with the names of
-    its gene and count fields, the prefix of the model's label columns (its decode id), K and the gene list file."""
-    return ["--pmtiles", str(pmtiles), "--pmtiles-feature-field", "gene", "--pmtiles-count-field", "count",
+    its gene field, the prefix of the model's label columns (its decode id), K and the gene list file. The count
+    field is not named: punkst (v0.1.5 or newer) then takes `count` (pmpoint's tiles) or `ct` (punkst's), so inputs
+    of both kinds work, also together; naming one stops punkst on a file of the other kind."""
+    return ["--pmtiles", str(pmtiles), "--pmtiles-feature-field", "gene",
             "--pmtiles-factor-prefix", str(decode_id), "--K", int(n_factors), "--features", str(features)]
 
 

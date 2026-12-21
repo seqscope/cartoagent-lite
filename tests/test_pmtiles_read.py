@@ -776,6 +776,139 @@ def check_molecules():
     assert many.tolist() == [True, True, False, False], many
 
 
+def hexagon_features(q, r, dist, new, **attrs):
+    """{(tile x, tile y): feature} of one pointy hexagon of a lattice with `dist` between centres, whole in the
+    tile that holds its centre and once more, cut off at the tile edge, in the tile to the east. new: the names
+    punkst writes (hex_q, hex_r, the id from both); else lon, lat and a small id. Returns (features, centre)."""
+    cx, cy = dist * q + dist * r / 2, dist * r * math.sqrt(3) / 2        # punkst src/hexgrid.h, a pointy lattice
+    tx, ty, _, _ = T.tile_range(Z, (cx, cy, cx + 1e-6, cy + 1e-6))
+    ox, oy, size = T.tile_origin(Z, tx, ty)
+    step = size / 4096
+    ring = [(round((cx + dist / math.sqrt(3) * math.cos(math.radians(a)) - ox) / step),
+             round((oy - cy - dist / math.sqrt(3) * math.sin(math.radians(a))) / step)) for a in range(30, 390, 60)]
+    if new:
+        f = {"id": (q & 0xFFFFFFFF) << 32 | (r & 0xFFFFFFFF), "attrs": {"hex_q": q, "hex_r": r, **attrs}}
+    else:
+        f = {"id": 1000 + q * 7 + r, "attrs": {"lon": float(cx), "lat": float(cy), **attrs}}
+    east = [(max(u - 4096, -64), v) for u, v in ring]                       # the same hexagon, seen from the east
+    return {(tx, ty): {**f, "rings": [ring]}, (tx + 1, ty): {**f, "rings": [east]}}, (cx, cy)
+
+
+def check_punkst_tiles():
+    """The tiles punkst writes (cartloader --pmtiles-ficture2) give what the older tiles give: hexagons without lon
+    and lat (hex_q, hex_r, the lattice in the metadata, ids above 2**63), molecules with `ct` and without a first
+    posterior of 1, boundaries without topK for a cell that has no cluster; MapLibre tiles are named and refused."""
+    dist = 12.0
+    spec = [(20, 170, {"topK": 1, "topP": ("float", 0.75), "0": ("float", 0.25), "1": ("float", 0.75)}),
+            (-1, 300, {"topK": 0, "topP": ("float", 1.0), "0": ("float", 1.0)}),       # q < 0: an id above 2**63
+            (22, 170, {"topP": ("float", 0.5), "1": ("float", 0.5)})]                  # no topK: -1
+    files = {}
+    for new in (True, False):
+        tiles, centres = {}, []
+        for q, r, attrs in spec:
+            feats, c = hexagon_features(q, r, dist, new, **attrs)
+            centres.append(c)
+            for k, f in feats.items():
+                tiles.setdefault(k, []).append(f)
+        names = ["hex_q", "hex_r"] if new else ["lon", "lat"]
+        meta = {"vector_layers": [{"id": "hx", "fields": {n: "Number" for n in names + ["topK", "topP", "0", "1"]}}]}
+        if new:
+            meta.update(coord_scale=1.0, polygon_source={"family": "hexgrid", "geometry_backend": "hexgrid",
+                        "parameters": {"hex_grid_dist_scaled": dist, "hex_orientation": "pointy"}})
+        files[new] = toy_archive("hex-new.pmtiles" if new else "hex-old.pmtiles", metadata=meta, tiles={
+            (Z, x, y): toy.vector_tile([{"name": "hx", "features": fs}]) for (x, y), fs in tiles.items()})
+    h, old = T.hexagons(files[True], pieces=True), T.hexagons(files[False], pieces=True)
+    assert T.hex_lattice(files[True]) == dist and T.hex_lattice(files[False]) is None
+    assert len(h["x"]) == 3 and len(h["pieces"]) == 6, "a hexagon in two tiles is one row with two pieces"
+    order = [int(np.argmin(np.hypot(h["x"] - cx, h["y"] - cy))) for cx, cy in centres]
+    assert sorted(order) == [0, 1, 2]
+    for row, (cx, cy), (q, r, _) in zip(order, centres, spec):
+        assert abs(h["x"][row] - cx) < 1e-9 and abs(h["y"][row] - cy) < 1e-9, (row, cx, cy)
+        whole = max((ring for k, ring in h["pieces"] if k == row), key=lambda a: abs(T.ring_area(a)))
+        assert np.abs(whole[:-1].mean(axis=0) - (cx, cy)).max() < 0.05, "the centre of the stored hexagon"
+        assert int(h["id"][row]) == (q & 0xFFFFFFFF) << 32 | (r & 0xFFFFFFFF)
+    assert h["id"].dtype == np.uint64 and int(h["id"].max()) > 2 ** 63 and old["id"].dtype == np.int64
+    assert h["topK"].dtype == np.int32 and sorted(h["topK"].tolist()) == [-1, 0, 1]
+    for k in ("x", "y", "topK", "topP", "P"):           # the same table from both kinds of file, row by row
+        assert h[k].dtype == old[k].dtype and np.allclose(h[k], old[k], atol=1e-9, equal_nan=True), k
+    assert h["factors"] == old["factors"] == ["0", "1"] and [k for k, _ in h["pieces"]] == [k for k, _ in old["pieces"]]
+    cx, cy = centres[1]
+    hb = T.hexagons(files[True], box=(cx - 1, cy - 1, cx + 1, cy + 1))
+    assert len(hb["x"]) == 1 and hb["topK"].tolist() == [0] and int(hb["id"][0]) == (0xFFFFFFFF << 32) | 300
+    meta = dict(T.open_archive(files[True]).metadata())
+    bare = toy_archive("hex-bare.pmtiles", tiles={(Z, X0, Y0): b""}, metadata={"vector_layers": meta["vector_layers"]})
+    raises(lambda: T.hexagons(bare), "hex-bare.pmtiles", "does not give the lattice")
+    flat = dict(meta, polygon_source={"family": "hexgrid", "parameters": {"hex_grid_dist_scaled": 12,
+                                                                           "hex_orientation": "flat"}})
+    raises(lambda: T.hexagons(toy_archive("hex-flat.pmtiles", tiles={(Z, X0, Y0): b""}, metadata=flat)),
+           "orientation flat", "only pointy")
+    raises(lambda: T.hexagons(toy_archive()), "is not a hexagon file of a factor model")
+
+    # molecules: ct is the column count; a first posterior left out of a labelled molecule is 1
+    def point(u, v, **attrs):
+        return {"type": 1, "close": False, "rings": [[(u, v)]], "attrs": attrs}
+
+    rows = [dict(gene="Aa", n=2, k=3, p=None), dict(gene="Bb", n=1, k=5, p=0.25), dict(gene="Cc", n=1, k=None, p=None)]
+    out = os.path.join(TMP, "dialect.tsv")
+    tables = {}
+    for new in (True, False):
+        feats = []
+        for i, w in enumerate(rows):
+            a = {"gene": w["gene"], "ct" if new else "count": w["n"]}
+            if w["k"] is not None:
+                a["m_K1"] = w["k"]
+                if w["p"] is not None or not new:           # punkst leaves a posterior of 1 out; pmpoint writes it
+                    a["m_P1"] = ("float", 1.0 if w["p"] is None else w["p"])
+            feats.append(point(100 * i, 50, **a))
+        fields = {"gene": "String", "ct" if new else "count": "Number", "m_K1": "Number", "m_P1": "Number"}
+        layer = "genes_all" if new else "genes_all_molecules"
+        path = toy_archive("mol-new.pmtiles" if new else "mol-old.pmtiles",
+                           tiles={(Z, X0, Y0): toy.vector_tile([{"name": layer, "features": feats}])},
+                           metadata={"vector_layers": [{"id": layer, "fields": fields}]})
+        assert T.molecule_columns(path) == ["gene", "count", "m_K1", "m_P1"]
+        res = T.molecule_table(path, out)
+        assert (res["rows"], res["columns"]) == (3, ["gene", "count", "m_K1", "m_P1"]), res
+        tables[new] = read(out, "r")
+    lines = tables[True].splitlines()
+    assert tables[True] == tables[False], "the same table from both kinds of file"
+    assert lines[0] == "#x\ty\tgene\tcount\tm_K1\tm_P1" and [ln.split("\t")[2:] for ln in lines[1:]] == [
+        ["Aa", "2", "3", "1"], ["Bb", "1", "5", "2.500000e-01"], ["Cc", "1", "-1", "0"]], lines
+
+    # boundaries: a cell without a cluster has no topK (punkst) or the text NA (tippecanoe)
+    layers = [{"id": "b", "fields": {"cell_id": "String", "topK": "String"}}]
+    tile = toy.vector_tile([{"name": "b", "features": [
+        {"id": 2 ** 63 + 5, "rings": [square(100, 100)], "attrs": {"cell_id": "a-1", "topK": "7"}},
+        {"id": 2, "rings": [square(300, 100)], "attrs": {"cell_id": "b-1"}},
+        {"id": 3, "rings": [square(500, 100)], "attrs": {"cell_id": "c-1", "topK": "NA"}}]}])
+    path = toy_archive("bounds.pmtiles", tiles={(Z, X0, Y0): tile}, metadata={"vector_layers": layers})
+    assert [(c["id"], T._label(c["attrs"].get("topK"))) for c in T.cells(path)] == [("a-1", 7), ("b-1", -1),
+                                                                                  ("c-1", -1)]
+    assert next(T.polygons(path))["id"] == 2 ** 63 + 5, "a feature id above 2**63 is read as it is"
+    T.polygon_table(path, out, vertices=False)
+    assert [ln.split("\t")[2:] for ln in read(out, "r").splitlines()] == [
+        ["cell_id", "topK"], ["a-1", "7"], ["b-1", "NA"], ["c-1", "NA"]], "no topK is NA in the table"
+
+    # MapLibre tiles (tile type 6): named, described from the metadata, and one sentence wherever tiles are decoded
+    mlt = toy_archive("mlt.pmtiles", tiles={(Z, X0, Y0): b"\x01\x02 not decoded"}, tile_type=6,
+                      metadata={"vector_layers": layers})
+    a = T.open_archive(mlt)
+    d = T.describe(a)
+    assert a.tile_type == "mlt" and d["holds"] == "polygons or points" and d["fields"] == layers[0]["fields"], d
+    for fn in (lambda: list(T.polygons(mlt)), lambda: list(T.cells(mlt)), lambda: T.hexagons(mlt),
+               lambda: T.polygon_table(mlt, out), lambda: T.molecule_table(mlt, out)):
+        raises(fn, "mlt.pmtiles holds MapLibre tiles (MLT), which are not read with Python", "punkst")
+    west, north, size = T.tile_origin(Z, X0, Y0)
+    raises(lambda: T.image(mlt, (west, north - size, west + size, north), 1.0),
+           "holds polygons or points, not an image.")
+    shown = io.StringIO()
+    keep, sys.stdout = sys.stdout, shown
+    try:
+        assert T.main(["show", mlt]) == 0
+    finally:
+        sys.stdout = keep
+    assert "MapLibre tiles (MLT), not read with Python" in shown.getvalue() and "fields    cell_id" in shown.getvalue()
+
+
 def check_image():
     """A box of an image archive as an array: which tiles, joined, cut, row 0 at ymin, alpha kept."""
     rows = [[(10 * r + c, 100, 200, 255) for c in range(4)] for r in range(4)]     # red = 10 * row + column
@@ -808,7 +941,8 @@ def check_image():
 def main():
     try:
         for check in (check_tile_numbers, check_directory, check_archive, check_stops, check_network, check_decoder,
-                      check_table, check_fixtures, check_cell_parts, check_molecules, check_image, check_script):
+                      check_table, check_fixtures, check_cell_parts, check_molecules, check_punkst_tiles, check_image,
+                      check_script):
             check()
             print(f"  ok {check.__name__}")
     finally:

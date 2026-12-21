@@ -29,7 +29,8 @@ import pandas as pd
 from cartoagent_lite.regions import RegionsError, _quiet
 from cartoagent_lite.tables import read_header, read_tsv
 
-RENAME = {"X": "x", "Y": "y", "feature": "gene", "Feature": "gene"}   # tool header -> table column
+RENAME = {"X": "x", "Y": "y", "feature": "gene", "Feature": "gene",   # tool header -> table column
+          "ct": "count"}                                              # the count as punkst names it in its tiles
 GENES_ALL_WARN = 0.95       # labelled share below this: a note
 GENES_ALL_FAIL = 0.50       # labelled share below this: a stop (unless allowed)
 LABEL_MIN_UNLABELLED = 10   # an export with fewer unlabelled molecules than this is never flagged
@@ -37,11 +38,19 @@ PUNKST_DROP = ("a punkst older than v0.1.5 writes a label column empty for whole
                "newer")
 
 
+def header(names):
+    """The column names of a molecule table as the scripts use them (RENAME); `ct` keeps its name in a table that
+    also has `count`, so that no name is given twice."""
+    names = list(names)
+    return [c if c == "ct" and "count" in names else RENAME.get(c, c) for c in names]
+
+
 def read_export(path, columns=None):
-    """Read a molecule table (punkst's, or one kept from pmpoint) by header name, normalizing X/Y/feature/Feature -> x/y/gene. columns: normalized
+    """Read a molecule table (punkst's, or one kept from pmpoint) by header name, normalizing X/Y/feature/Feature -> x/y/gene
+    and ct -> count (the count of a Dataset whose tiles punkst wrote). columns: normalized
     names to keep (missing ones raise RegionsError). Label columns (*_K1..K3) are int16 with -1 where empty."""
     hdr = read_header(path)
-    norm = [RENAME.get(c, c) for c in hdr]
+    norm = header(hdr)
     no_cell = columns is not None and "cell_id" in columns and "cell_id" not in norm
     if no_cell:
         columns = [c for c in columns if c != "cell_id"]
@@ -125,11 +134,12 @@ def export_sum(prefix, decode_ids=None):
     path = f"{prefix}.tsv"
     if Path(path).stat().st_size == 0:
         return 0.0, {}
-    hdr = [RENAME.get(h, h) for h in read_header(path)]
+    raw = read_header(path)
+    hdr = header(raw)
     dec = [h[:-3] for h in hdr if h.endswith("_K1") and (decode_ids is None or h[:-3] in set(decode_ids))]
     cols = ["count"] + [f"{d}_K1" for d in dec]
-    df = read_tsv(path, usecols=[h for h in read_header(path) if RENAME.get(h, h) in cols], dtype="float64")
-    df = df.rename(columns=RENAME)
+    df = read_tsv(path, usecols=[r for r, h in zip(raw, hdr) if h in cols], dtype="float64")
+    df = df.rename(columns=dict(zip(raw, hdr)))
     cnt = df["count"].to_numpy()
     return float(cnt.sum()), {d: float(cnt[df[f"{d}_K1"].to_numpy() >= 0].sum()) for d in dec}
 
