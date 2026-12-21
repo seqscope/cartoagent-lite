@@ -25,6 +25,13 @@ X, Y at zoom z is  x = -R + X*T + u*T/extent,  y = R - Y*T - v*T/extent  with R 
 `polygons`, `cells` and `hexagons` give these true values. `polygon_table` gives pmpoint's values instead, which
 put every y 0.0093 µm further south: the files made from that table then stay what they were.
 
+Writers. A Dataset's vector tiles come from pmpoint and tippecanoe (older) or from punkst (cartloader
+--pmtiles-ficture2). The two differ in names, and the readers here give one answer for both: the count of a point
+is `count` or `ct` (molecule_table: the column `count`); the centre of a hexagon is `lon`, `lat` or follows from
+`hex_q`, `hex_r` and the lattice in the metadata (hexagons: `x`, `y`); a cell without a cluster has `topK` NA or
+no `topK`. Only MVT tiles are decoded: an archive of MapLibre tiles (MLT, tile type 6) is named as such by `show`
+and is a stop with one sentence everywhere else.
+
 In Python:
 
     a = open_archive(ADDRESS)            # a.header, a.metadata(), a.fields(), a.tiles(zoom, box), a.read(rows)
@@ -63,7 +70,8 @@ from cartoagent_lite import bookmark_file as bf  # noqa: E402
 
 R = math.pi * 6378137.0          # half the width of the Web-Mercator world, in metres (here: micrometres)
 COMPRESSION = {0: "unknown", 1: "none", 2: "gzip", 3: "brotli", 4: "zstd"}
-TILE_TYPE = {0: "unknown", 1: "mvt", 2: "png", 3: "jpeg", 4: "webp", 5: "avif"}
+TILE_TYPE = {0: "unknown", 1: "mvt", 2: "png", 3: "jpeg", 4: "webp", 5: "avif", 6: "mlt"}
+VECTOR_TYPES = ("mvt", "mlt")    # polygons or points; only mvt is decoded here (_need_mvt names the way out for mlt)
 HEADER_BYTES = 127
 FIRST_READ = 16384               # PMTiles 3 keeps the header and the root directory inside the first 16 KiB
 MERGE_GAP = 65536                # two tiles this close in the file are read with one request
@@ -470,7 +478,7 @@ class Archive:
         return out
 
     def _tile_bytes(self, stored, raw):
-        if raw or self.tile_type != "mvt":
+        if raw or self.tile_type not in VECTOR_TYPES:
             return stored
         return self._unpack(stored, self.tile_compression)
 
@@ -649,9 +657,19 @@ def ring_area(ring):
     return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y))
 
 
-def _need_polygons(archive):
+def _need_mvt(archive, what):
+    """Stop unless the archive holds the vector tiles that are decoded here (MVT). MapLibre tiles (MLT, PMTiles
+    tile type 6, one of the two forms punkst writes) hold polygons or points too, but are not decoded here."""
+    if archive.tile_type == "mlt":
+        raise TilesError(f"{archive.address} holds MapLibre tiles (MLT), which are not read with Python; read it "
+                         "with punkst (punkst export-pmtiles reads MLT), or use a copy of the Dataset written with "
+                         "MVT tiles.")
     if archive.tile_type != "mvt":
-        raise TilesError(f"{archive.address} holds {archive.tile_type} tiles, not polygons.")
+        raise TilesError(f"{archive.address} holds {archive.tile_type} tiles, not {what}.")
+
+
+def _need_polygons(archive):
+    _need_mvt(archive, "polygons")
 
 
 def _decode(archive, data):
@@ -723,7 +741,8 @@ def outer_rings(rings):
 def cells(archive, box=None, zoom=None, id_field=None):
     """Yield one outline per cell: {"id", "ring": its largest outer ring, an (n, 2) float array in µm, closed,
     "parts": its outer rings, largest first (outer_rings), "rings": all its rings as stored, "attrs": every
-    attribute, for example its label `topK`}.
+    attribute, for example its label `topK`}. `topK` is text in a file of boundaries; a cell without a cluster has
+    the text NA (tippecanoe) or no `topK` at all (punkst), so read it with attrs.get("topK").
 
     A cell is stored whole in every tile it touches (the copies can differ by one tile unit, 0.04 µm at zoom
     18); the first copy is taken. The id is the attribute `cell_id`,
@@ -746,11 +765,53 @@ def cells(archive, box=None, zoom=None, id_field=None):
         yield {"id": cid, "ring": parts[0], "parts": parts, "rings": p["rings"], "attrs": p["attrs"]}
 
 
+def _label(value):
+    """A label attribute (topK) as a whole number, -1 where the polygon has none: the attribute left out (punkst),
+    or a text that is no number, such as NA (tippecanoe). A number written as text is read."""
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return -1
+    return int(f) if math.isfinite(f) else -1
+
+
+def hex_lattice(archive):
+    """The distance between the centres of neighbouring hexagons of a hexagon file that punkst wrote, or None when
+    the file does not describe its lattice. Such a file stores no centre: each hexagon has the whole numbers
+    `hex_q` and `hex_r`, and the metadata gives polygon_source.parameters {hex_grid_dist_scaled, hex_orientation}
+    (punkst src/factor_polygon_pmtiles.cpp). The distance is in the units of the tiles, as the rings of `polygons`
+    are: µm for the coord_scale 1 that cartloader writes. Only the orientation punkst writes, "pointy" (a corner
+    to the north), is read; another one is a stop."""
+    src = open_archive(archive).metadata().get("polygon_source")
+    par = src.get("parameters") if isinstance(src, dict) else None
+    if not isinstance(par, dict) or "hexgrid" not in (src.get("family"), src.get("geometry_backend")):
+        return None
+    d = par.get("hex_grid_dist_scaled")
+    if isinstance(d, bool) or not isinstance(d, (int, float)) or not 0 < d < math.inf:
+        return None
+    if par.get("hex_orientation", "pointy") != "pointy":
+        raise TilesError(f"{open_archive(archive).address} holds hexagons of the orientation "
+                         f"{par.get('hex_orientation')}, which is not read (only pointy).")
+    return float(d)
+
+
+def hex_centre(q, r, dist):
+    """The centre (x, y) of the hexagons `hex_q`, `hex_r` of a pointy lattice with `dist` between neighbouring
+    centres, as punkst places them (src/hexgrid.h axial_to_cart with size = dist / sqrt(3), no offset):
+    x = dist * (q + r / 2), y = dist * sqrt(3) / 2 * r. Whole numbers or arrays."""
+    q, r = np.asarray(q, dtype=np.float64), np.asarray(r, dtype=np.float64)
+    return dist * (q + r / 2.0), dist * (math.sqrt(3.0) / 2.0) * r
+
+
 def hexagons(archive, box=None, zoom=None, pieces=False):
     """The hexagons of a factor model's hexagon file, one row each, as a dict of arrays: `id` (the feature id),
-    `x`, `y` (the centre in µm, from the attributes `lon` and `lat`), `topK`, `topP`, `factors` (the names of the
-    posterior columns, in number order) and `P` (rows x factors, float32; a posterior the file leaves out, a small
-    one, is 0).
+    `x`, `y` (the centre in µm), `topK`, `topP`, `factors` (the names of the posterior columns, in number order)
+    and `P` (rows x factors, float32; a posterior the file leaves out, a small one, is 0).
+
+    The centre comes from the attributes `lon` and `lat` (a file made with tippecanoe), or, in a file punkst wrote,
+    from the whole numbers `hex_q` and `hex_r` and the lattice the metadata describes (hex_lattice, hex_centre);
+    both give the same centres for the same model. The id of a punkst file is hex_q * 2**32 + hex_r as unsigned
+    numbers, which can pass 2**63: `id` is then a uint64 array (int64 for the other files, -1 without an id).
 
     A hexagon is cut at each tile edge and its pieces share one feature id; a hexagon is counted once. With a box,
     the hexagons with a piece whose bounding box meets it. pieces=True adds `pieces`, a list of (row, ring) with the
@@ -759,27 +820,42 @@ def hexagons(archive, box=None, zoom=None, pieces=False):
     archive = open_archive(archive)
     _need_polygons(archive)
     names = archive.fields()
-    if not {"lon", "lat", "topK"} <= set(names):
-        raise TilesError(f"{archive.address} is not a hexagon file of a factor model (it lacks lon, lat or topK).")
+    cx, cy = "lon", "lat"
+    dist = None
+    if not {cx, cy} <= set(names) and {"hex_q", "hex_r"} <= set(names):
+        cx, cy, dist = "hex_q", "hex_r", hex_lattice(archive)
+        if dist is None:
+            raise TilesError(f"{archive.address} is not a hexagon file that can be read (it has hex_q and hex_r "
+                             "but its metadata does not give the lattice, polygon_source.parameters."
+                             "hex_grid_dist_scaled).")
+    if not {cx, cy, "topK"} <= set(names):
+        raise TilesError(f"{archive.address} is not a hexagon file of a factor model (it lacks topK, or its centres: "
+                         "lon and lat, or hex_q and hex_r).")
     factors = sorted((n for n in names if n.isdigit()), key=int)
     box = None if box is None else _check_box(box)
     row_of, ids, cols, drawn = {}, [], [], []
     for p in polygons(archive, box, zoom):
         a = p["attrs"]
         hit = [r for r in p["rings"] if _meets(r, box)]
-        if not hit or a.get("lon") is None or a.get("lat") is None:
+        if not hit or a.get(cx) is None or a.get(cy) is None:
             continue
-        key = p["id"] if p["id"] is not None else (a["lon"], a["lat"])
+        key = p["id"] if p["id"] is not None else (a[cx], a[cy])
         row = row_of.get(key)
         if row is None:
             row = row_of[key] = len(ids)
-            ids.append(p["id"] if p["id"] is not None else -1)
-            cols.append(np.array([a["lon"], a["lat"], a.get("topK", -1), a.get("topP", "nan")]
+            if dist is not None and p["id"] is None:       # punkst's id, from the two whole numbers
+                ids.append((int(a[cx]) & 0xFFFFFFFF) << 32 | (int(a[cy]) & 0xFFFFFFFF))
+            else:
+                ids.append(p["id"] if p["id"] is not None else -1)
+            cols.append(np.array([a[cx], a[cy], _label(a.get("topK")), a.get("topP", "nan")]
                                  + [a.get(f, 0.0) for f in factors], dtype=np.float64))
         if pieces:
             drawn.extend((row, r) for r in hit)
     t = np.vstack(cols) if cols else np.zeros((0, 4 + len(factors)))
-    out = {"id": np.array(ids, dtype=np.int64), "x": t[:, 0], "y": t[:, 1], "topK": t[:, 2].astype(np.int32),
+    if dist is not None:
+        t[:, 0], t[:, 1] = hex_centre(t[:, 0], t[:, 1], dist)
+    out = {"id": np.array(ids, dtype=np.int64 if dist is None else np.uint64), "x": t[:, 0], "y": t[:, 1],
+           "topK": t[:, 2].astype(np.int32),
            "topP": t[:, 3].astype(np.float32), "factors": factors, "P": t[:, 4:].astype(np.float32)}
     if pieces:
         out["pieces"] = drawn
@@ -789,7 +865,7 @@ def hexagons(archive, box=None, zoom=None, pieces=False):
 # ---------------------------------------------------------------- image tiles
 
 def _need_images(archive):
-    if archive.tile_type == "mvt":
+    if archive.tile_type in VECTOR_TYPES:
         raise TilesError(f"{archive.address} holds polygons or points, not an image.")
 
 
@@ -1103,9 +1179,11 @@ def polygon_table(archive, out_tsv, roi_file=None, box=None, zoom=None, vertices
 
 # ---------------------------------------------------------------- molecules
 
-LABEL_COLUMN = re.compile(r"(?:_K\d+|^topK)$")       # a label column: -1 where a molecule has no label
-POSTERIOR_COLUMN = re.compile(r"(?:_P\d+|^topP)$")   # its posterior: 0 where there is none
+LABEL_COLUMN = re.compile(r"(?:(?:_|^)K\d+|^topK)$")       # a label column (m_K1, K1): -1 where a molecule has no label
+POSTERIOR_COLUMN = re.compile(r"(?:(?:_|^)P\d+|^topP)$")   # its posterior: 0 where there is none
 FIRST_COLUMNS = ("gene", "count")                    # punkst writes these two before the other attributes
+COUNT_ATTRIBUTE = "ct"                               # the name of `count` in the tiles punkst writes (pmpoint: count)
+TOP_POSTERIOR = re.compile(r"(?:_|^)P1$")            # punkst leaves <model>_P1 out where it is 1 (above 1 - 1e-6)
 REGION_SCALE = 10                                    # punkst's --extract-region-scale: a region is cut on a 0.1 µm grid
 REGION_TILE = 500                                    # the --tile-size the scripts give punkst (punkst_run.TILE_SIZE)
 
@@ -1252,15 +1330,24 @@ def _points(geom):
 
 def molecule_columns(archive):
     """The attribute columns of molecule_table: gene and count first (as punkst writes them), then the other
-    names the metadata lists, in text order."""
-    names = open_archive(archive).fields()
+    names the metadata lists, in text order. The number of molecules of a point is the attribute `count` in a file
+    pmpoint wrote and `ct` in one punkst wrote; the column is `count` for both."""
+    names = set(open_archive(archive).fields())
+    if COUNT_ATTRIBUTE in names and "count" not in names:
+        names = names - {COUNT_ATTRIBUTE} | {"count"}
     return [c for c in FIRST_COLUMNS if c in names] + sorted(k for k in names if k not in FIRST_COLUMNS)
 
 
+def _is_label(value):
+    """Whether a value of a label column names a label: a whole number of 0 or more (not NA, not -1)."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+
 def _molecule_text(column, value):
-    """One value as the table holds it. A label column (<model>_K1, topK) holds -1 where the molecule has no
+    """One value as the table holds it. A label column (<model>_K1, K1, topK) holds -1 where the molecule has no
     label (no value, or a text such as NA), and a posterior column 0, as in punkst's table; another column is
-    empty where the molecule lacks the attribute."""
+    empty where the molecule lacks the attribute. (molecule_table writes 1 for the first posterior that a punkst
+    file leaves out of a molecule that has its label.)"""
     if LABEL_COLUMN.search(column):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return "-1"
@@ -1281,6 +1368,11 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None, rule=
     reader for a machine on which punkst cannot run (cartoagent_lite.molecules); it is slower than punkst (about
     25,000 molecules a second).
 
+    The table is the same for a file pmpoint wrote and one punkst wrote (MVT): punkst's attribute `ct` is the column
+    `count`, and the first posterior <model>_P1 that punkst leaves out of a labelled molecule (it is 1, as `punkst
+    tiles2rois` reads it) is written as 1. Label columns the file lists but never fills (K1 and P1 of a punkst
+    gene-bin file) hold -1 and 0, as in punkst's own table.
+
     `boxes`: a list of (xmin, ymin, xmax, ymax) in µm; `roi_file`: a GeoJSON file of regions without holes
     (load_roi). A point is kept when it lies inside one of the boxes or regions by punkst's own rule
     (_inside_snapped: on a 0.1 µm grid, the outline included), so that the table holds the molecules punkst's
@@ -1293,8 +1385,7 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None, rule=
 
     Returns {"rows", "tiles", "columns", "zoom", "requests", "bytes_read"}."""
     archive = open_archive(archive)
-    if archive.tile_type != "mvt":
-        raise TilesError(f"{archive.address} holds {archive.tile_type} tiles, not molecules.")
+    _need_mvt(archive, "molecules")
     if boxes is not None and roi_file is not None:
         raise TilesError("Give boxes or a region file, not both.")
     if rule not in RULES or (rule == "rois" and roi_file is None):
@@ -1346,7 +1437,12 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None, rule=
                     step = size / layer["extent"]
                     values = layer["values"]
                     where = {k: i for i, k in enumerate(layer["keys"])}
+                    if "count" not in where and COUNT_ATTRIBUTE in where:
+                        where["count"] = where[COUNT_ATTRIBUTE]         # punkst's name of the count
                     order = [(c, where.get(c, -1)) for c in columns]
+                    # a punkst file leaves a first posterior of 1 out: (place of <model>_P1, key of <model>_K1)
+                    ones = [(j, k, where[c[:-2] + "K1"]) for j, (c, k) in enumerate(order)
+                            if TOP_POSTERIOR.search(c) and c[:-2] + "K1" in where]
                     uv, tags_of = [], []
                     for _, kind, tags, geom in layer["features"]:
                         if kind != 1:
@@ -1386,8 +1482,11 @@ def molecule_table(archive, out_tsv, boxes=None, roi_file=None, zoom=None, rule=
                         for i in keep:
                             tags = tags_of[i]
                             d = dict(zip(tags[0::2], tags[1::2]))
-                            lines.append("%.3f\t%.3f\t" % (xs[i], ys[i]) + "\t".join(
-                                [_molecule_text(c, values[d[k]] if k in d else None) for c, k in order]) + "\n")
+                            cells = [_molecule_text(c, values[d[k]] if k in d else None) for c, k in order]
+                            for j, k, k1 in ones:
+                                if k not in d and k1 in d and _is_label(values[d[k1]]):
+                                    cells[j] = "1"
+                            lines.append("%.3f\t%.3f\t" % (xs[i], ys[i]) + "\t".join(cells) + "\n")
                     except IndexError:
                         raise damaged from None
                     out.writelines(lines)
@@ -1405,7 +1504,8 @@ def describe(archive):
     archive = open_archive(archive)
     h = dict(archive.header)
     layers = archive.metadata().get("vector_layers") or []
-    return {"address": archive.address, "holds": "polygons or points" if archive.tile_type == "mvt" else "images",
+    return {"address": archive.address,
+            "holds": "polygons or points" if archive.tile_type in VECTOR_TYPES else "images",
             **h, "layer": layers[0].get("id") if layers and isinstance(layers[0], dict) else None,
             "fields": archive.fields(), "requests": archive.requests, "bytes_read": archive.bytes_read}
 
@@ -1416,13 +1516,14 @@ def _show(args, out):
         print(json.dumps(d, ensure_ascii=False, indent=1), file=out)
         return
     b = d["bounds_um"]
-    kind = "vector tiles" if d["tile_type"] == "mvt" else f"{d['tile_type']} tiles"
+    kind = {"mvt": "vector tiles", "mlt": "MapLibre tiles (MLT), not read with Python"}.get(
+        d["tile_type"], f"{d['tile_type']} tiles")
     print(f"address   {d['address']}", file=out)
     print(f"holds     {d['holds']} ({kind}, {d['tile_compression']})", file=out)
     print(f"zoom      {d['min_zoom']} to {d['max_zoom']}", file=out)
     print(f"bounds    x {b[0]:.1f} to {b[2]:.1f}, y {b[1]:.1f} to {b[3]:.1f} (micrometres)", file=out)
     print(f"tiles     {d['addressed_tiles']} over all zoom levels, {d['tile_data_bytes']} bytes", file=out)
-    if d["tile_type"] == "mvt":
+    if d["tile_type"] in VECTOR_TYPES:
         print(f"layer     {d['layer'] or '(not named in the metadata)'}", file=out)
         names = ", ".join(f"{k} ({v})" for k, v in d["fields"].items()) or "(not listed in the metadata)"
         print(f"fields    {names}", file=out)

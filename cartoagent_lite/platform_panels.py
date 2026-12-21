@@ -304,6 +304,7 @@ def read_points(catalog, names, box, work, binary, zoom=None, say=print, everyth
     from cartoagent_lite import molecules as M
     from cartoagent_lite import pmtiles_read
     from cartoagent_lite import punkst_run as pr
+    from cartoagent_lite import region_counts as rc
     files = {}
     for g in names:
         try:
@@ -330,7 +331,7 @@ def read_points(catalog, names, box, work, binary, zoom=None, say=print, everyth
                 raise PanelsError(str(e)) from None
             Path(f"{prefix}.done").write_text("complete\n")
         df = pd.read_csv(f"{prefix}.tsv", sep="\t", dtype=str, keep_default_na=False)
-        df.columns = [c.lstrip("#") for c in df.columns]
+        df.columns = rc.header(c.lstrip("#") for c in df.columns)     # ct, punkst's name of the count, is `count`
         if not {"x", "y", "gene"} <= set(df.columns):
             raise PanelsError(f"{Path(f).name} of {catalog.address.catalog_id} has no x, y and gene columns.")
         x, y = df["x"].to_numpy(float), df["y"].to_numpy(float)

@@ -648,16 +648,16 @@ def check_command_lists():
                        "echo '  --K : Factor count'\n")
     assert pr.options(lists, "export-pmtiles") == {"--coord-digits", "--in", "--zoom", "--K"}, pr.options(lists, "x")
     assert pr.options(os.path.join(TMP, "nothing"), "export-pmtiles") == set()
-    # the molecule file of the pixel tests: always twelve items; the field names are `gene` and `count` unless the
-    # Catalog names others (roi_cache.catalog_fields gives None for a name the Catalog lacks)
-    plain = ["--pmtiles", src, "--pmtiles-feature-field", "gene", "--pmtiles-count-field", "count",
+    # the molecule file of the pixel tests: the gene field is `gene` unless the Catalog names another; the count
+    # field is given only when the Catalog names it (roi_cache.catalog_fields gives None for a name it lacks)
+    plain = ["--pmtiles", src, "--pmtiles-feature-field", "gene",
              "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features", "f.txt"]
     assert pr.pixel_source_args(src, "m-pixel", 12, "f.txt") == plain
     assert pr.pixel_source_args(src, "m-pixel", 12, "f.txt",
                                 fields={"feature_field": None, "count_field": None}) == plain
     named = pr.pixel_source_args(src, "m-pixel", 12, "f.txt", fields={"feature_field": "symbol", "count_field": "ct"})
     assert named[2:6] == ["--pmtiles-feature-field", "symbol", "--pmtiles-count-field", "ct"]
-    assert named[:2] == plain[:2] and named[6:] == plain[6:]
+    assert named[:2] == plain[:2] and named[6:] == plain[4:]
     assert pr.pixel_source_args(src, "m-pixel", 12, "f.txt", fields={"count_field": "ct"})[2:6] == [
         "--pmtiles-feature-field", "gene", "--pmtiles-count-field", "ct"]
     assert pr.de_chisq_args("pb.tsv", "o.tsv", **pr.DECHISQ) == [

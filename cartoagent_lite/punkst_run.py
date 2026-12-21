@@ -742,13 +742,14 @@ def de_chisq_pair_args(counts_a, counts_b, out_tsv, min_fc=1.5, max_pval=1e-3, m
 
 def pixel_source_args(pmtiles, decode_id, n_factors, features, fields=None):
     """How punkst's pixel tests read a model's labels from a Dataset's molecule file: `--pmtiles` with the names of
-    its gene and count fields, the prefix of the model's label columns (its decode id), K and the gene list file.
+    its gene field, the prefix of the model's label columns (its decode id), K and the gene list file.
     fields: {"feature_field": name, "count_field": name} when the Catalog names the two fields
-    (roi_cache.catalog_fields); a name that is missing or None is `gene` or `count`, the names cartloader writes.
-    The list always has the same twelve items in the same order."""
+    (roi_cache.catalog_fields). A gene field that is missing or None is `gene`. The count field is named only when
+    the Catalog names it: punkst (v0.1.5 or newer) then takes `count` (pmpoint's tiles) or `ct` (punkst's) itself,
+    so inputs of both kinds work, also together; naming one stops punkst on a file of the other kind."""
     fields = fields or {}
-    return ["--pmtiles", str(pmtiles), "--pmtiles-feature-field", str(fields.get("feature_field") or "gene"),
-            "--pmtiles-count-field", str(fields.get("count_field") or "count"),
+    count = ["--pmtiles-count-field", str(fields["count_field"])] if fields.get("count_field") else []
+    return ["--pmtiles", str(pmtiles), "--pmtiles-feature-field", str(fields.get("feature_field") or "gene"), *count,
             "--pmtiles-factor-prefix", str(decode_id), "--K", int(n_factors), "--features", str(features)]
 
 

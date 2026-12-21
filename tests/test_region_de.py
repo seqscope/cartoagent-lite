@@ -39,14 +39,14 @@ NAMES = {0: "zero", 1: "one"}
 def check_args():
     src = pr.pixel_source_args("https://x/genes_all.pmtiles", "m-pixel", 12, "f.txt")
     assert src == ["--pmtiles", "https://x/genes_all.pmtiles", "--pmtiles-feature-field", "gene",
-                   "--pmtiles-count-field", "count", "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features",
-                   "f.txt"]
+                   "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features", "f.txt"]
+    assert "--pmtiles-count-field" not in src, "punkst finds count (pmpoint's tiles) or ct (its own) when not told"
     explicit = pr.pixel_source_args("https://x/genes_all.pmtiles", "m-pixel", 12, "f.txt",
                                     fields={"feature_field": "symbol", "count_field": "ct"})
     assert explicit[2:6] == ["--pmtiles-feature-field", "symbol", "--pmtiles-count-field", "ct"]
     a = pr.conditional_de_region_args(src, "a.geojson", "b.geojson", "A", "B", "out/p", threads=3)
-    assert a[0] == "conditional-de-region-pixel" and a[1:13] == src
-    assert a[13:] == ["--region-neg", "a.geojson", "--region-pos", "b.geojson", "--region-label-neg", "A",
+    assert a[0] == "conditional-de-region-pixel" and a[1:11] == src
+    assert a[11:] == ["--region-neg", "a.geojson", "--region-pos", "b.geojson", "--region-label-neg", "A",
                       "--region-label-pos", "B", "--grid-size", 20, "--min-count", 10, "--min-count-per-feature", 30,
                       "--threads", 3, "--out", "out/p"]
     assert "--max-pval" not in a, "punkst must not drop rows before the false discovery rate"
