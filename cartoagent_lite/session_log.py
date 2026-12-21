@@ -68,16 +68,17 @@ The files of a run are the files of its folder changed since the run began. A fi
 second counts only when no earlier line of the log (a failed one included) lists it, so a run never takes a file
 of the run before it.
 
-Names report.py uses for itself: at the top of the log's folder, the log, notes.md, and an index.html, index.md,
-<name>-summary.html or <name>-results.zip that report.py wrote (it marks them) are never files of a run. The same
-names anywhere else, or such a file that a script wrote itself, are files like any other.
+Names report.py uses for itself: at the top of the log's folder, the log, notes.md, request.md (the user's request,
+saved word for word at the start of a session), and an index.html, index.md, <name>-summary.html,
+<name>-record.html, <name>-results.zip or <name>-compact.zip that report.py wrote (it marks them) are never files
+of a run. The same names anywhere else, or such a file that a script wrote itself, are files like any other.
 
 A log that cannot be written never fails the script: one warning line is printed. Runs are expected one after the
 other; two runs at the same moment may get the same number. While a run that is logged is going, the results
 folder holds a small file .running-<process number>.json; a run that starts and finds such a file of a run that
 is still going prints a warning. The file is removed when the run ends, and is never a result.
 
-report.py reads the log and writes the summary page, index.md and the ZIP of the results.
+report.py reads the log and writes the summary page, the record page, index.md and the ZIP of the results.
 """
 
 import argparse
@@ -92,9 +93,12 @@ from pathlib import Path
 
 LOG_NAME = "results.log.jsonl"
 NOTES_NAME = "notes.md"
+REQUEST_NAME = "request.md"          # the user's request, word for word; report.py shows it and puts it into the ZIP
 PAGE_NAMES = ("index.html", "index.md")
-SUMMARY_END = "-summary.html"        # report.py writes <session name>-summary.html and <session name>-results.zip
-ZIP_END = "-results.zip"
+SUMMARY_END = "-summary.html"        # report.py writes <session name>-summary.html (the page to view),
+RECORD_END = "-record.html"          # <session name>-record.html (every step, beside it),
+ZIP_END = "-results.zip"             # <session name>-results.zip (everything)
+COMPACT_END = "-compact.zip"         # and, on request, <session name>-compact.zip (a small ZIP to share)
 REPORT_MARK = "cartoagent-lite report"   # report.py marks the files it writes with this
 FAILED_PREFIX = "failed-"            # the folder of a step that failed: failed-<NN>-<NAME>
 DEFAULT_ROOT = "results"
@@ -153,9 +157,10 @@ def kind_of(name):
 
 
 def is_page(name):
-    """True for a name that report.py writes into the results folder: index.html, index.md, <name>-summary.html
-    and <name>-results.zip. Whether a file of that name is one report.py wrote: written_by_report."""
-    return name in PAGE_NAMES or name.endswith((SUMMARY_END, ZIP_END))
+    """True for a name that report.py writes into the results folder: index.html, index.md, <name>-summary.html,
+    <name>-record.html, <name>-results.zip and <name>-compact.zip. Whether a file of that name is one report.py
+    wrote: written_by_report."""
+    return name in PAGE_NAMES or name.endswith((SUMMARY_END, RECORD_END, ZIP_END, COMPACT_END))
 
 
 def written_by_report(path):
@@ -291,7 +296,8 @@ def files_written(folder, since, root, taken=()):
                          not (d.startswith(FAILED_PREFIX) and Path(base) == root))
         top = Path(base) == root
         for n in sorted(names):
-            if n == ".DS_Store" or (top and (n in (LOG_NAME, NOTES_NAME) or n.startswith(RUNNING_PREFIX) or
+            if n == ".DS_Store" or (top and (n in (LOG_NAME, NOTES_NAME, REQUEST_NAME) or
+                                             n.startswith(RUNNING_PREFIX) or
                                              (is_page(n) and written_by_report(Path(base) / n)))):
                 continue
             p = Path(base) / n

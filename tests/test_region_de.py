@@ -41,6 +41,9 @@ def check_args():
     assert src == ["--pmtiles", "https://x/genes_all.pmtiles", "--pmtiles-feature-field", "gene",
                    "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features", "f.txt"]
     assert "--pmtiles-count-field" not in src, "punkst finds count (pmpoint's tiles) or ct (its own) when not told"
+    explicit = pr.pixel_source_args("https://x/genes_all.pmtiles", "m-pixel", 12, "f.txt",
+                                    fields={"feature_field": "symbol", "count_field": "ct"})
+    assert explicit[2:6] == ["--pmtiles-feature-field", "symbol", "--pmtiles-count-field", "ct"]
     a = pr.conditional_de_region_args(src, "a.geojson", "b.geojson", "A", "B", "out/p", threads=3)
     assert a[0] == "conditional-de-region-pixel" and a[1:11] == src
     assert a[11:] == ["--region-neg", "a.geojson", "--region-pos", "b.geojson", "--region-label-neg", "A",

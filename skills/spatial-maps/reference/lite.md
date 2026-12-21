@@ -265,17 +265,33 @@ In `--out-dir`:
 | `<name>.factors.legend.tsv`, `<name>.genes.legend.tsv` | one row per label or gene: `image layer K name color` |
 | `<name>.<model>.figure.png`, `<name>.genes.figure.png` | the map with µm axes, a title and the legend beside it: the picture to show |
 
-In `--work`: `punkst/` (a downloaded punkst), `molecules/<Dataset>/box_.../` (the molecule table of each box; a
-second map of the same box does not read it again), `maps/` (colour tables). Delete `<work>/molecules` when the
+In `--work`: `punkst/` (a downloaded punkst), `molecules/<Dataset>/box_.../` (the molecule table of each box, for the maps
+that read one; a second map of the same box does not read it again), `maps/` (colour tables). Delete `<work>/molecules` when the
 maps are settled.
 
 On the figure of a whole factor map the legend lists the factors with the most molecules in the map first; the
 legend table has every factor.
 
+## Where the molecules come from
+
+With punkst v0.1.6 a gene map, and a factor map of chosen factors (`--factors`) without `--top-only`, is drawn by
+punkst straight from the Dataset's molecule file (`genes_all.pmtiles`), with no molecule table in between. The
+script prints one line, "molecules: punkst draws straight from ... (no molecule table)", and the `input` key of
+`<png>.json` names the file. A factor map of every factor and a `--top-only` map still read the molecule table of
+the box first, as does every map with an older punkst. When a box holds no molecule, the script stops with the same
+sentence on both routes and leaves no image.
+
+The two routes give the same picture up to single pixels: the molecule table keeps each position with two
+decimals, so a molecule that the rounding puts on a pixel edge lands in the next pixel. On a box of a Xenium
+Sample 0.05 to 0.5 % of the pixels differ, scattered one by one; drawn straight from the file the map is the more
+exact one.
+
 ## The same map as cartoagent
 
 The pixel grid, the outline, the scale bar and the punkst commands are the ones `cartoagent draw factors` and
-`cartoagent draw genes` use. The same Dataset, box, `--pad` and `--scale` give the same image in both.
+`cartoagent draw genes` use. The same Dataset, box, `--pad` and `--scale` give the same image in both when both
+read the molecule table. cartoagent always reads the table, so a map that this script draws straight from the
+molecule file (above) can differ from cartoagent's in single pixels.
 
 ## When it stops
 
@@ -311,3 +327,4 @@ section of a Sample at a coarse scale, from the pictures and hexagons the Datase
 
 The live map with pan and zoom is for JupyterLab and stays with the installed command. One Sample per Catalog.
 For an expansion assay the scale bar is in the Catalog's units, not corrected for the expansion.
+

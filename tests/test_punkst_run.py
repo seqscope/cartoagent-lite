@@ -602,6 +602,10 @@ class _Proxy:
 def check_download_proxy():
     """The download (urllib) goes through the proxy the environment names, as punkst does; NO_PROXY is honoured."""
     proxy = _Proxy()
+    # urllib keeps the first opener it builds, with the proxy settings of that moment: start without one, so
+    # that a download made by an earlier check does not decide which proxy this one uses
+    saved_opener = urllib.request._opener
+    urllib.request.install_opener(None)
     try:
         with environ(http_proxy=proxy.url, https_proxy=proxy.url, HTTP_PROXY=proxy.url, HTTPS_PROXY=proxy.url):
             assert pr._get("http://release.example.invalid/SHA256SUMS", timeout=10) == b"via proxy"
@@ -622,6 +626,7 @@ def check_download_proxy():
                 pass
         assert len(proxy.lines) == n, ("NO_PROXY ignored", proxy.lines)
     finally:
+        urllib.request.install_opener(saved_opener)
         proxy.close()
 
 
@@ -639,9 +644,22 @@ def check_command_lists():
         "export-pmtiles", "--in", src, "--tile-size", 500, "--out", "out/p", "--extract-region-geojson", "r.geojson",
         "--zoom", 17, "--coord-digits", 3, "--prob-digits", 6]
     lists = executable(os.path.join(TMP, "lists", "punkst"),
-                       "#!/bin/sh\necho 'Options:'\necho '  --coord-digits : digits'\necho '  --in [a-b], --zoom [-1]'\n")
-    assert pr.options(lists, "export-pmtiles") == {"--coord-digits", "--in", "--zoom"}, pr.options(lists, "x")
+                       "#!/bin/sh\necho 'Options:'\necho '  --coord-digits : digits'\necho '  --in [a-b], --zoom [-1]'\n"
+                       "echo '  --K : Factor count'\n")
+    assert pr.options(lists, "export-pmtiles") == {"--coord-digits", "--in", "--zoom", "--K"}, pr.options(lists, "x")
     assert pr.options(os.path.join(TMP, "nothing"), "export-pmtiles") == set()
+    # the molecule file of the pixel tests: the gene field is `gene` unless the Catalog names another; the count
+    # field is given only when the Catalog names it (roi_cache.catalog_fields gives None for a name it lacks)
+    plain = ["--pmtiles", src, "--pmtiles-feature-field", "gene",
+             "--pmtiles-factor-prefix", "m-pixel", "--K", 12, "--features", "f.txt"]
+    assert pr.pixel_source_args(src, "m-pixel", 12, "f.txt") == plain
+    assert pr.pixel_source_args(src, "m-pixel", 12, "f.txt",
+                                fields={"feature_field": None, "count_field": None}) == plain
+    named = pr.pixel_source_args(src, "m-pixel", 12, "f.txt", fields={"feature_field": "symbol", "count_field": "ct"})
+    assert named[2:6] == ["--pmtiles-feature-field", "symbol", "--pmtiles-count-field", "ct"]
+    assert named[:2] == plain[:2] and named[6:] == plain[4:]
+    assert pr.pixel_source_args(src, "m-pixel", 12, "f.txt", fields={"count_field": "ct"})[2:6] == [
+        "--pmtiles-feature-field", "gene", "--pmtiles-count-field", "ct"]
     assert pr.de_chisq_args("pb.tsv", "o.tsv", **pr.DECHISQ) == [
         "de-chisq", "--input", "pb.tsv", "--out", "o.tsv", "--min-fc", 1.5, "--max-pval", 1e-3, "--min-count", 10,
         "--min-count-per-feature", 100, "--neighbor-k", 0]

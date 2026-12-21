@@ -171,6 +171,53 @@ above are the installed command's values; the settings file states every one use
 For the same regions, model and thresholds the installed command writes the same table. The installed command's
 `plot de` reads this table too.
 
+## The same regions in several analyses: save their molecules once
+
+Each run of `composition.py`, `marker_shares.py`, `dotplot.py --rois` or `region_de.py` reads the molecules of its regions from the Dataset over https. When the same large regions will be
+read several times (a composition, then marker shares, then the region test), `cache_roi.py` can save their
+molecules once in the working folder. The saved copy is "weighted": each molecule keeps the factors that each model
+gives it together with their probabilities, so a molecule still counts toward each of its factors by its
+probability, exactly as when it is read from the Dataset. A single analysis is faster without it, because saving
+reads the Dataset once anyway. It needs punkst v0.1.6 or newer.
+
+```bash
+python3 "$LITE/cartoagent_lite/cache_roi.py" --dataset s3://<bucket>/<path>/catalog.yaml --models <model> \
+    --rois <regions>.geojson --work work
+```
+
+Give the Dataset by its full `s3://` address, as for the other scripts; the README of cartoagent-lite has a
+worked example on a public Dataset.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--models M[,M]` | | the models decoded per pixel whose labels are saved; a layer of cell clusters is refused |
+| `--rois FILE ..` | | ROI files; for the region test, give the files of both sides |
+| `--box NAME=x0,y0,x1,y1` | | a box in µm as one more region; repeatable |
+| `--work` | `work` | the working folder; the copy is kept in `<work>/weighted-rois/` |
+| `--refresh` | | save a new copy even when a valid one is there |
+
+`--dataset`, `--catalog-dir` and `--punkst` are as for the composition script. The script prints where the two
+files are (`<work>/weighted-rois/.../molecules.bin` and `.index`), their size, the models in order and how many
+boxes were saved. Run a second time, it finds the copy and saves nothing. It saves a box around each outline,
+1 µm wider on every side, not the outline itself; the script that reads the copy then decides which molecules are
+inside, by the same rule as with the Dataset, so the numbers are the same with and without the copy.
+
+Later runs use the copy by themselves, with nothing to add, when all of these match: the same `--work`, the same
+outlines (the same ROI files and boxes; titles and the order of the regions do not matter), the same models in the
+same order (a copy of two models is not used for one of them), the same punkst program, and a molecule file that
+has not changed since (checked with one small web request per run). When one does not match, the run reads the
+Dataset as before. `composition.py`, `marker_shares.py` and `region_de.py` say so in the line they print when they read the
+copy ("... from the weighted ROI cache ..."), and `composition.py` and `region_de.py` also name it in their
+settings file; `dotplot.py --rois` reads it without a line. For the region test, save the
+copy with that one model and the outlines of both sides together: the ROIs that `--a`, `--b`, `--a-title` and
+`--b-title` choose, no more and no fewer (two sides taken by title from one file whose ROIs are all used match that
+file).
+
+To save a new copy, run the same command with `--refresh`. When the Dataset is updated, the old copy is no longer
+used and a run says nothing about it; save a new one if it is still worth it. `<work>/weighted-rois/` can be
+deleted at any time. `roi_annotate.py`, `conditional.py`, `crosstab.py`, `sample_de.py`, `region_names.py` and the maps do
+not use the copy.
+
 ## The quick screen of region A against region B
 
 ```bash

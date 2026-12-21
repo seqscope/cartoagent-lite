@@ -41,7 +41,7 @@ Reading the fields of many Datasets takes minutes; keep one `--work` folder for 
 **Steps: two per figure.** One working step (the gene table, with the overview sheet drawn into the same step) and
 one figure step. The first run of a step takes `--out-dir results --step NAME`: it gets a numbered folder
 (`results/01-genes/`, `results/02-figure/`, ...), a line in `results/results.log.jsonl`, and a place on the
-summary page that `report.py` writes (skill `present-results`). Every further run of that step (the overview, a
+record page that `report.py` writes (skill `present-results`). Every further run of that step (the overview, a
 crop, the figure drawn again) takes the step's numbered folder as `--out-dir` and no `--step`: it is then that
 step again, with its number and title, and no step of its own. `<NN>` below is the number a step was given; the
 run prints it. A file that no logged run wrote is not on the page.
@@ -143,7 +143,7 @@ It writes:
   that would still share a label get their Dataset id after it.
 
 A `SELECTION.md` or `panels.yaml` that is already there is left as it is. All three stay in the step's folder
-(`results/<NN>-genes/`), so the summary page lists them with the step; complete `SELECTION.md` there.
+(`results/<NN>-genes/`), so the record page lists them with the step; complete `SELECTION.md` there.
 
 ## 2 · Find the fields: the overview sheet, in the same step
 
@@ -264,8 +264,8 @@ beside the figure as `figure.spec.yaml` (or `.json`), and the survey settings fi
 `figure.survey_settings.yaml`: `draw --spec <figure folder>/figure.spec.yaml` then draws the same figure again,
 with the same names.
 
-The figure is a step of its own (`--step figure`), with the role of a result: the summary page lists it under
-"Main figures". To draw it again (a region taken out, a field moved), or one panel of it (`--only`), give that
+The figure is a step of its own (`--step figure`), with the role of a result: the record page lists it under
+"Main figures", and the summary page shows it when a finding of the notes names it (`Figure:`). To draw it again (a region taken out, a field moved), or one panel of it (`--only`), give that
 step's folder as `--out-dir` and no `--step`: the step keeps its number, and its title becomes what the figure
 shows now (a region taken out leaves the title). A draw with no `--out-dir` and no `--step` writes beside the spec;
 when the spec lies in the folder of another step (the gene table's), draw stops with one sentence instead of
@@ -316,7 +316,7 @@ With `--step NAME` each spec becomes a step of its own, named `NAME-<the spec's 
 writes beside itself, or into a folder of its own inside `--out-dir`. A spec that is not drawn does not stop the
 others and gets no step: its error line starts with the spec's path, and the command ends with exit 2 and a last
 line that names every spec not drawn. Report each such set in one line of the notes as having no figure, with
-the reason, so that the summary page says it. The default title of a step is "<tissue>: <region>, <region> on N
+the reason, so that the summary page says it (in the answer or under `## Limits`). The default title of a step is "<tissue>: <region>, <region> on N
 technologies" (for a spec without regions: "<structure> on N technologies"), and the Datasets of the spec are
 recorded with the step.
 
@@ -334,7 +334,7 @@ It writes beside the spec (or into `--out-dir`):
 | `figure.spec.yaml` | a copy of the spec, only when the spec lies outside this folder; with it `figure.survey_settings.yaml`, the survey settings file of the draw, when there is one |
 
 **A grid of many panels.** `figure.png` holds at most 100 million pixels (`--max-megapixels N`; 0 for no limit).
-A larger picture is hard to open, and the summary page cannot show it. When the grid at the spec's `um_per_px`
+A larger picture is hard to open, and a page that `report.py` writes cannot show it. When the grid at the spec's `um_per_px`
 would be larger (thirteen panels of 2 mm at 0.5 µm per pixel are about 300 million), `draw` makes the grid at a
 coarser pixel size that fits. One printed line gives both sizes, and so do `settings.json` (under `figure`) and
 the caption (under "Settings"). The single panels in `out/` keep the spec's `um_per_px`: use them when one panel
@@ -471,7 +471,7 @@ limit on the technologies is the list of Datasets you give; a label of your own 
 
 No upload and no git commit. The script of this skill writes no page of its own: give each new step `--out-dir
 results --step NAME` (a run into a step again: that step's folder and no `--step`), and at the end hand over the
-summary page and the ZIP that `report.py` writes (skill `present-results`). No score of how localized a gene is: which genes to offer for a region is
+pages and the ZIP that `report.py` writes (skill `present-results`). No score of how localized a gene is: which genes to offer for a region is
 your choice from references and from the overviews; the gene table only says which of them every Dataset measures. Panels of several figures on one page, fields from an ROI file and
 whole-organ fields are not drawn by the panel script. It does not check that the samples are normal or of one
 stage: that is read from the survey's tables and said in the selection file. It proposes no field: you choose each centre from the

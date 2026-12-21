@@ -288,7 +288,8 @@ def check_files_of_the_same_second():
     # the files report.py wrote (marked) at the top of the results folder are never files of a run; the same
     # names written by a script, or inside a folder, are files like any other
     import zipfile
-    for name in ("index.html", "index.md", "kidney-20261203-summary.html", "kidney-20261203-results.zip"):
+    for name in ("index.html", "index.md", "kidney-20261203-summary.html", "kidney-20261203-record.html",
+                 "kidney-20261203-results.zip", "kidney-20261203-compact.zip"):
         assert SL.is_page(name)
         os.makedirs(os.path.join(root, "own"), exist_ok=True)
         with open(os.path.join(root, "own", name), "w") as fh:
@@ -305,8 +306,16 @@ def check_files_of_the_same_second():
     assert not SL.is_page("map.figure.png") and not SL.written_by_report(os.path.join(root, "nothing.html"))
     found = [f["path"] for f in SL.files_written(root, 0.0, root)]
     assert found == ["before.tsv", "earlier-step.tsv", "new.tsv", "not-in-the-log.tsv", "written-again.tsv",
-                     "own/index.html", "own/index.md", "own/kidney-20261203-results.zip",
+                     "own/index.html", "own/index.md", "own/kidney-20261203-compact.zip",
+                     "own/kidney-20261203-record.html", "own/kidney-20261203-results.zip",
                      "own/kidney-20261203-summary.html"], found
+    # the user's request, saved at the top of the results folder, is no file of a run; in a folder it is one
+    for name in (SL.REQUEST_NAME, os.path.join("own", SL.REQUEST_NAME)):
+        with open(os.path.join(root, name), "w") as fh:
+            fh.write("What the user asked.\n")
+    found = [f["path"] for f in SL.files_written(root, 0.0, root)]
+    assert SL.REQUEST_NAME == "request.md" and "request.md" not in found and "own/request.md" in found, found
+    os.remove(os.path.join(root, "own", SL.REQUEST_NAME))
     with open(os.path.join(root, "index.html"), "w") as fh:        # written by a script, not by report.py
         fh.write("<html>a page of a script</html>")
     assert "index.html" in [f["path"] for f in SL.files_written(root, 0.0, root)]

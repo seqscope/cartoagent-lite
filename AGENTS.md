@@ -68,30 +68,27 @@ agent: the coding agent the user talks to.
 
 ## Results in order
 
-Read `<root>/docs/presenting_results.md` (also the skill `present-results`) before an analysis of
-several steps.
+Read the skill `present-results` (in full: `<root>/docs/presenting_results.md`) before an analysis of several
+steps.
 
+- **Save the request** word for word as `results/request.md` before the first step.
 - **Number the steps.** Give every script the same `--out-dir results` and `--step NAME` (with `--title TEXT`):
-  the files go to `results/01-<name>/`, `results/02-<name>/` and so on, and each run adds a line to
-  `results/results.log.jsonl`. Run one step at a time. To add to a step or draw it again, give that step's own
-  folder as `--out-dir` and no `--step`: it stays the same step. `--role working` marks what you made on the way
-  (the page folds it), `--role result` a figure the reader came for; a final figure from a script of your own
-  needs `--role result` or a caption file.
-- **One figure at a time.** Show each figure as soon as it is made, with its number, its title and a sentence or
-  two on what it shows. Never send several pictures without labels.
-- **Keep the chat short.** Give the path of a long table and show the few rows that matter. Name only files
-  that exist, by full path; do not list the files of a step.
+  the files go to `results/01-<name>/` and so on, and each run adds a line to `results/results.log.jsonl`. Run
+  one step at a time. To add to a step, give its folder as `--out-dir` and no `--step`. `--role working` marks
+  what you made on the way, `--role result` a figure the reader came for; a final figure from a script of your
+  own needs `--role result` or a caption file.
+- **One figure at a time**, as soon as it is made, with its number, its title and a sentence on what it shows.
+- **Keep the chat short.** Show the few rows of a table that matter. Name only files that exist, by full path.
 - **Stop and ask** when a step needs the user's eye.
-- **At the end, always two files.** Write your summary and a `## Step N` note per step into `results/notes.md`.
-  The summary gives the answer: one line per question or per set that was compared, with the answer and the step
-  that shows it; no settings or code. Rules that decided which Datasets were used go under `## Rules applied`:
-  the rule, its kind (the user's request, a default, or always kept) and how many Datasets it left out. Then run
-  `python3 <root>/cartoagent_lite/report.py results`. It prints the full paths of `<name>-summary.html` (the page
-  to view) and `<name>-results.zip` (all results). Hand over exactly these two, then the steps with one line
-  each, then what not to trust and what was not verified.
-- **Make the two files reachable.** On the user's computer the full paths are enough. In a cloud session or a
-  chat sandbox, use the product's own private way to give a file and give only a link the tool returned. If
-  there is none, say so and give the paths; a branch, a pull request or a hosted page needs the user's yes first.
+- **At the end, write `results/notes.md`** as the skill says, like the Results of a paper, for a reader who was
+  not there: the question, the answer, an introduction, findings with tags and a figure, limits, next steps as
+  prompts; `## Rules applied` (each rule, its kind: the user's request, a default or always kept, and the
+  Datasets it left out) and `## Step N` go to the record page. Run `python3 <root>/cartoagent_lite/report.py
+  results` and read its warnings. Hand over the summary page and the ZIP it prints (the record page stays
+  beside the summary page), then what not to trust and what was not verified.
+- **Make the files reachable.** On the user's computer the full paths are enough. In a cloud session or a chat
+  sandbox, use the product's own private way to give a file and give only a link the tool returned. If there is
+  none, say so and give the paths; a branch, a pull request or a hosted page needs the user's yes first.
 
 ## When this folder is `lite/` inside a cartoagent checkout
 

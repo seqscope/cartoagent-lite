@@ -180,7 +180,38 @@ def check_pooled_equals_sum():
         raise AssertionError("a repeated title must stop")
 
 
-CHECKS = [check_read_export, check_punkst_tiles, check_counts, check_label_check, check_pooled_equals_sum]
+def check_holes_and_count_alias():
+    """The two region files of a region with a hole, and a molecule table whose count column is `ct`.
+
+    The file for the molecule table (punkst export-pmtiles) holds the outer outline only: punkst v0.1.6 counts
+    the molecules inside a hole there whether the hole is written or not, and stops on a ring it finds invalid,
+    which is why the rings of that file are also nudged. The file for the sums (punkst tiles2rois) keeps the hole,
+    and punkst leaves its molecules out."""
+    from cartoagent_lite import roi_sums as rs
+    outer = [[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]]
+    hole = [[1, 1], [1, 2], [2, 2], [2, 1], [1, 1]]
+    geometry = {"type": "Polygon", "coordinates": [outer, hole]}
+    feature = {"type": "Feature", "properties": {"title": "donut"}, "geometry": geometry}
+    source = os.path.join(TMP, "donut.geojson")
+    with open(source, "w") as stream:
+        json.dump(feature, stream)
+    feats = rc.read_roi_features(source)
+    with open(rc._region_file(feats, os.path.join(TMP, "punkst-donut.geojson"))) as stream:
+        saved = json.load(stream)["features"][0]["geometry"]
+    assert saved["coordinates"] == [[outer]]
+    with open(rs.region_file(feats, os.path.join(TMP, "sums-donut.geojson"))) as stream:
+        saved = json.load(stream)["features"][0]["geometry"]
+    assert saved["coordinates"] == [[outer, hole]]
+
+    table = os.path.join(TMP, "ct.tsv")
+    with open(table, "w") as stream:
+        stream.write("#x\ty\tgene\tct\tm_K1\n0\t0\tA\t5\t0\n")
+    data = rc.read_export(table, ["gene", "count", "m_K1"])
+    assert rc.counts(data, "m_K1")["0"].tolist() == [5.0]
+
+
+CHECKS = [check_read_export, check_punkst_tiles, check_counts, check_label_check, check_pooled_equals_sum,
+          check_holes_and_count_alias]
 
 
 def main():

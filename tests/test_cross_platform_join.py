@@ -145,9 +145,10 @@ def check_the_steps_of_the_commands_page():
     info = {}
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         R.build(root, name="flow", with_zip=False, report=info)
-    page = open(os.path.join(root, "flow-summary.html"), encoding="utf-8").read()
+    # the notes of this session are in the earlier format: the steps and their figures are on the record page
+    page = open(os.path.join(root, "flow-record.html"), encoding="utf-8").read()
     md = open(os.path.join(root, "index.md"), encoding="utf-8").read()
-    assert info["main"] == [2] and "Main figures" in page, info
+    assert info["main"] == [2] and "Main figures" in page and info["record_figures"] == 3, info
     for name in ("01-genes/gene_table.tsv", "01-genes/SELECTION.md", "01-genes/panels.yaml", "01-genes/overview.png",
                  "01-genes/fields.png"):
         assert name in md, name
@@ -294,7 +295,7 @@ def check_an_unpacked_zip_builds_its_page():
     assert "unpacked results ZIP: 4 files had their folder's name in front" in said, said
     assert os.path.isfile(os.path.join(top, "01-a", "figure.png")) and \
         os.path.isfile(os.path.join(top, "02-b", "02-b.extra.png"))
-    page = open(os.path.join(top, "again-summary.html"), encoding="utf-8").read()
+    page = open(os.path.join(top, "again-record.html"), encoding="utf-8").read()
     assert page.count("<img ") == 2 and "no longer there" not in page
     # a second run has nothing to give back; a results folder that is not an unpacked ZIP is left alone
     assert R.names_back(top) == 0 and R.names_back(root) == 0
@@ -323,8 +324,8 @@ def check_without_pillow_and_the_notes():
         else:
             sys.modules["PIL"] = saved
     said = out.getvalue()
-    page = open(os.path.join(root, "nopil-summary.html"), encoding="utf-8").read()
-    head = page[:page.index("</header>")]
+    page = open(os.path.join(root, "nopil-record.html"), encoding="utf-8").read()
+    head = page[page.index('id="about"'):]                 # the notes on sizes are at the end of the record page
     assert "without the Python package Pillow no picture can be made smaller here" in head, head[-1500:]
     assert "shown at up to" not in head and "shown at up to" not in said, said
     assert "100 million pixels" not in head and "because without the Python package Pillow a file above 1.5 MB" \

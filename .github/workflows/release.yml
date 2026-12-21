@@ -1,0 +1,44 @@
+name: release
+# Pushing a tag like v0.2.1 makes a release on GitHub with the plugin ZIP of that commit attached: the small ZIP
+# of scripts/make_plugin_zip.py for "Upload plugin", not the archive of the whole repository.
+on:
+  push:
+    tags: ["v[0-9]*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: the tag must be the version of pyproject.toml
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version *= *"\(.*\)"/\1/p' pyproject.toml | head -n 1)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error title=tag and version differ::The tag is $GITHUB_REF_NAME but pyproject.toml says $version. Set the version in pyproject.toml and .antigravity-plugin/plugin.json, commit, and tag that commit v<version>."
+            exit 1
+          fi
+      - name: check the ZIP script
+        run: python3 tests/test_plugin_zip.py
+      - name: make the plugin ZIP
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          python3 scripts/make_plugin_zip.py "$RUNNER_TEMP/release"
+          ls -l "$RUNNER_TEMP/release"
+      - name: make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip=$(ls "$RUNNER_TEMP"/release/cartoagent-lite-*.zip)
+          notes="Plugin ZIP for **Upload plugin** in ChatGPT or Claude: \`$(basename "$zip")\`, made from commit $GITHUB_SHA. Download it below under Assets; the two \"Source code\" archives are the whole repository and are refused by the upload."
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$zip" --verify-tag --title "cartoagent-lite ${GITHUB_REF_NAME#v}" --notes "$notes" --generate-notes
+          fi

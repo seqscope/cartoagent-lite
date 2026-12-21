@@ -28,6 +28,12 @@ Three routes, chosen by `route`:
   inside the hole are counted too. hole_line names such regions in one warning line. A region without a hole can
   differ only by a few molecules on its outline.
 
+A weighted ROI cache (cartoagent_lite.roi_cache; cache_roi.py saves one) is read in place of the molecule file
+when the working folder holds a valid one for the same molecule file, the same outlines and the same models in
+the same order: punkst then reads two local files and downloads nothing. The cache holds a box around every
+outline, and punkst decides which molecules are inside by the same rule, so the sums are those of the molecule
+file. `Sums.files["cache"]` names the cache that was read, and `cache_text` gives the words for a settings file.
+
 What tiles2rois cannot give stays on the molecule table: two layers on the same molecules (crosstab), the cluster
 of a molecule's cell, label groups, and anything that needs positions. Needs numpy and pandas.
 """
@@ -237,6 +243,32 @@ def _table(path, cols, models):
         raise SumsError(f"punkst's table {path} could not be read ({e}).") from None
 
 
+def source_args(args, cache=None, fields=None):
+    """The arguments of punkst_run.tiles2rois_args with another source of the molecules. cache: the prefix of a
+    weighted ROI cache; punkst then reads <cache>.bin and <cache>.index (--in-bin, --in-index) and takes the
+    models by name from it (--factor-model), in place of --pmtiles and --pmtiles-factor-prefix. fields:
+    {feature_field, count_field} where the Catalog names the fields of the molecule file
+    (roi_cache.catalog_fields); they are added for the molecule file only, since a cache already holds them."""
+    from cartoagent_lite import roi_cache
+    args = list(args)
+    at = args.index("--pmtiles")
+    if cache:
+        args[at:at + 2] = ["--in-bin", f"{cache}.bin", "--in-index", f"{cache}.index"]
+        return ["--factor-model" if a == "--pmtiles-factor-prefix" else a for a in args]
+    args[at + 2:at + 2] = roi_cache.pmtiles_fields(fields or {})
+    return args
+
+
+def cache_text(sums):
+    """The words that say that the sums were read from a weighted ROI cache, for the line a script prints and its
+    settings file; None when the molecule file was read."""
+    cache = (sums.files or {}).get("cache")
+    if not cache:
+        return None
+    return (f"the molecules were read from the weighted ROI cache {cache}.bin (saved by cache_roi.py: a box around "
+            "every outline), not from the molecule file")
+
+
 # ---------------------------------------------------------------- the same sums from a molecule table
 
 def from_table(tables, models, max_rank=pr.ROI_MAX_RANK):
@@ -290,13 +322,15 @@ def from_table(tables, models, max_rank=pr.ROI_MAX_RANK):
 # ---------------------------------------------------------------- one call for a script
 
 def sums(binary, src, regions, decodes, n_factors, work_prefix, pool_id=None, genes=None, threads=4, log=None,
-         say=None):
+         say=None, work=None, fields=None):
     """The Sums of regions [(name, [(title, feature)])] (one or more outlines each; names unique) over the molecule
     file `src` for the models `decodes` {model name: decode id} with `n_factors` {model name: number of factors}.
     pool_id: one region of that name, the union of all of them. genes: count only these genes. work_prefix: where
     punkst's files (or the Python reader's tables) are kept, <work_prefix>.rois.geojson and so on.
-    binary: a punkst v0.1.6 or newer, or None to read with Python by the same inside rule. SumsError when
-    `binary` is a punkst v0.1.5 (ask `route` first)."""
+    binary: a punkst v0.1.6 or newer, or None to read with Python by the same inside rule. work: the working
+    folder; when it holds a valid weighted ROI cache for `src`, these outlines and these models
+    (roi_cache.cached_roi), punkst reads the cache in place of `src`. fields: {feature_field, count_field} of the
+    molecule file where the Catalog names them. SumsError when `binary` is a punkst v0.1.5 (ask `route` first)."""
     how = route(binary)
     if how == "molecules":
         raise SumsError(pr.v016_sentence(binary, "tiles2rois"))
@@ -316,14 +350,24 @@ def sums(binary, src, regions, decodes, n_factors, work_prefix, pool_id=None, ge
         if genes:
             feat_file = f"{work_prefix}.genes.txt"
             Path(feat_file).write_text("\n".join(genes) + "\n", encoding="utf-8")
+        cache = None
+        if work is not None and models:
+            from cartoagent_lite import roi_cache
+            cache = roi_cache.cached_roi(binary, src, geo, [(decodes[m], n_factors[m]) for m in models], work,
+                                         fields=fields)
         if say:
-            say(f"summing {len(names)} region(s) with punkst tiles2rois from {src}")
+            say(f"summing {len(names)} region(s) with punkst tiles2rois from "
+                + (f"the weighted ROI cache {cache}.bin" if cache else str(src)))
         for ext in (".tsv", ".json", ".factor_counts.tsv", ".gene_factor_counts.tsv"):
             Path(f"{work_prefix}{ext}").unlink(missing_ok=True)
-        pr.run(binary, pr.tiles2rois_args(src, geo, work_prefix, [decodes[m] for m in models],
-                                          [n_factors[m] for m in models], pool_id=pool_id, features=feat_file,
-                                          threads=threads), log=log)
-        return read(work_prefix, {decodes[m]: m for m in models}, order)
+        args = pr.tiles2rois_args(src, geo, work_prefix, [decodes[m] for m in models],
+                                  [n_factors[m] for m in models], pool_id=pool_id, features=feat_file,
+                                  threads=threads)
+        pr.run(binary, source_args(args, cache, fields), log=log)
+        out = read(work_prefix, {decodes[m]: m for m in models}, order)
+        if cache:
+            out.files["cache"] = str(cache)
+        return out
     from cartoagent_lite import molecules as M
     from cartoagent_lite import region_counts as rc
     from cartoagent_lite.tables import read_header

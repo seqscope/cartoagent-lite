@@ -470,9 +470,10 @@ class Catalog:
 
 def load_catalog(address, fetcher=None, sample_of_multi=False):
     """The Catalog at address (any form parse_address takes), read through fetcher (default: anonymous https).
-    A Catalog of several Samples stops with SeveralSamples, and so does one Sample's Catalog whose models were
-    fitted on several Samples together; sample_of_multi=True takes the second kind (samples.py reads the Samples
-    of a Multi-sample dataset one by one)."""
+    A Catalog of several Samples stops with SeveralSamples. One Sample's Catalog whose models were fitted on
+    several Samples together is taken as one Sample when it names a molecule file of its own (assets.sge.all), and
+    stops with SeveralSamples when it names none; sample_of_multi=True takes it either way (samples.py reads the
+    Samples of a Multi-sample dataset one by one)."""
     addr = parse_address(address)
     fetcher = fetcher or http_fetcher()
     raw = fetcher(addr.catalog_url)
@@ -484,10 +485,13 @@ def load_catalog(address, fetcher=None, sample_of_multi=False):
         raise BookmarkFileError(f"The catalog.yaml of {addr.address} is not text.") from None
     if not isinstance(data, dict) or not isinstance(data.get("assets"), dict):
         raise BookmarkFileError(f"The catalog.yaml of {addr.address} lists no assets, so it is not a Catalog.")
+    sge = data["assets"].get("sge")
+    has_sample_points = isinstance(sge, dict) and isinstance(sge.get("all"), str) and bool(sge["all"])
+    # one Sample with its own molecule file may carry a model fitted on several Samples: it is still one Sample
     multi = (data.get("analysis_type") == "multi-sample"
              or (_is_num(data.get("n_samples")) and data["n_samples"] > 1)
              or (isinstance(data.get("samples"), (list, dict)) and len(data["samples"]) > 1)
-             or (not sample_of_multi
+             or (not sample_of_multi and not has_sample_points
                  and any(isinstance(f, dict) and f.get("analysis_type") == "multi-sample"
                          for f in data["assets"].get("factors") or [])))
     if multi:

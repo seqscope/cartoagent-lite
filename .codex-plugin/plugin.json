@@ -11,7 +11,14 @@
     "displayName": "cartoagent-lite",
     "shortDescription": "Analyse spatial-omics Datasets of CartoStore and CartoScope",
     "developerName": "seqscope",
-    "category": "Research",
-    "websiteURL": "https://github.com/seqscope/cartoagent-lite"
+    "category": "Education & Research",
+    "websiteURL": "https://github.com/seqscope/cartoagent-lite",
+    "longDescription": "Skills and scripts to analyse spatial-omics Datasets of CartoStore and CartoScope: find Datasets, draw maps of genes and factors, define regions, find marker genes, compare models, conditions and platforms, and write a summary page of the results.",
+    "capabilities": [
+      "Interactive",
+      "Write"
+    ],
+    "logo": "./assets/logo.svg",
+    "composerIcon": "./assets/logo.svg"
   }
 }

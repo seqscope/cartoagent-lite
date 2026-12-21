@@ -129,5 +129,5 @@ the grid cell is more than half a band.
 ## Not here
 
 No upload and no git commit. The script writes no page of its own: give each run `--out-dir results --step NAME`,
-and at the end hand over the summary page and the ZIP that `report.py` writes (skill `present-results`). It places
+and at the end hand over the pages and the ZIP that `report.py` writes (skill `present-results`). It places
 no outline: the regions come from you. It does not line the Datasets up with each other, and it runs no test.

@@ -14,7 +14,9 @@
 
 The Dataset is read anonymously over https. punkst reads the molecules of the box (`export-pmtiles`, only the tiles
 the box needs) and draws them (`draw-pixel-factors`, `draw-pixel-features`); cartoagent_lite.punkst_run finds or
-downloads it. Results (plain files) go to --out-dir, working files (punkst, the molecule table, colour tables) to
+downloads it. A gene map, and a factor map of chosen factors (--factors) without --top-only, is drawn by punkst
+v0.1.6 straight from the Dataset's molecule file (`--pmtiles`), with no molecule table in between (`_from_file`
+says when). Results (plain files) go to --out-dir, working files (punkst, the molecule table, colour tables) to
 --work. No record of how a result was made is kept. Exit 0 done; 2 wrong usage or a stop (one sentence on stderr
 after `error: `).
 
@@ -26,7 +28,9 @@ The pixel grid. Every image of one box and one --scale has the same size and bou
 [ymin, ymax) is widened outward to the --scale grid, W = (xmax - xmin) / scale and H likewise; pixel (i, j) covers
 x in [xmin + i * scale, xmin + (i + 1) * scale); row 0 is ymin (punkst's orientation: y runs down the image).
 cartoagent's `draw factors` and `draw genes` use these same functions, so the same box and scale give the same
-image in both.
+image in both. A map drawn straight from the molecule file can differ from the one drawn from the molecule table
+in a few pixels (0.05 to 0.5 % of them in a box of a Xenium Sample): the table holds the positions with two
+decimals, and a molecule whose rounded position falls on a pixel edge lands in the next pixel there.
 
 Each image has a sidecar <png>.json with the micrometres per pixel, the bounds and the map from µm to pixel, in
 the form cartoagent writes for an image that was not turned.
@@ -379,17 +383,33 @@ def legend_rows(image, layer, ks, names, hexes):
             for k, n, c in zip(ks, names, hexes)]
 
 
+def _field_args(fields):
+    """`--pmtiles-feature-field NAME --pmtiles-count-field NAME` for the names in `fields` that are given."""
+    from cartoagent_lite import roi_cache
+    return roi_cache.pmtiles_fields(fields or {})
+
+
 def draw_factors_args(frame, out_png, prefix=None, result_set=None, binary=False, in_data=None, in_color=None,
-                      channels=None, top_only=False, island_smooth=0, fill_empty_islands=False, min_prob=None):
+                      channels=None, top_only=False, island_smooth=0, fill_empty_islands=False, min_prob=None,
+                      pmtiles=None, fields=None):
     """The arguments of `punkst draw-pixel-factors` (no program name) for one frame.
 
     Input, one of: `prefix` + `result_set` (an export-pmtiles prefix and the index of the model's columns in it),
-    `prefix` + binary=True (a decode's own <prefix>.bin), or `in_data` (a '#x y K1 P1 ..' table).
+    `prefix` + binary=True (a decode's own <prefix>.bin), `in_data` (a '#x y K1 P1 ..' table), or
+    pmtiles = (the Dataset's molecule file or its link, the model's decode id, its number of factors): punkst
+    v0.1.6 draws straight from that file, each molecule with weight one. With `pmtiles`, fields = {"feature_field":
+    name, "count_field": name} names the gene and count fields of the file when the Catalog names them
+    (roi_cache.catalog_fields); punkst finds the usual names itself. Do not give top_only with `pmtiles`:
+    punkst v0.1.6 crashes on it.
     Colours, one of: channels = ([K, ...], ['#hex', ...]) (only these labels are drawn) or `in_color` (a colour
     table for every label). top_only: each molecule in the colour of its most probable label. island_smooth N
     (with fill_empty_islands) and min_prob are punkst's own options."""
     args = ["draw-pixel-factors"]
-    if in_data is not None:
+    if pmtiles is not None:
+        source, model, k = pmtiles
+        args += ["--pmtiles", str(source), *_field_args(fields), "--pmtiles-factor-prefix", str(model), "--K",
+                 int(k), "--pmtiles-unit-count"]
+    elif in_data is not None:
         args += ["--in-data", in_data, "--suppress-kp-warnings"]
     elif binary:
         args += ["--in", prefix, "--binary", "--filter"]
@@ -410,13 +430,20 @@ def draw_factors_args(frame, out_png, prefix=None, result_set=None, binary=False
 
 
 def draw_genes_args(frame, out_png, tsv, index, columns, genes, hexes, threads=THREADS, density_background=False,
-                    background_max=None, density_quantile=None):
+                    background_max=None, density_quantile=None, pmtiles=None, fields=None):
     """The arguments of `punkst draw-pixel-features` (no program name) for one frame: the molecules of `genes` in
     their colours `hexes`, from a molecule table `tsv` with its `index`. columns: the 0-based positions of
-    (x, y, gene, count) in the table. density_background: every molecule in grey under them."""
-    ix, iy, ig, ic = columns
-    args = ["draw-pixel-features", "--in-tsv", tsv, "--in-index", index, "--icol-x", ix, "--icol-y", iy,
-            "--icol-feature", ig, "--icol-val", ic, "--feature-list"] + list(genes) + \
+    (x, y, gene, count) in the table. density_background: every molecule in grey under them. pmtiles: the
+    Dataset's molecule file or its link; punkst v0.1.6 then draws straight from it and `tsv`, `index` and `columns`
+    are not used (give None). fields: as in draw_factors_args."""
+    args = ["draw-pixel-features"]
+    if pmtiles is not None:
+        args += ["--pmtiles", str(pmtiles), *_field_args(fields)]
+    else:
+        ix, iy, ig, ic = columns
+        args += ["--in-tsv", tsv, "--in-index", index, "--icol-x", ix, "--icol-y", iy,
+                 "--icol-feature", ig, "--icol-val", ic]
+    args += ["--feature-list"] + list(genes) + \
            ["--color-list"] + [h.lstrip("#") for h in hexes]
     if density_background:
         args.append("--density-background")
@@ -705,6 +732,30 @@ def _columns(tsv, wanted):
     return hdr, [hdr.index(w) for w in wanted]
 
 
+def _from_file(binary, command, genes, chosen, top_only):
+    """True when punkst draws this map straight from the Dataset's molecule file: its `command` has --pmtiles
+    (punkst v0.1.6), and the map is a gene map or a factor map of chosen factors without --top-only. A factor map
+    of every factor needs the molecule table for the order of its legend, and punkst v0.1.6 crashes on --top-only
+    with --pmtiles (2026-12-16), so both are drawn from the table."""
+    from cartoagent_lite import punkst_run as pr
+    if genes is None and (chosen is None or top_only):
+        return False
+    return "--pmtiles" in pr.options(binary, command)
+
+
+def _stop_if_empty(tsv, frame):
+    """MapsError when the molecule table of the frame's box holds no molecule: punkst cannot draw it."""
+    with open(tsv) as fh:
+        if sum(1 for _ in zip(fh, range(2))) < 2:      # a header and no molecule
+            raise MapsError(f"The box x {frame.xmin:g}..{frame.xmax:g}, y {frame.ymin:g}..{frame.ymax:g} µm "
+                            "holds no molecule, so no map can be drawn; give a box or ROI inside the tissue.")
+
+
+def _is_black(png):
+    """True when every pixel of the image is black: punkst drew nothing."""
+    return not np.asarray(Image.open(png).convert("RGB")).any()
+
+
 def _finish(png, frame, regions, args, bar):
     """Outline and scale bar on a drawn map; returns the scale-bar entry of the sidecar (or None)."""
     if regions and not args.no_outline:
@@ -767,7 +818,7 @@ def _run(args):
             chosen = list(dict.fromkeys(want))          # the order given, which is the order of --colors
             chosen_hex = _color_list(args.colors, len(chosen), [colours.get(k, R.MISSING_HEX) for k in chosen])
             others = rgb_to_hex(hex_to_rgb(args.others)) if args.others else None
-    R.molecules_source(catalog)
+    archive = R.molecules_source(catalog)
     density = sample_density(catalog)
     base = density_scale(density)
     if args.scale is None and density:
@@ -777,6 +828,14 @@ def _run(args):
     binary = pr.require(pr.ensure(args.work, args.punkst, note=lambda m: print(m, flush=True)),
                         GENE_SUBCOMMANDS if genes is not None else FACTOR_SUBCOMMANDS)
     print(f"punkst: {binary}")
+    use_pmtiles = _from_file(binary, "draw-pixel-features" if genes is not None else "draw-pixel-factors", genes,
+                             None if genes is not None else chosen, getattr(args, "top_only", False))
+    fields = None
+    if use_pmtiles:
+        from cartoagent_lite import roi_cache
+        if genes is None:
+            fields = roi_cache.catalog_fields(entry)
+        print(f"molecules: punkst draws straight from {archive} (no molecule table)")
     out_dir, work = Path(args.out_dir), Path(args.work)
     out_dir.mkdir(parents=True, exist_ok=True)
     (work / "maps").mkdir(parents=True, exist_ok=True)
@@ -788,20 +847,32 @@ def _run(args):
         png = out_dir / f"{stem}.png"
         print(f"frame{' ' + tag if tag else ''}: x {frame.xmin:g}..{frame.xmax:g}, y {frame.ymin:g}..{frame.ymax:g} "
               f"µm, {frame.width} x {frame.height} px at {frame.scale:g} µm per pixel")
-        prefix = R.read_molecules(binary, catalog, work, frame.bounds)
-        tsv = f"{prefix}.tsv"
-        with open(tsv) as fh:
-            if sum(1 for _ in zip(fh, range(2))) < 2:      # a header and no molecule: punkst cannot draw it
-                raise MapsError(f"The box x {frame.xmin:g}..{frame.xmax:g}, y {frame.ymin:g}..{frame.ymax:g} µm "
-                                "holds no molecule, so no map can be drawn; give a box or ROI inside the tissue.")
+        prefix = tsv = None
+        if not use_pmtiles:
+            prefix = R.read_molecules(binary, catalog, work, frame.bounds)
+            tsv = f"{prefix}.tsv"
+            _stop_if_empty(tsv, frame)
+
+        def stop_if_nothing_drawn():
+            # punkst draws a black image of an empty box from the molecule file without a word: when nothing was
+            # drawn, read the box as a table (an empty box is a short read) and stop with the same sentence
+            if use_pmtiles and _is_black(png):
+                try:
+                    _stop_if_empty(f"{R.read_molecules(binary, catalog, work, frame.bounds)}.tsv", frame)
+                except MapsError:
+                    Path(png).unlink(missing_ok=True)      # no black image is left as if it were a result
+                    raise
         bar = None if args.no_scalebar else (args.scalebar or nice_scalebar(frame))
-        extra = {"kind": kind, "layer": None if genes is not None else args.model}
+        extra = {"kind": kind, "layer": None if genes is not None else args.model,
+                 "input": str(archive) if use_pmtiles else str(tsv)}
         if frame.given is not None:
             extra["bbox_given"] = frame.describe()["bbox_given"]
         if genes is not None:
-            _, cols = _columns(tsv, ["x", "y", "gene", "count"])
+            cols = None if use_pmtiles else _columns(tsv, ["x", "y", "gene", "count"])[1]
             pr.run(binary, draw_genes_args(frame, png, tsv, f"{prefix}.index", cols, genes, gene_hexes,
-                                           density_background=args.density_background))
+                                           density_background=args.density_background,
+                                           pmtiles=archive if use_pmtiles else None, fields=fields))
+            stop_if_nothing_drawn()
             fit_image(png, frame)
             rows = legend_rows(png, "genes", list(range(len(genes))), genes, gene_hexes)
             shown = [(g, h) for g, h in zip(genes, gene_hexes)]
@@ -812,16 +883,21 @@ def _run(args):
         else:
             from cartoagent_lite import region_counts as rc
             from cartoagent_lite.tables import read_header
-            try:      # an old punkst leaves the label column empty for whole tiles: stop rather than draw a black map
-                rc.check_export_labels(rc.label_shares(rc.read_export(tsv, ["count", f"{decode_id}_K1"]),
-                                                       [decode_id]), tsv, note=_note)
-            except R.RegionsError as e:
-                raise MapsError(str(e)) from None
-            rs = R.result_set(read_header(tsv), decode_id)
+            rs = None
+            if not use_pmtiles:
+                try:  # an old punkst leaves the label column empty for whole tiles: stop rather than draw a black map
+                    rc.check_export_labels(rc.label_shares(rc.read_export(tsv, ["count", f"{decode_id}_K1"]),
+                                                           [decode_id]), tsv, note=_note)
+                except R.RegionsError as e:
+                    raise MapsError(str(e)) from None
+                rs = R.result_set(read_header(tsv), decode_id)
+            # drawn straight from the molecule file there is no table to count labels in; a punkst that can draw so
+            # (v0.1.6) keeps the labels (pr.require has checked it)
+            model_input = (archive, decode_id, int(entry.get("n_factors") or n_labels)) if use_pmtiles else None
             extra["pixel_mode"] = "top" if args.top_only else "blend"
             if chosen is not None and not others:
                 dargs = draw_factors_args(frame, png, prefix=prefix, result_set=rs, channels=(chosen, chosen_hex),
-                                          top_only=args.top_only)
+                                          top_only=args.top_only, pmtiles=model_input, fields=fields)
             else:
                 table = dict(colours)
                 if chosen is not None:
@@ -829,8 +905,9 @@ def _run(args):
                     table = {k: sel.get(k, others) for k in colours}
                 cmap = R.write_punkst_color_table(table, work / "maps" / f"{safe_name(stem)}.colors.tsv", note=_note)
                 dargs = draw_factors_args(frame, png, prefix=prefix, result_set=rs, in_color=cmap,
-                                          top_only=args.top_only)
+                                          top_only=args.top_only, pmtiles=model_input, fields=fields)
             pr.run(binary, dargs)
+            stop_if_nothing_drawn()
             fit_image(png, frame)
             if chosen is not None:
                 ks, hexes = chosen, chosen_hex
