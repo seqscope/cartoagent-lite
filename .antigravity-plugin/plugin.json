@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "cartoagent-lite",
   "displayName": "cartoagent-lite",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Skills and Python scripts to analyse spatial-omics Datasets of CartoStore and CartoScope: find a Dataset, define regions, draw maps and compare models.",
   "suggestedPrompts": [
     "Which Samples and factor models does s3://cartostore/data/batch=2026_05/xenium-geo-public-dataset-collection/xenium-human-kidney-igan-bull2024-20260615-sc/catalog.yaml have?",
