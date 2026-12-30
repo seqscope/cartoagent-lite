@@ -38,8 +38,10 @@ scripts.
 | Sankey flows between the labels of two layers | yes | yes |
 | punkst's test of each pair of labels, for two pixel models | yes | yes |
 | punkst's test of each pair (p-values) when one layer is a layer of cell clusters | not yet | yes |
+| the crosstab or the composition of only the molecules with some labels, or split by a property of the molecule (in a cell or not) | yes | yes |
+| the composition of several regions as one, and shares after some labels are left out | yes | yes |
 | the marker ceiling (the most one label per cell can reach) | not yet | yes |
-| Sankey flows across three layers, the dot-style crosstab, several regions as one, whole Samples, one colour table for all layers | not yet | yes |
+| Sankey flows across three layers, the dot-style crosstab, the crosstab of several regions as one, whole Samples, several Samples in one table, one colour table for all layers | not yet | yes |
 
 When the user asks for a "not yet" row and only the scripts are there, say so in one sentence and offer what
 the scripts do. Do not compute a missing part, and no p-value, with code of your own: a test of your own would treat
@@ -57,6 +59,11 @@ every molecule as an independent observation, and its p-values would be far too 
 - **The way of counting.** Weighted (the default: each molecule is shared among its up to three most probable
   labels of each layer) or hard (each molecule counts once, for its most probable label). The clusters of cells
   are always one label per molecule. The settings file of each run states which was used.
+- **Which molecules.** A mask keeps the molecules whose most probable label in some layer is one of a few (the
+  molecules in cells of one type), or leaves them out. Every share and the coverage are then over the kept molecules:
+  say so with each number. A region can also be split by a property of the molecule; the parts add up to the region.
+- **Shares of what.** The share of a label is of all labelled molecules. A share after some labels are left out, or
+  among a few labels only, stands beside it and never replaces it: give both, and say which one a claim rests on.
 
 ## 1 · The crosstab
 

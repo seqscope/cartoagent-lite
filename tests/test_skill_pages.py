@@ -32,10 +32,10 @@ OWN = {
     "catalog-survey": ("catalog_survey",),
     "characterize-programs": ("programs", "hosts", "coloc", "shell_surface", "gene_neighbours"),
     "compare-annotations": ("crosstab", "marker_shares", "sankey"),
-    "compare-conditions": ("composition", "region_de", "sample_de", "samples"),
+    "compare-conditions": ("composition", "explained", "region_de", "sample_de", "samples"),
     "compare-models": ("compare_models", "match_colors", "k_report"),
     "cross-platform-benchmark": ("platform_panels",),
-    "gradient-profiles": ("axis_profile", "axis_trace", "distance_profile"),
+    "gradient-profiles": ("axis_profile", "axis_trace", "distance_profile", "edge_profile"),
     "spatial-maps": ("maps", "overlay", "sample_views"),
     "tissue-domains": ("partition",),
 }

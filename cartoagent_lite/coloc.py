@@ -128,6 +128,9 @@ Calls (`make_calls`; rules of the earlier analysis)
                  reads back exactly ('2/3'); a decimal of three or more digits that is the rounding of a simple
                  fraction (0.667, 0.666667, as earlier tables stored 2/3) is read as that fraction;
   ring call      among the testable regions, the ring's interval excludes x1 (replication: the same count rule).
+Each region counts once, also several regions of one Sample. Tables of several Samples can hold one region name (a
+whole Sample is always 'all'): `regions_apart` names those regions SAMPLE/REGION, and the functions that sum or count
+over regions stop when a name still stands for several Samples.
 """
 
 from __future__ import annotations
@@ -875,7 +878,8 @@ def read_pairs(paths):
         paths = [p for p in str(paths).split(",") if p.strip()]
     frames = []
     for p in paths:
-        t = pd.read_csv(p, sep="\t", dtype={"a": str, "b": str, "roi": str, "radius": str})
+        t = pd.read_csv(p, sep="\t", dtype={"a": str, "b": str, "roi": str, "radius": str, "sample": str,
+                                            "dataset": str})
         miss = [c for c in ("roi", "a", "b", "radius", "fold", "ci_lo", "ci_hi", "n_windows") if c not in t.columns]
         if miss:
             raise ColocInputError(f"{p}: not a pairs table of a coloc run (no column {', '.join(miss)})")
@@ -886,8 +890,108 @@ def read_pairs(paths):
     return pd.concat(frames, ignore_index=True)
 
 
+def _origin(t):
+    """The region, dataset and sample of every row as text ('' where the table does not say)."""
+    return pd.DataFrame({"roi": t["roi"].astype(str),
+                         **{c: t[c].astype(object).where(t[c].notna(), "").astype(str) if c in t.columns else ""
+                            for c in ("dataset", "sample")}}, index=t.index)
+
+
+def sample_ids(t):
+    """[(dataset, sample), ..] of the Samples a table names, in table order; rows that name neither are left out."""
+    u = _origin(t)[["dataset", "sample"]].drop_duplicates()
+    return [(d, s) for d, s in u.itertuples(index=False) if d or s]
+
+
+def shared_regions(t):
+    """{region name: [(dataset, sample), ..]} of the names that stand for more than one Sample in a table."""
+    out = {}
+    for roi, d, s in _origin(t).drop_duplicates().itertuples(index=False):
+        if d or s:
+            out.setdefault(roi, []).append((d, s))
+    return {roi: ids for roi, ids in out.items() if len(ids) > 1}
+
+
+def regions_apart(tables):
+    """(tables, {new name: old name}): regions of several Samples that share a name (a whole Sample is always
+    'all') named SAMPLE/REGION, or DATASET/SAMPLE/REGION when a sample id is in several datasets. tables: the soft
+    and the hard table, or one table; None is passed through. With no shared name the same objects come back.
+    A name shared in one of the tables is changed in all of them, so that the soft and the hard rows still pair."""
+    tables = list(tables)
+    shared = {roi for t in tables if t is not None for roi in shared_regions(t)}
+    if not shared:
+        return tables, {}
+    ids = [sample_ids(t) for t in tables if t is not None]
+    with_dataset = any(len({s for _, s in one}) < len(one) for one in ids)
+    out, renamed = [], {}
+    for t in tables:
+        if t is None:
+            out.append(None)
+            continue
+        u = _origin(t)
+        hit = u["roi"].isin(shared)
+        unknown = hit & (u["dataset"] == "") & (u["sample"] == "")
+        if unknown.any():
+            raise ColocInputError(
+                f"region {u.loc[unknown, 'roi'].iloc[0]} is in tables of several Samples, and some of its rows do not "
+                "say which Sample they are from (no sample column): run cartoagent coloc again for that table")
+        names = {}
+        for roi, d, s in u[hit].drop_duplicates().itertuples(index=False):
+            parts = (d, s) if with_dataset else (s or d,)
+            names[(roi, d, s)] = "/".join([v for v in parts if v] + [roi])
+            renamed.setdefault(names[(roi, d, s)], roi)
+        t = t.copy()
+        t["roi"] = [names.get(k, k[0]) for k in u.itertuples(index=False, name=None)]
+        out.append(t)
+    return out, renamed
+
+
+def one_layer(tables):
+    """Stop when the tables name more than one layer: a label id is the same label only within one model."""
+    layers = dict.fromkeys(str(v) for t in tables if t is not None and "layer" in t.columns
+                           for v in t["layer"].dropna().unique())
+    if len(layers) > 1:
+        raise ColocInputError(f"the tables are of different layers ({', '.join(layers)}): label K is not the same "
+                              "label in them")
+
+
+def _one_sample_each(t):
+    """Stop when a region name of the table stands for several Samples: their rows would be taken for one region."""
+    for roi, ids in shared_regions(t).items():
+        raise ColocInputError(f"region {roi} stands for several Samples "
+                              f"({', '.join('/'.join(v for v in i if v) for i in ids)}): name them apart first "
+                              "(coloc.regions_apart)")
+
+
+def _check_repeats(s, focus):
+    """A region that is in the tables more than once (the same band and partner): stop when its rows differ, warn
+    when they hold the same numbers. s: the rows of _pair_index. A contacts table has each pair in both
+    directions, with the counts of its own direction, so the counts are compared within a direction."""
+    key = ["roi", "radius", "partner"]
+    if not s.duplicated(key).any():
+        return
+    for keys, cols in ((key, ("fold", "ci_lo", "ci_hi", "n_windows")), (key + ["a"], ("obs", "exp"))):
+        cols = [c for c in cols if c in s.columns]
+        first = s.drop_duplicates(keys).set_index(keys)[cols].reindex(pd.MultiIndex.from_frame(s[keys]))
+        x, y = first.to_numpy(float), s[cols].to_numpy(float)
+        differ = ~((x == y) | (np.isnan(x) & np.isnan(y)))
+        if differ.any():
+            i, j = np.argwhere(differ)[0]
+            r = s.iloc[i]
+            raise ColocInputError(
+                f"region {r['roi']} is in the tables more than once with different numbers (band {r['radius']}, labels "
+                f"{focus} and {r['partner']}: {cols[j]} {'x' if cols[j] == 'fold' else ''}{x[i, j]:.3g} and "
+                f"{'x' if cols[j] == 'fold' else ''}{y[i, j]:.3g}). Give each region once; two regions with one title "
+                "need titles of their own")
+    again = s[s.duplicated(key + ["a"])]
+    if len(again):
+        log.warning("region %s is in the tables more than once with the same numbers: counted once",
+                    ", ".join(dict.fromkeys(again["roi"].astype(str))))
+
+
 def _pair_index(t, focus):
-    """Rows of a pairs table that involve `focus`, indexed by (roi, radius, partner)."""
+    """Rows of a pairs table that involve `focus`, indexed by (roi, radius, partner). A region given twice with
+    different numbers stops (_check_repeats)."""
     focus = str(focus)
     s = t[(t["a"] == focus) | (t["b"] == focus)].copy()
     first = s["a"] == focus
@@ -895,6 +999,7 @@ def _pair_index(t, focus):
     if "share_a" in s.columns:
         s["share_focus"] = np.where(first, s["share_a"], s["share_b"])
         s["share_partner"] = np.where(first, s["share_b"], s["share_a"])
+    _check_repeats(s, focus)
     s = s.drop_duplicates(["roi", "radius", "partner"])
     return s.set_index(["roi", "radius", "partner"])
 
@@ -980,7 +1085,11 @@ def make_calls(soft, hard, focus, radius, ring=None, min_windows=CALL_MIN_WINDOW
                min_share=CALL_MIN_SHARE, share=CALL_SHARE, min_testable=CALL_MIN_TESTABLE, rois=None):
     """Calls of one focus label against every partner, per region, and their replication over regions.
     soft, hard: pairs tables (read_pairs) of the soft and the hard-label run; hard may be None.
-    radius: the disk ('15'); ring: the ring ('15-30') or None. Returns (calls, replication) DataFrames."""
+    radius: the disk ('15'); ring: the ring ('15-30') or None. Returns (calls, replication) DataFrames.
+    Regions of several Samples need names of their own: regions_apart."""
+    for t in (soft, hard):
+        if t is not None:
+            _one_sample_each(t)
     focus, radius = str(focus), band_label(radius)
     ring = band_label(ring) if ring else None
     # a label's pairs with itself (`coloc --self`) are on another scale and get no call
@@ -1157,6 +1266,18 @@ def grid_table(calls, focus=None, rows=None, cols=None, groups=None):
     c = c[c["focus"] == str(focus)]
     if c.empty:
         raise ColocInputError(f"--focus {focus}: the calls table has focus {', '.join(foci)}")
+    twice = c[c.duplicated(["partner", "roi"], keep=False)]
+    if len(twice):
+        for col, what in (("radius", "radii"), ("ring", "rings")):
+            if col in twice.columns and (twice.groupby(["partner", "roi"])[col].nunique(dropna=False) > 1).any():
+                vals = [str(v).replace("ring:", "") for v in dict.fromkeys(twice[col].fillna("none"))]
+                raise ColocInputError(f"the tables were made at different {what} ({', '.join(vals)}): draw one figure "
+                                      "for each")
+        raise ColocInputError(
+            f"region {', '.join(dict.fromkeys(twice['roi']))} is in the calls tables more than once (partner "
+            f"{twice['partner'].iloc[0]}): it would be counted twice. For several Samples make one calls table of all "
+            "of them: cartoagent coloc calls A.soft.pairs.tsv,B.soft.pairs.tsv A.hard.pairs.tsv,B.hard.pairs.tsv "
+            f"--focus {focus} -o OUT (it names each region by its Sample)")
     all_rois = list(dict.fromkeys(c["roi"]))
     all_partners = list(dict.fromkeys(c["partner"]))
     cols = [str(v) for v in cols] if cols else all_rois
@@ -1192,7 +1313,9 @@ def grid_table(calls, focus=None, rows=None, cols=None, groups=None):
 def region_shares(t, rois):
     """{label: its share of the region, the mean over `rois`} from share_a of a contacts table (a label that a
     region does not report counts 0 there)."""
-    s = t[t["roi"].isin(rois)].drop_duplicates(["roi", "a"])
+    s = t[t["roi"].isin(rois)]
+    _one_sample_each(s)
+    s = s.drop_duplicates(["roi", "a"])
     tot = s.groupby("a")["share_a"].sum()
     return {str(k): float(v) / len(rois) for k, v in tot.items()}
 
@@ -1208,6 +1331,7 @@ def panel_table(t, band, rois, gates=(MIN_O, MIN_E, MIN_WINDOWS), share_of="all"
     if s.empty:
         return pd.DataFrame(columns=["a", "b", "obs", "exp", "row_total", "n_windows", "n_regions", "fold",
                                      "log2fold", "supported", "share", "self", "ci_lo", "ci_hi"])
+    _one_sample_each(s)
     one = s["roi"].nunique() == 1
     g = s.groupby(["a", "b"], sort=False).agg(
         obs=("obs", "sum"), exp=("exp", lambda v: v.sum(min_count=1)), row_total=("row_total", "sum"),

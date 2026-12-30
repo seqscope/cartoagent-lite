@@ -208,11 +208,12 @@ def grid_inside(polys, grid):
     """(ny, nx) array, True where the centre of a grid cell lies inside the region: one sweep per row of cells
     (a centre is inside a polygon when a line from it to the left crosses the polygon's rings an odd number of
     times; a region of several polygons is their union). Takes time in proportion to the cells, not to the cells
-    times the corners."""
+    times the corners; each polygon is swept only over the rows and columns its rings cross, so that thousands of
+    small polygons (nuclei) on a large grid cost no more than their own cells."""
     out = np.zeros((grid.ny, grid.nx), dtype=bool)
     c = grid.cell
     for rings in polys:
-        toggle = np.zeros((grid.ny, grid.nx + 1), dtype=np.uint8)
+        rows, cols = [], []
         for r in rings:
             p, q = r[:-1], r[1:]
             ylo, yhi = np.minimum(p[:, 1], q[:, 1]), np.maximum(p[:, 1], q[:, 1])
@@ -228,8 +229,19 @@ def grid_inside(polys, grid):
             t = (yc - p[e, 1]) / (q[e, 1] - p[e, 1])
             xc = p[e, 0] + t * (q[e, 0] - p[e, 0])
             i = np.clip(np.ceil((xc - grid.x0) / c - 0.5), 0, grid.nx).astype(np.int64)   # first centre right of it
-            np.add.at(toggle, (j, i), 1)
-        out |= np.bitwise_xor.accumulate(toggle[:, :grid.nx] & 1, axis=1).astype(bool)
+            rows.append(j)
+            cols.append(i)
+        if not rows:
+            continue
+        j, i = np.concatenate(rows), np.concatenate(cols)
+        # a row is crossed an even number of times, so nothing is inside left of the first or right of the last
+        # crossing: the window between them holds the whole polygon
+        ja, jb, ia, ib = j.min(), j.max() + 1, i.min(), i.max()
+        if ib == ia:
+            continue
+        toggle = np.zeros((jb - ja, ib - ia + 1), dtype=np.uint8)
+        np.add.at(toggle, (j - ja, i - ia), 1)
+        out[ja:jb, ia:ib] |= np.bitwise_xor.accumulate(toggle[:, :ib - ia] & 1, axis=1).astype(bool)
     return out
 
 

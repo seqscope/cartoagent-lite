@@ -2,7 +2,7 @@
 
 No install is needed: the scripts run with `python3`. They need the Python packages numpy, pandas and matplotlib
 (when one is missing they stop and say so; install them with `python3 -m pip install numpy pandas matplotlib`), and
-`axis_trace.py` also scipy. `axis_profile.py` reads the molecules of the box around the band with the program
+`axis_trace.py` and `edge_profile.py` also scipy. `axis_profile.py` reads the molecules of the box around the band with the program
 punkst; `axis_trace.py` reads the Dataset's hexagon file with Python alone. The scripts write plain files into one
 results folder and keep no record of how a result was made.
 
@@ -12,6 +12,8 @@ results folder and keep no record of how a result was made.
   picked one as an axis file.
 - `distance_profile.py`: genes by the distance to many small structures of one region, with the band table, the
   trend tests, the null of moved structures, a map of the structures, a plain figure and a settings file.
+- `edge_profile.py`: labels by the distance from the edge of a structure, inside and outside, with named zones and
+  their log2 ratios, a check map, one small panel per label and a settings file.
 
 What the scripts do not do yet is listed under *Not done by the scripts yet*.
 
@@ -222,8 +224,82 @@ This script does not say which factors lie near which, or how far apart two fact
 hold sums per pair of factors and no distance per molecule, so they cannot place a gene's molecules; that is why
 the distance to the structures is computed here.
 
+## 6 · Labels across an edge
+
+```bash
+python3 "$LITE/cartoagent_lite/edge_profile.py" --dataset s3://<bucket>/<path>/catalog.yaml --models <model> \
+    --structure-file <outlines>.geojson --rois <regions>.geojson --bins=-<IN>:<OUT>:<STEP> \
+    --zones "in=-<A>:0,rim=<B>:<C>" --compare in/rim --exclude-labels <model>:<K>,<K> \
+    --out-dir results/edge --work work --name <name>
+```
+
+Every molecule gets its distance to the nearest edge of a structure in µm, below 0 inside and above 0 outside. The
+labels are summed per distance bin and per named zone. The script counts molecules only. Look at
+`<name>.edge.map*.png` before any number.
+
+The structures, one of:
+
+- `--structure-file FILE`: the polygons of a GeoJSON file as they are (holes count as outside, overlapping ones are
+  joined). Include the outlines just outside your regions: the nearest one may lie there. An outline with a property
+  `sample` is used for that Sample only;
+- `--structure-labels LAYER:K,K` (also written `--structure-factors`): the places where the smoothed share of these
+  labels is high;
+- `--structure-genes G,G`: the same for genes.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--models LAYER,LAYER` | | the layers to profile: factor models, and `<cell model>-cell` |
+| `--box xmin,ymin,xmax,ymax`, `--rois FILE ..` | | one region as a box in µm, or every ROI of the files as a region of its own |
+| `--bins=LO:HI:STEP`, `--bins=E0,E1,..` | | distance bins in µm; `inf` is allowed at the two ends of a list; molecules outside them are not used |
+| `--zones "NAME=A:B,NAME=A:B"` | | named distance ranges in µm, A included, B not; they may overlap |
+| `--compare A/B` | | log2 of the share in zone A over the share in zone B, for every label with at least one molecule in both zones (the others: empty, with the reason in `note`); repeatable |
+| `--exclude-labels LAYER:K,K` | | also give relative shares, of the labels left after these are left out; the word `structure` means the labels of `--structure-labels`; one list per layer |
+| `--within LAYER:K,K` | | also give relative shares, of these labels only |
+| `--mask LAYER:K,K` | | count only the molecules whose most probable label in LAYER is one of K; repeatable |
+| `--hard` | soft | count each molecule for its most probable label only |
+| `--min-count N` | none | leave a ratio empty when the two zones together hold fewer molecules of the label |
+| `--blocks UM`, `--draws N`, `--seed N` | none, 2000, 0 | a 95 % interval for each ratio, from drawing squares of the region again; it describes this one section. No interval when more than 2.5 % of the draws hold less than one molecule of the label in a zone |
+| `--grid UM` | from the bins | the squares on which distances are measured: a quarter of the narrowest bin or zone, an eighth for `--structure-file`. Run again with half of it to see whether a ratio near the edge depends on it |
+| `--structure-sigma UM`, `--structure-min-fraction F` | none | structures made by labels or genes: the width of the smoothing, and the least smoothed share |
+| `--tissue-min-density PER_UM2` | none | the least smoothed density of ALL molecules: thinner tissue has no edge. Not the `--structure-min-density` of `distance_profile.py`, which is the density of the structure signal alone |
+| `--structure-min-area UM2` | none | smaller pieces, and smaller holes, are dropped |
+| `--keep [LAYER:]K,K`, `--top N` | 8 heaviest | the labels drawn, one small panel each, one line per region |
+| `--median` | off | also draw the median of the regions |
+| `--value` | `frac` | `frac` (absolute share), `frac-rel` (relative share), `log2` and `log2-rel` (the same against all distances together), `of-label` (where the label's own molecules lie), `per-mm2`, `mass`, `per1k` |
+| `--plot-min-count N` | 100 | the figure leaves a gap at bins with fewer molecules |
+| `--no-plot`, `--font-size`, `--dpi` | | no figure (the map is still drawn); font size in pt (6.5); PNG resolution (300) |
+| `--allow-partial-labels`, `--out-dir DIR`, `--work DIR`, `--name NAME`, `--punkst PATH`, `--catalog-dir DIR` | , `results/edge`, `work`, `labels` | as for the other scripts |
+
+The four values of a structure made by labels or genes have no default: set them for the tissue and look at the map.
+The molecules inside a hole of a region are left out; the printed line and the caption say so.
+
+**Correct the edge by hand.** Structures made by labels or genes are also written to
+`<name>.edge.structure.geojson`, one feature per region (title `structure of <Sample>/<region>`). Change it in a
+GeoJSON editor and give it back with `--structure-file`, the same `--rois` or `--box`, and the `--grid` that was
+printed. Unchanged, it gives the same distances. The outlines end at the tissue and a little beyond the largest
+distance around the region; neither end is an edge, because the property `tissue` holds the tissue that was found.
+CartoScope keeps the title and drops the other properties: the file still finds its region, but then the rim of the
+tissue counts as an edge, and a note says so. An outline you add without these properties is used for every region.
+
+| File | What |
+|---|---|
+| `<name>.edge.map.png` (`.map.<region>.png`) | the molecules, the structures and the zone limits |
+| `<name>.edge.tsv` | per region, layer, bin and label: `mass`, `fraction` (the absolute share), `per_mm2`, `of_label`; with relative shares also `fraction_rel` |
+| `<name>.edge.zones.tsv` | the same per zone, with `area_mm2` |
+| `<name>.edge.compare.tsv` | per label and pair of zones: `log2_ratio`; with relative shares also `log2_ratio_rel` and `log2_ratio_kept` |
+| `<name>.edge.labels.tsv` | per label: the quantiles of the distances of its own molecules, and its share inside |
+| `<name>.edge.regions.tsv` | per region: the structures, their area, and the molecules read (`units_read`), left after `--mask` (`units_kept`), within the bins (`units_used`) and inside |
+| `<name>.edge.structure.geojson` | the structures that labels or genes made, as outlines in µm |
+| `<name>.edge.png`, `.pdf`, `.caption.md`, `.lines.tsv` | the figure, its caption and the values drawn |
+| `<name>.edge.settings.txt` | every value used |
+
+`log2_ratio_rel` = `log2_ratio` - `log2_ratio_kept`: the relative change is the absolute one minus the change of the
+kept labels as a whole. Where a compartment ends, look at both before you call a label enriched, and say which one you
+quote.
+
 ## Not done by the scripts yet
 
+- Labels across an edge counted in hexagons or in segmented cells.
 - The heatmap of one label by position and distance (the table `<name>.profile2d.tsv` is written), label groups and
   colour tables in the profile figure.
 - Zone files cut to the ROIs given, and candidate axes for several tissue sections in one run (give one section's

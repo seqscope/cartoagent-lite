@@ -33,6 +33,7 @@ the scripts. The shares of factors across Samples need no punkst: they come from
 |---|---|---|
 | composition of regions (ROIs or boxes) by the factors of one or several pixel models, or by the clusters of segmented cells, with a bar figure | yes | yes |
 | composition by label groups (labels merged into a few named groups; skill `compare-annotations`) | yes | yes |
+| composition of only some of the molecules, of several regions as one, or as shares after some labels are left out (skill `compare-annotations`) | yes | yes |
 | where the molecules of gene sets go (marker shares; skill `compare-annotations`) | yes | yes |
 | composition of a whole Sample | not yet | yes |
 | genes that differ between two regions (one ROI or a set of ROIs each) within each factor, with a volcano figure | yes | yes |
@@ -43,6 +44,7 @@ the scripts. The shares of factors across Samples need no punkst: they come from
 | the same test over spatial blocks of the sections, or from composition tables of regions | not yet | yes |
 | genes that differ between two groups of Samples within each factor, one region per Sample | yes | yes |
 | genes that differ between whole Samples, or within one cell type | not yet | yes |
+| how much of the change of each gene the label composition explains, between two regions or two groups of Samples | yes, from count tables | yes |
 
 When the user asks for a "not yet" row and only the scripts are there, say so in one sentence and offer what the
 scripts do. Do not compute a missing part, and no p-value, with code of your own: a test of your own would treat
@@ -164,6 +166,21 @@ section 3 (`beta` above 0 means higher in B, `fdr`, `low_n`, `absent_in`).
 - Before you report a gene, check that it points the same way in each Sample of a group (run pairs of Samples, or
   look at the gene on a map of each).
 - A region that holds other anatomy in one group shows the anatomy.
+
+**How much of a gene's change the composition explains.** A gene can differ between two groups because its labels
+take other shares of the tissue, or because the same labels express it more or less. This predicts each gene from the
+label shares alone, with one fixed gene profile per label, and gives the change that is left. The groups are two
+regions, or two groups of Samples. There is one method for both.
+
+- **Read the log2 change left first**, then `explained` = 1 - left² / change². It is squared, like R²: when half of
+  the change is left it reads 75 %, not 50 %.
+- With two or more Samples the gene profiles come from the other Samples in the two groups compared. With one Sample they
+  come from the tables of these two groups themselves, which flatters the prediction: read `explained` beside the value of
+  random labels. A further contrast does not change the profiles of another.
+- When a label both grows and expresses the gene more, the change left is too small: a part of the rate change is
+  credited to the composition. With few Samples per group the change left between groups of Samples is a little too
+  large.
+- No test is made. The numbers describe: never call a gene significant from them.
 
 ## 5 · What not to conclude
 
