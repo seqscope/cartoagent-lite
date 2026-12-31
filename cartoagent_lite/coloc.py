@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Provenance: moved 2026-12-02 from cartoagent cartoagent/coloc.py (MIT) at 4659b1c, unchanged in what it
-#   computes (tokens, windows, counts, nulls, pooling, interval, calls); that module was a rewrite of miniagent
-#   miniagent/coexp.py. cartoagent now takes this code from here through cartoagent/lite.py. New here: the area of
+#   computes (tokens, windows, counts, nulls, pooling, interval, calls); that module was a rewrite of earlier
+#   analysis code (not distributed). cartoagent now takes this code from here through cartoagent/lite.py. New here: the area of
 #   a region inside a window without shapely (clip_area, area_fn_of), the plain neighbours figure, its caption, the
 #   settings file and the script. See PROVENANCE.tsv.
 """coloc — do two labels sit next to each other more often than chance, region by region.
@@ -24,7 +24,7 @@ pixel. That is not what is counted here: what two labels share inside one pixel 
 The counting needs numpy and pandas only (no scipy). A caller reads the molecules and the regions and calls
 `tokens_from_molecules`, `region_tables`, `make_calls`; cartoagent's `plot coloc` reads `grid_table`.
 
-Ported from miniagent (miniagent/coexp.py and `ma coexp run`; PROVENANCE.tsv). Kept unchanged from that module:
+Ported from earlier analysis code (not distributed; PROVENANCE.tsv). Kept unchanged from that module:
 the pixel tokens of hard labels, the windows on the absolute grid and their order, the window gates, the pooling
 over windows, the window bootstrap and its draws (`boot_multipliers`), the percentile rule and the support rule.
 The soft tokens, the pixel-grid counting, the rings and the quasi-independence null follow the definitions that the
@@ -64,7 +64,7 @@ Expected counts
         needs at least four labels (`run_region`).
         The folds of one label are relative to each other: a label that sits with one strong partner has lower
         folds with every other label.
-  nbr   the earlier neighbourhood-ratio null of miniagent coexp.1, hard labels only: E_ab = T_a (n_b - [a = b]) /
+  nbr   the earlier neighbourhood-ratio null of the earlier code, hard labels only: E_ab = T_a (n_b - [a = b]) /
         (N - 1), T_a = all neighbours of a. Kept to compare with results made before the qi null.
 
 Self pairs (`self_null`, `cartoagent coloc --self`): one more row per label, a == b
@@ -89,7 +89,7 @@ Self pairs (`self_null`, `cartoagent coloc --self`): one more row per label, a =
   fills cells or forms a structure is always above x1. Compare labels with each other, and the disk with the
   ring; never a self fold with a cross-label fold. `make_calls` leaves self rows out.
 
-Pooling and interval (unchanged from miniagent)
+Pooling and interval (unchanged from the earlier code)
   A window where E_ab = 0 is left out of that pair. fold = sum_w (O_ab + O_ba) / sum_w (E_ab + E_ba); obs and exp
   in the table are half of those sums (the number of a-b pixel pairs, mass weighted). ci_lo, ci_hi: 2.5 and 97.5
   percentiles of the fold over `n_boot` (1000) resamples of the windows with replacement (seed 1; the same draws
@@ -166,7 +166,7 @@ MIN_WINDOW_TOKENS = 20
 MIN_WINDOW_AREA = 0.1          # fraction of the window area inside the region polygon
 MIN_CI_WINDOWS = 8
 N_BOOT, SEED = 1000, 1
-DIGITS = 2                     # decimals of token coordinates when a token is given its window (as miniagent)
+DIGITS = 2                     # decimals of token coordinates when a token is given its window (as the earlier code)
 EXPECT = ("qi", "nbr")
 SELF_NULLS = ("labelling", "csr")    # nulls of a label's pairs with itself (self_null); the module text has both
 IPF_TOL, IPF_MAX_ITER = 1e-12, 20000   # as the earlier analysis's own check of the fit
@@ -337,7 +337,7 @@ def make_tokens(x, y, count, ks, ps, labels=None, soft=True, pixel_um=PIXEL_UM):
     if g.empty:
         return pd.DataFrame({"ix": g["ix"], "iy": g["iy"], "token": np.zeros(0, object), "mass": g["m"]}), names
     if not soft:
-        # the pixel's top label: largest summed mass, ties to the lowest id (as miniagent factor_tokens)
+        # the pixel's top label: largest summed mass, ties to the lowest id (as the earlier factor_tokens)
         key = pd.MultiIndex.from_arrays([g["ix"].to_numpy(), g["iy"].to_numpy()]).factorize()[0]
         order = np.lexsort((g["k"].to_numpy(), -g["m"].to_numpy(), key))
         g = g.iloc[order]
@@ -514,7 +514,7 @@ def expected_qi(O, n, S, tol=IPF_TOL, max_iter=IPF_MAX_ITER):
 
 
 def expected_nbr(O, n):
-    """The neighbourhood-ratio expected counts of miniagent coexp.1 (one class of labels; hard tokens):
+    """The neighbourhood-ratio expected counts of the earlier code (one class of labels; hard tokens):
     E_ab = T_a (n_b - [a = b]) / (N - 1), T_a = sum over c of O_ac. O: (..., L, L), self pairs already removed."""
     O = np.asarray(O, float)
     n = np.asarray(n, float)
@@ -535,7 +535,7 @@ def window_stats(tokens, labels, radii=RADII, window_um=WINDOW_UM, pixel_um=PIXE
     (tokens with other labels are dropped). Returns a dict:
       bands      band_list(radii)
       windows    [{id, wx, wy, x0, y0, x1, y1, area, tokens, used}] for every window that holds tokens, sorted by
-                 (wx, wy) as miniagent sorts them (the bootstrap draws follow this order)
+                 (wx, wy) as the earlier code sorts them (the bootstrap draws follow this order)
       n_all      (windows, L) label mass per window;  n, O, E: the used windows only, O and E (W, bands, L, L)
       converged  share of qi fits that reached the tolerance
       too_few_labels  used windows where fewer than QI_MIN_LABELS labels have mass (qi: E = 0 there)
@@ -619,7 +619,7 @@ def window_stats(tokens, labels, radii=RADII, window_um=WINDOW_UM, pixel_um=PIXE
 # ---------------------------------------------------------------------------------------------- pooling
 
 def boot_multipliers(W, n_boot=N_BOOT, seed=SEED):
-    """(n_boot, W) window multiplicities of a with-replacement bootstrap; the same for a seed (as miniagent)."""
+    """(n_boot, W) window multiplicities of a with-replacement bootstrap; the same for a seed (as the earlier code)."""
     rng = np.random.default_rng(seed)
     if W == 0 or n_boot <= 0:
         return np.zeros((0, W))
@@ -637,7 +637,7 @@ def _log2(v):
 
 
 def _pct(a, q):
-    """nanpercentile over axis 0 without all-nan warnings (as miniagent)."""
+    """nanpercentile over axis 0 without all-nan warnings (as the earlier code)."""
     out = np.full(a.shape[1:], np.nan)
     if a.shape[0] == 0:
         return out

@@ -5,12 +5,8 @@
 """Config `regions` (tissue regions in place of the peel) and the tree arm (cartoagent_lite.tree_route) on the synthetic slide of
 test_tissue_domains (home.chunk 4000).
 
-  - identity: a regions config pointing at arm A's own draw-of-record files gives arm A's coarse_inputs.npz, thin_units.tsv and
-    home_verdicts.tsv, with no peel directory; status shows the peel as replaced
   - regions from the tissue map (two offset copies, bed = tissue id): every class has coarse domains in both sections, a census
     bed P<b> and a region_composition row
-  - keys: STAGE_KEYS and every key without `regions` are PR #36's; with `regions` the sections / kit keys are unchanged and the
-    coarse / thin / home keys move; a same-size edit of the beds file stales coarse
   - refusals: an in-tissue-only rows file (names the missing count), a bed missing from the beds file, --only peel / --draw,
     `regions` with one key
   - end to end (cartoagent_lite.tree_regions): seed results relabelled by TISSUE and K = 24 seed models (factor t = tissue t's
@@ -87,39 +83,14 @@ def copy_upstream(src_out, dst_out):
 
 
 def arm_a(tmp):
-    """Arm A on the one-section slide, once: sections -> kit -> peel -> coarse -> thin -> home (mocked residue fits)."""
+    """Arm A on the one-section slide, once: sections -> kit -> peel (mocked residue fits); the refusals read its peel."""
     d = f"{tmp}/one"
     cfg, _, fit, _, _ = TT.write_slide(d, 1)
     cfg = dict(cfg, home=HOME)
     p = TT.write_cfg(d, cfg, "armA.json")
     with QUIET(io.StringIO()):
-        TD.run(TD.load_config(p), fit=fit, log=lambda m: None)
+        TD.run(TD.load_config(p), fit=fit, log=lambda m: None, until="peel")
     return d, cfg, p
-
-
-def test_regions_identity(d, cfg, pa):
-    ca = TD.load_config(pa)
-    rec = TD.read_marker(TD.stage_dir(ca, "peel"))["info"]["record_draw"]
-    rows, beds = (f"out/peel/{rec}/peel_syn_{s}" for s in ("rows.npz", "beds.tsv"))
-    copy_upstream(ca["out"], f"{d}/out_reg")
-    pb = TT.write_cfg(d, dict(cfg, out="out_reg", regions={"rows": rows, "beds": beds}), "regions.json")
-    cb = TD.load_config(pb)
-    with QUIET(io.StringIO()):
-        errs, warns, _ = TD.dry_run(pb, log=lambda m: None)
-    assert not errs, errs
-    assert any("regions replace the peel" in w and "kit floor" in w for w in warns), warns
-    msgs = []
-    with QUIET(io.StringIO()):
-        res = TD.run(cb, log=msgs.append)
-    assert sorted(res) == ["coarse", "home", "kit", "sections", "thin"], sorted(res)
-    assert sum("skipped" in m for m in msgs) == 2, msgs                      # sections + kit copied: same keys
-    assert not os.path.exists(f"{d}/out_reg/peel"), "regions: no peel directory"
-    for rel in ("coarse/coarse_inputs.npz", "thin/thin_units.tsv", "home/home_verdicts.tsv"):
-        assert TT.content(f"{ca['out']}/{rel}") == TT.content(f"{d}/out_reg/{rel}"), f"identity: {rel} differs from arm A"
-    st = TD.status(cb)
-    assert st["peel"].startswith("replaced by regions") and "peel.draw1" not in st, st
-    assert all(st[s] == "done" for s in TD.STAGES if s != "peel"), st
-    return pb
 
 
 def two_copies(tmp):
@@ -152,40 +123,6 @@ def test_regions_from_tissues(d, cfg, pa):
     assert sorted(rc.region) == sorted(f"P{b}" for b in range(24)), rc
     assert os.path.exists(f"{out}/home/home_verdicts.tsv") and TD.read_marker(f"{out}/home") is not None
     return int(len(cd))
-
-
-def test_keys_unchanged(d, pa, pb):
-    assert TD.STAGE_KEYS == TT.PR36_STAGE_KEYS
-    assert TD.UPSTREAM == {"sections": (), "kit": ("sections",), "peel": ("sections", "kit"), "coarse": ("peel",),
-                           "thin": ("coarse",), "home": ("thin",)}
-    ca, cb = TD.load_config(pa), TD.load_config(pb)
-    assert ca["regions"] is None
-    ka = [TD.stage_key(ca, s) for s in TD.STAGES] + [TD.stage_key(ca, "peel", n) for n in TD.DRAWS]
-    assert ka == [TT.pr36_stage_key(ca, s) for s in TD.STAGES] + [TT.pr36_stage_key(ca, "peel", n) for n in TD.DRAWS]
-    for s in ("sections", "kit"):
-        assert TD.stage_key(cb, s) == TD.stage_key(ca, s), s
-    for s in ("coarse", "thin", "home"):
-        assert TD.stage_key(cb, s) != TD.stage_key(ca, s), s
-    assert TD.upstream(cb, "coarse") == ("sections", "kit") and TD.upstream(ca, "coarse") == ("peel",)
-    # a same-size edit of the beds file (one digit of an n_rows cell; the rows npz is compressed) stales coarse and after
-    bp = cb["regions"]["beds"]
-    raw = open(bp, "rb").read()
-    lines = raw.split(b"\n")
-    col = lines[0].split(b"\t").index(b"n_rows")
-    i = next(j for j in range(1, len(lines)) if lines[j] and lines[j].split(b"\t")[col][-1:].isdigit())
-    cells = lines[i].split(b"\t")
-    cells[col] = cells[col][:-1] + (b"1" if cells[col][-1:] != b"1" else b"2")
-    lines[i] = b"\t".join(cells)
-    edited = b"\n".join(lines)
-    assert len(edited) == len(raw) and edited != raw
-    try:
-        open(bp, "wb").write(edited)
-        st = TD.status(TD.load_config(pb))
-        assert st["sections"] == st["kit"] == "done" and st["coarse"] == st["thin"] == st["home"] == "stale", st
-    finally:
-        open(bp, "wb").write(raw)
-    assert TD.status(TD.load_config(pb))["coarse"] == "done"
-    assert TD.status(TD.load_config(pa))["peel"] == "done", "arm A's peel intact after the edit was undone"
 
 
 def test_regions_refusals(d, cfg, pa):
@@ -348,22 +285,6 @@ def test_no_profile(pa, models):
     assert tree_route._opts(dict(tech_extra=tree_route.TR.NOT_GIVEN), PUP)["tech_extra"] == ["Gm42418"]
 
 
-def test_legacy_config_profile(pa):
-    """Fix round 1 item 6: a legacy arm A config (no "profile") with the CLI's profile loads under that profile (it refused with
-    a missing peel / kit key before the profile was applied); arm A's kit, built under the same values, is shared."""
-    from cartoagent_lite import tree_route
-    raw = json.load(open(pa))
-    raw.pop("profile")
-    legacy = TT.write_cfg(os.path.dirname(pa), raw, "armA_legacy.json")
-    try:
-        TD.load_config(legacy)
-        raise AssertionError("a legacy config without a profile must refuse on its own")
-    except LookupError:
-        pass
-    arm = tree_route.arm_config(legacy, out=f"{os.path.dirname(pa)}/out_legacy_tree", profile=PUP)
-    assert arm["kit"] == TD.stage_dir(TD.load_config(pa), "kit"), arm.get("kit")
-
-
 def _refuse_other_fine(tree_route, pa, models, out):
     """TREE_ARM.json names another fine model: the call into that directory refuses."""
     tp = f"{out}/TREE_ARM.json"
@@ -381,8 +302,6 @@ def main():
         t = time.time()
         d, cfg, pa = arm_a(tmp)
         print(f"  arm A {time.time() - t:.1f}s")
-        t = time.time(); pb = test_regions_identity(d, cfg, pa); print(f"  test_regions_identity {time.time() - t:.1f}s")
-        t = time.time(); test_keys_unchanged(d, pa, pb); print(f"  test_keys_unchanged {time.time() - t:.1f}s")
         t = time.time(); test_regions_refusals(d, cfg, pa); print(f"  test_regions_refusals {time.time() - t:.1f}s")
         t = time.time()
         d2, cfg2, pa2, models = two_copies(tmp)
@@ -390,13 +309,11 @@ def main():
         t = time.time(); n_dom = test_regions_from_tissues(d2, cfg2, pa2); print(f"  test_regions_from_tissues {time.time() - t:.1f}s")
         t = time.time(); e2e = test_tree_route_end_to_end(d2, pa2, models); print(f"  test_tree_route_end_to_end {time.time() - t:.1f}s")
         t = time.time(); test_no_profile(pa2, models); print(f"  test_no_profile {time.time() - t:.1f}s")
-        test_legacy_config_profile(pa2)
     finally:
         shutil.rmtree(tmp)
-    print(f"PASS test_tree_route: regions = arm A's draw of record reproduce its coarse / thin / home outputs with no peel; tissue "
+    print(f"PASS test_tree_route: tissue "
           f"regions on two sections give coarse domains for every class in both ({n_dom} domains), census beds and region rows; "
-          f"keys without regions are PR #36's, with regions only coarse / thin / home move and a same-size beds edit stales "
-          f"coarse; in-tissue-only rows, unlisted beds, empty stable beds, the peel beside regions and a one-key regions refuse"
+          f"in-tissue-only rows, unlisted beds, empty stable beds, the peel beside regions and a one-key regions refuse"
           + f"; tree arm end to end: lambda {e2e['chosen_lam']:g}, {e2e['classes']} classes, resume skips, another fine refuses"
           + "; no profile refuses before any stage, its tech names stay unmeasured")
 

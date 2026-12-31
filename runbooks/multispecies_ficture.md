@@ -17,8 +17,8 @@
 
 # Running FICTURE2 / cartloader on a multi-species Stereo-seq experiment
 
-An operational runbook, written from a four-chip Stereo-seq run in which two species were
-present on the same chips. It is organised around the failures rather than the happy path,
+An operational runbook, written from Stereo-seq runs on chips that carried two
+species. It is organised around the failures rather than the happy path,
 because on this pipeline **almost nothing fails loudly**: the expensive mistakes returned
 exit code 0, wrote plausible outputs, and were only caught by an independent check.
 
@@ -39,18 +39,13 @@ where no name exists. For `bgi_stereoseq` this is hardcoded, and the code says w
 
 That is correct for one species. For two it **sums orthologous genes into one feature**.
 
-Measured on a human (GENCODE) + quail (NCBI RefSeq) barnyard:
-
-| | count |
-|---|---|
-| gene_ids in the GEF | 74,787 (all unique) |
-| unique gene_names | 61,151 |
-| **keys shared between species** | **13,116** |
-| share of counts on shared keys | **70%** (whole-chip), 56–72% (single-species crops) |
+In a barnyard reference with two species the gene ids are all unique, but the gene names
+are not: **the keys shared by both species** are far fewer than the genes, yet they can carry
+most of the counts of a chip.
 
 The mechanism has a second wrinkle worth knowing: **NCBI RefSeq GTFs frequently carry no
 `gene_name` attribute at all**, so those features key on `gene_id`. The universe ends up
-*mixed*: one species appears as symbols (`TSPAN6`), the other as ids (`LOC146757432`). A
+*mixed*: one species appears as symbols (`TSPAN6`), the other as ids (`LOC100000001`). A
 collision then happens whenever one species' `gene_name` equals the other's `gene_id`.
 
 ### Consequences, in the order you will meet them
@@ -97,7 +92,7 @@ wrong.
 Phase B must **abort if nothing maps**. An all-unmapped rename is precisely the case where
 ingest silently fell back to `gene_name`, and a silent no-op there costs you the entire run.
 
-Prefixing to `human.SOX2` / `quail.LOC146757432` buys three things beyond correctness:
+Prefixing to `speciesA.SOX2` / `speciesB.LOC100000001` buys three things beyond correctness:
 species is visible in every factor's top-gene list; the FICTURE feature filter becomes a
 prefix match instead of a 60k-line list; and a downstream reader cannot mistake one for the
 other. **Remember to prefix the include-list too** — an unprefixed list against prefixed
@@ -127,7 +122,7 @@ error anywhere.
 
 One build passed **by accident of source conventions**: GENCODE uses versioned accessions
 (`ENSG00000000003.16`), RefSeq uses bare symbols (`ARMC4`). Two RefSeq annotations would
-collide outright, and the *names* of those very two already collide 12,750 times.
+collide outright, and their gene *names* can collide too.
 
 **Do:** extract `gene_id` per species prefix and abort the build on any intersection. It
 costs seconds and it runs before a multi-hour index build.
@@ -154,13 +149,13 @@ anything. Three masks are available and each fails differently:
 
 | mask source | failure |
 |---|---|
-| matrix tissue cut (MID density) | a diffuse background "lawn" **fuses** sections — on one chip 43% of bins carried ≥1 MID and every section merged into a single blob at *any* threshold |
+| matrix tissue cut (MID density) | a diffuse background "lawn" **fuses** sections — when most bins carry at least one MID, every section merges into a single blob at *any* threshold |
 | nuclei/cellbin centroids | binary opening on a sparse point support **shreds** thin appendages off sections |
 | vendor tissue-cut image mask | correct outlines, but **fuses sections that touch** |
 
-No single threshold fixes both directions, and the measurement shows why: on one chip real
-neighbouring sections were ≥846 µm apart while fragments sat 56–177 µm off their parent; on
-another, real neighbours were only ~200 µm apart. **The distributions overlap between chips**,
+No single threshold fixes both directions: real neighbouring sections can be far apart on
+one chip and close together on another, while fragments sit close to their parent. **The
+distributions overlap between chips**,
 so any global distance or area cut that repairs one breaks the other.
 
 ### The recipe that worked
@@ -182,20 +177,19 @@ so any global distance or area cut that repairs one breaks the other.
    Single-linkage because a section broken into a chain of six pieces rejoins without any
    pairwise distance spanning the whole section.
 
-Validated against a hand-curated grouping of one chip: **1770/1770 pairwise agreement**, all
-groups identical, not merely the same count. Per-chip thresholds came out 430 / 205 / 58 /
-50 µm — a five-fold spread, which is the argument against a global constant.
+Validated against a hand-curated grouping: every pairwise agreement held and all groups were
+identical, not merely the same count. Per-chip thresholds can differ several-fold, which is
+the argument against a global constant.
 
 ### Checks that caught real errors
 
-- **Report the fraction of signal inside sections.** It rose 78% → 91% and 67% → 77% when the
-  mask improved. A segmentation that "looks cleaner" while discarding tissue is worse.
+- **Report the fraction of signal inside sections.** It rose when the mask improved. A segmentation that "looks cleaner" while discarding tissue is worse.
 - **A section can carry tissue and nuclei and zero transcripts.** Emit a third
   `undetermined` class rather than forcing a binary call; folding it into the majority
   invents a section and biases whatever you compute from the class.
-- **Validate the count against an independent source.** A collaborator's own count of
-  sections mounted was ~half what detection reported, which is how the over-segmentation was
-  discovered at all. Detection agreeing with itself is not evidence.
+- **Validate the count against an independent source.** A count of mounted sections from an
+  independent source can be well below what detection reports, which is how an
+  over-segmentation is found. Detection agreeing with itself is not evidence.
 - **Watch which ids you are comparing.** Detection order and the plotted, reordered ids are
   different numbering. An early analysis paired them wrongly and produced a plausible,
   entirely artefactual statistic.
@@ -211,8 +205,8 @@ removes that annotation artefact without touching the reference, leaving the con
 floor that genuinely has to be subtracted.
 
 **Chips lacking the second species are the cross-mapping floor** — but verify that they
-really lack it. One designated negative control turned out to carry two sections of the other
-species, found by per-section attribution and later confirmed independently. Taking its
+really lack it. A designated negative control can carry sections of the other species,
+which per-section attribution finds and an independent check confirms. Taking its
 chip-level average as the floor would have folded real signal into the floor, silently.
 
 **Derive the floor from sections attributed to the expected species, not from a chip
@@ -222,7 +216,7 @@ Report the margin, not just the call. A cut at 0.5 sitting in an empty gap 0.5 w
 different claim from one sitting on a knife edge, and plotting it makes that checkable.
 
 One check that does **not** discriminate, recorded so it is not retried: the exonic fraction
-*of the cross-species signal itself* is ~0.87–0.90 in both classes. It confirms the floor is
+*of the cross-species signal itself* is about the same in both classes. It confirms the floor is
 conserved-CDS rather than intronic artefact, and says nothing about tissue vs artefact. Gene
 *identity* does — a hotspot is a handful of conserved housekeepers; real tissue is thousands
 of genes, and its top list matches a known-positive section's rather than the same chip's
@@ -232,22 +226,22 @@ background.
 
 ## 5. Runtime: measure per stage, do not trust a projection
 
-A runtime estimator projected ~33 h for a sweep that measured **~95 min** — 20× hot. The
-cause is instructive: its dominant anchor was a *fixed per-cohort cost* taken from a
-30-section cohort, and it never scaled down to a 2-section one. It also had **no model at all
-for the tiling stage**, which turned out to be the largest measured cost.
+A runtime estimator can be off by a large factor. The cause is instructive: one whose
+dominant anchor was a *fixed per-cohort cost* taken from a large cohort never scaled down to
+a small one, and it had **no model at all for the tiling stage**, which turned out to be the
+largest measured cost.
 
 **Do:** anchor on the `mk/*.done` marker mtimes of a real run. They give per-stage wall clock
 for free and they are the same markers that make a resume work.
 
-Measured shape for one cohort (2 chips, one hex width, four factor counts):
+What each stage grows with:
 
-| stage | wall | scaling driver |
-|---|---|---|
-| ingest (`gef2gem` → `sge_convert`) | 55 min | per chip × UMI |
-| FICTURE2 multi (prepare + train) | 71 min | cohort data volume × widths |
-| FICTURE2 cells | 15 min | cohort |
-| `run_cartload2` (pmtiles + catalog) | 127 min | per chip × model |
+| stage | scaling driver |
+|---|---|
+| ingest (`gef2gem` → `sge_convert`) | per chip × UMI |
+| FICTURE2 multi (prepare + train) | cohort data volume × widths |
+| FICTURE2 cells | cohort |
+| `run_cartload2` (pmtiles + catalog) | per chip × model |
 
 Name the driver per stage rather than scaling the total. Widths and factor counts do not
 scale the same way: `multi_prepare` is per (cohort, width), so more factor counts are nearly

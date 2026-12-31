@@ -3,8 +3,8 @@
 #   bulk profiles, similarity and the sex tables) are moved from cartoagent cartoagent/samplestats.py, and
 #   what the strip plot shows (group_order, pick_contrast, pick_factors, stat_text, the drawing) from
 #   cartoagent/commands/_plot/da.py, MIT, at 5aa9141. Transform: adapt (the tests are stat_tests.py's; errors of
-#   the script are SamplesError). Their own sources: an earlier private project, scripts/ms_condition_shift.py,
-#   ms_replicates.py and ms_bulk_markers.py, and miniagent compare-conditions/scripts/composition_shift.py. The
+#   the script are SamplesError). Their own sources: earlier analysis code
+#   (not distributed). The
 #   opening of a Multi-sample dataset, the Sample sheet file, the profile figure, the captions, the settings
 #   files and the script are new. See PROVENANCE.tsv.
 """samples — compare the Samples of a Multi-sample dataset: one Sample is one observation.
@@ -64,10 +64,10 @@ if not _MISSING:
 
     from cartoagent_lite import stat_tests as stats
 
-PSEUDO = 1e-5          # share pseudocount of the log2 fold of medians (ms_condition_shift.py PSEUDO)
-LOG_PSEUDO = 1e-5      # share pseudocount of the log10 share in the replicate ICC (ms_replicates.py)
-FOLD_PSEUDO_PCT = 1e-3  # pseudocount, in %, of the replicate folds (ms_replicates.py)
-COV_CLIP = 1e-4        # covariate share clipped to [1e-4, 1 - 1e-4] before the logit (ms_replicates.py)
+PSEUDO = 1e-5          # share pseudocount of the log2 fold of medians (as the earlier code)
+LOG_PSEUDO = 1e-5      # share pseudocount of the log10 share in the replicate ICC (as the earlier code)
+FOLD_PSEUDO_PCT = 1e-3  # pseudocount, in %, of the replicate folds (as the earlier code)
+COV_CLIP = 1e-4        # covariate share clipped to [1e-4, 1 - 1e-4] before the logit (as the earlier code)
 REST = "rest"
 
 # Thresholds, with the values cartoagent uses. The first two are conventions; the others were chosen by the
@@ -76,7 +76,7 @@ ABUNDANCE = dict(q_max=0.05, min_log2fc=1.0, min_share=0.02, min_fold=2.0, icc_m
                  section_fold=5.0, covariate_r=0.8, replicate_min_pct=0.1, n_perm=20000, icc_perm=5000, seed=0)
 PROFILE = dict(top=20, min_per10k=2.0, male_y_cpm=5.0, female_y_cpm=0.5)
 
-# Pan-tissue lineage markers of the profile (ms_bulk_markers.py DEFAULT); matched without regard to case.
+# Pan-tissue lineage markers of the profile (the earlier code's default); matched without regard to case.
 DEFAULT_MARKERS = ("EPCAM CDH1 KRT7 KRT8 KRT18 KRT19 KRT5 KRT14 TP63 SOX2 NKX2-1 NAPSA SFTPC SFTPB ABCA3 AGER "
                    "HOPX MUC5AC MUC5B MUC1 CDX2 HNF4A HNF1B PAX8 WT1 GATA3 ESR1 PGR AR KLK3 NKX3-1 MLANA PMEL "
                    "SOX10 TYR ALB CHGA SYP INSM1 ASCL1 MKI67 TOP2A PTPRC CD3E MS4A1 CD68 COL1A1 PECAM1 VIM "

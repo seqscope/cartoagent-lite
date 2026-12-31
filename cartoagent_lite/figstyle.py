@@ -615,7 +615,7 @@ def dot_matrix(ax, color, size, vmax=None, smax=1.0, cell_mm=3.0, cmap_name=DIV_
     `color` (log2 enrichment; diverging map centred at 0, +-vmax, default the 98th percentile of |color|
     and at least 1; values beyond take the end colours; vmin: a sequential range vmin..vmax instead). Dot
     area grows with `size` / smax (share in [0, 1] by default; a dot of `smax` fills a `cell_mm` cell):
-    scale "sqrt" (default, the manuscript convention: area ~ sqrt(share), so small shares stay visible),
+    scale "sqrt" (default: area ~ sqrt(share), so small shares stay visible),
     "linear" (area ~ share) or "log1p" (area ~ log(1 + share / s0), see dot_area_fraction). NaN cells are left
     empty. Returns (scatter, to_s, vmax): to_s maps a size value to the scatter `s` (points^2), for
     `size_legend` / `size_handles`."""

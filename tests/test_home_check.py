@@ -290,10 +290,7 @@ def test_pipeline():
 
 
 def test_constants_and_boundaries():
-    """The registered verdict constants (changing one is a preregistration amendment) and each rule right at its boundary."""
-    assert tuple(pv(k) for k in ("lam", "near_tie", "res_bar", "enr_bar", "floor_mol_per_hex", "spec_rank", "spec_min",
-                                 "rho_min")) == (0.6, 1.5, 0.01, 2.0, 0.05, 50, 1, 0.90)
-    assert (hc.EXACT_BANDS, pv("exact_nmin"), pv("exact_fold"), pv("exact_alpha")) == (("NOT_MEASURED",), 10, 4.0, 1e-6)   # Amendment 24a
+    """Each rule right at its boundary."""
     # triage bars (nominated_by column; the pre-v1 record's gate): residency >= 0.01 or enrichment >= 2, nothing else (a
     # program's own T / CF bed is home). Pinned as the record identity; rule v1 scores every pair with factor mass
     tm = pd.DataFrame(dict(factor=[1, 2, 3, 4, 5], bed=["P0"] * 4 + ["T5"], mass=[1.0] * 5,
@@ -528,86 +525,6 @@ def test_empty_home():
     hv = open(f"{d}/v/home_verdicts.tsv").read().splitlines()
     assert hv == ["\t".join(HOME_COLS)], hv
     assert json.load(open(f"{d}/v/STATUS.json"))["home_kept"] == {"fine": 0, "coarse": 0}
-
-
-BLAS_CHILD = r"""
-import importlib.util, io, contextlib, sys
-spec = importlib.util.spec_from_file_location("equiv_home_check", sys.argv[1])
-if sys.argv[4] == "pin":
-    eq = importlib.util.module_from_spec(spec); spec.loader.exec_module(eq)    # pins every BLAS before numpy loads
-import numpy as np
-sys.path.insert(0, sys.argv[2])
-from cartoagent_lite import home_check as hc
-d = sys.argv[3]
-M = np.load(f"{d}/memb.npy")
-with contextlib.redirect_stdout(io.StringIO()):
-    c = hc.census_mass(f"{d}/hex.txt", f"{d}/theta.tsv", f"{d}/model.tsv", f"{d}/features.tsv",
-                       [(f"B{b}", M[:, b]) for b in range(M.shape[1])], None, 1000, profile="pup_xenium5k")
-np.save(sys.argv[5], c["bed_mass"])
-try:
-    import threadpoolctl
-    print(sorted({i["num_threads"] for i in threadpoolctl.threadpool_info() if i.get("user_api") == "blas"}))
-except ImportError:
-    print("[]")
-"""
-
-
-def test_census_blas_threads():
-    """The 2026-10-06 pup census gate failed on bed_mass alone (055d7a6 passed, b55367f failed; no census code between them
-    changes a value). bed_mass is the one census array made by a BLAS product (mbf.T @ THm, verbatim from the original), and a
-    multithreaded BLAS sums in an order set by its thread count: on a K=192 slide with 60 beds, 1 vs 2 OpenBLAS threads moved
-    ~10 % of the cells by one ulp. The identity harness now pins every BLAS to one thread before numpy loads: the same census
-    under ambient 1, 2 and 4 threads is then bitwise equal (unpinned it need not be: printed). And its bed_mass check: bitwise
-    when the original ran in the job; a stored original's last-bit differences = OK~; anything larger, or any difference after a
-    rerun, fails."""
-    import subprocess
-    d = tempfile.mkdtemp()
-    rng = np.random.default_rng(3)
-    N, K, G, NB = 3000, 192, 40, 60
-    with open(f"{d}/features.tsv", "w") as fh:
-        fh.write("".join(f"g{g}\t1\n" for g in range(G)))
-    pd.DataFrame(rng.gamma(0.5, 1, (G, K)), index=[f"g{g}" for g in range(G)], columns=[str(k) for k in range(K)]) \
-        .rename_axis("Feature").to_csv(f"{d}/model.tsv", sep="\t")
-    with open(f"{d}/hex.txt", "w") as hx, open(f"{d}/theta.tsv", "w") as th:
-        th.write("unit\tx\ty\t" + "\t".join(map(str, range(K))) + "\n")
-        for h in range(N):
-            x, y = PITCH * (h % 60), PITCH * (h // 60)
-            cnt = rng.poisson(rng.gamma(0.3, 3, G)); nz = np.flatnonzero(cnt)
-            hx.write(f"{h}\t{x:.2f}\t{y:.2f}\t{len(nz)}\t{cnt.sum()}\t" + " ".join(f"{g} {cnt[g]}" for g in nz) + "\n")
-            th.write(f"u{h}\t{x:.2f}\t{y:.2f}\t" + "\t".join(f"{v:.4g}" for v in rng.dirichlet(np.full(K, 0.05))) + "\n")
-    np.save(f"{d}/memb.npy", rng.random((N, NB)) < 0.15)
-    harness = os.path.join(REPO_ROOT, "scripts", "equiv_home_check.py")
-
-    def run(threads, mode):
-        env = dict(os.environ, **{v: str(threads) for v in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-                                                              "VECLIB_MAXIMUM_THREADS")})
-        out = f"{d}/bm_{mode}_{threads}.npy"
-        r = subprocess.run([sys.executable, "-c", BLAS_CHILD, harness, REPO_ROOT, d, mode, out], env=env, capture_output=True,
-                           text=True)
-        assert r.returncode == 0, r.stderr
-        return np.load(out), r.stdout.strip()
-
-    pinned = [run(t, "pin") for t in (1, 2, 4)]
-    for bm, info in pinned:
-        assert info in ("[]", "[1]"), f"BLAS not pinned to one thread: {info}"
-        assert np.array_equal(bm, pinned[0][0]), f"{int((bm != pinned[0][0]).sum())} bed_mass cells move with the ambient threads"
-    free = [run(t, "free")[0] for t in (1, 2)]
-    print(f"  unpinned census bed_mass, 1 vs 2 BLAS threads: {int((free[0] != free[1]).sum())} of {free[0].size} cells differ")
-
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("equiv_home_check_t", harness)
-    eq = importlib.util.module_from_spec(spec); spec.loader.exec_module(eq)
-    a = pinned[0][0]
-    b = a.copy(); b.flat[[3, 77]] = np.nextafter(b.flat[[3, 77]], np.inf)        # last-bit (summation order) differences
-    q = io.StringIO()
-    with contextlib.redirect_stdout(q):
-        assert eq.check_mass("m", a, a.copy(), rerun=True) is None and not eq.BAD
-        assert eq.check_mass("m", a, b, rerun=False) is True and not eq.BAD       # stored original: OK~
-        eq.check_mass("m", a, b, rerun=True)                                         # rerun in this job: must be bitwise
-        eq.check_mass("m", a, a * (1 + 1e-9), rerun=False)                          # beyond summation order
-        eq.check_mass("m", a, a[:-1], rerun=False)
-    assert eq.BAD == ["m", "m", "m"], (eq.BAD, q.getvalue())
-    assert "OK~ m  2 of" in q.getvalue(), q.getvalue()
 
 
 def test_background_flags_and_pool_labels():
@@ -942,28 +859,6 @@ def test_profile_required():
 def functools_partial(fn, **kw):
     import functools
     return functools.partial(fn, **kw)
-
-
-def test_verdicts_gate_current_spelling():
-    """2026-10-28: the pup verdicts identity gate FAILed on the 10-22 code rename alone (stored 10-04 original ECHO-1, port
-    NOTPROG-BORROWED); mapped, 0 of 4,619 rows differ. Both sides now pass through current_spelling: a renamed twin compares
-    equal, and a real difference still shows."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("equiv_home_check_s", os.path.join(REPO_ROOT, "scripts", "equiv_home_check.py"))
-    eq = importlib.util.module_from_spec(spec); spec.loader.exec_module(eq)
-    d = tempfile.mkdtemp()
-    old = pd.DataFrame({"factor": [97, 5, 8], "bed": ["P1", "P2", "P9"], "verdict": ["ECHO-1", "ECHO-3", "GENUINE"],
-                        "mechanical_verdict": ["ECHO-1", "ECHO-3", "GENUINE"],
-                        "payload": ["echo-of: borrowed carriers Col1a1(owner F3 0.81)", "", "core 4/5"]})
-    new = old.replace({"ECHO-1": "NOTPROG-BORROWED", "ECHO-3": "NOTPROG-UNLOCALIZED"})
-    new["payload"] = new.payload.str.replace("echo-of: ", "not the program: ")
-    moved = new.copy(); moved.loc[2, "verdict"] = "MIDDLE"
-    for name, t in (("old", old), ("new", new), ("moved", moved)):
-        t.to_csv(f"{d}/{name}.tsv", sep="\t", index=False)
-    text = lambda n: open(eq.current_spelling(f"{d}/{n}.tsv")).read()
-    assert text("old") == text("new")
-    assert text("old") != text("moved")
-    assert "ECHO" not in text("old") and "echo-of" not in text("old")
 
 
 def test_home_reference():

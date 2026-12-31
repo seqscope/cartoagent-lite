@@ -728,11 +728,11 @@ def plot_dotplot(tab, title="", vlim=VLIM, cell_mm=CELL_MM, size_scale="sqrt", s
                  font_size=6.5, hdr_pad=0.0, size_title=SIZE_TITLE, cbar_title=CBAR_TITLE, block_title_align="left",
                  theme_headings="raise", theme_font_pt=None, theme_valign="edge", theme_wrap="auto",
                  style=None, warn=_note, scope_words=None):
-    """Draw the manuscript dot plot from a tidy table (TIDY_COLS; order of first appearance = order of blocks,
+    """Draw the multi-method dot plot from a tidy table (TIDY_COLS; order of first appearance = order of blocks,
     rows within a block, genes and themes). Returns (fig, info) with info {width_mm, height_mm, genes, themes,
     blocks: [(title, [labels])], side_legend}.
 
-    Layout (ported from the Fig. 2b dot plot): one axes per block, stacked with a 4.2 mm gap; a bold block title
+    Layout (ported from an earlier dot-plot script): one axes per block, stacked with a 4.2 mm gap; a bold block title
     above each block at the left edge; row labels with a colour chip beside them; theme brackets and headers above
     the first block (a header that does not fit wraps once, then shrinks to >= 4.6 pt; hdr_pad = mm of free space
     required around each header) and light separators between themes; italic gene names rotated under the last

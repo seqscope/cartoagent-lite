@@ -97,6 +97,6 @@ cartoagent's own `AGENTS.md` (one folder up) comes first, unless the user asks f
 ## Development
 
 - Tests are standalone scripts: `python3 tests/test_<name>.py`. Each must pass on Python 3.11 with numpy, scipy,
-  pandas, matplotlib and pyyaml, with no network and no punkst.
+  pandas, matplotlib and pyyaml, with no network and no punkst. Run scripts in the test with `tests/inprocess.py`.
 - After adding, renaming or removing a skill run `scripts/link-skills.sh`. A skill's front matter holds `name`
   (the folder name) and `description`.

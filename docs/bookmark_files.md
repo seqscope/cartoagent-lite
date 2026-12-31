@@ -14,9 +14,10 @@ things:
 | `read` | a Bookmark file becomes ROI files, a settings file, names and colours tables and a side file | none |
 | `script upload` / `script download` | the Playwright steps to open a file in CartoScope or save one, with no sign-in | the browser only |
 
-The site is `https://test.cartoscope.app`. One setting changes it: `CARTOAGENT_LITE_CARTOSCOPE_SITE`, or `--site`.
+The site is `https://main.cartoscope.app`. One setting changes it: `CARTOAGENT_LITE_CARTOSCOPE_SITE`, or `--site`.
 The skill is `skills/cartoscope-bookmark/` (commands in its `reference/lite.md`, settings keys in
-`reference/settings.md`). The file format was read off the test site on 2026-11-28, with no account.
+`reference/settings.md`). The file format was read off the test site on 2026-11-28, with no account; the main site gives a visitor the same
+files since December 2026.
 
 ## The settings file
 
@@ -91,7 +92,7 @@ Every key, default and refusal: `skills/cartoscope-bookmark/reference/settings.m
 `made_with` records what made the file, so that `check` can say whether the inputs changed:
 
 ```json
-"made_with": {"tool": "cartoagent-lite", "writer": 1, "site": "https://test.cartoscope.app",
+"made_with": {"tool": "cartoagent-lite", "writer": 1, "site": "https://main.cartoscope.app",
   "catalog": {"url": "https://cartostore.s3.amazonaws.com/<path>/catalog.yaml", "sha256": "..."},
   "settings_file": {"name": "igan_infiltrates.bookmark.yaml", "sha256": "..."},
   "settings": {"...": "the settings as written"},

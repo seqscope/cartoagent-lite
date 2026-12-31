@@ -135,5 +135,5 @@ Of the 57 high-severity gates that filter, refuse or label: 17 platform-specific
 - absolute molecule floors (min-count-train 20, gene >= 100, presence floor 0.05 mol/hex, rare-probe 0.005, NOT_MEASURED
   < 20 molecules, DENSE_FRAC 0.0678 x mean);
 - gene names in method code (TECH regex Rp/mt + Gm42418, the Gm\d+ fit mask, qc_checks Gm42418 / Mki67 / Malat1,
-  junction_call's F118 constants, factor_vet_driver's pup prose);
+  factor_vet_driver's pup prose);
 - presence rule fixed lines (3x, residency 1 % / enrichment 2x, V1 line 1.5-3, specific = top-50 fold change).

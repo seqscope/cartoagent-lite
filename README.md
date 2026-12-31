@@ -103,16 +103,16 @@ of it. The *User guide* above has the steps with pictures.
   script holds no links and no tests. Not tried: this ZIP in **Upload plugin** of Claude. Not checked: the
   labels of the plugin screens of ChatGPT.
 - **Which version a ZIP is.** The version names the commit the ZIP was made from: the version of
-  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.1+g1a2b3c4`. It
+  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.3+g1a2b3c4`. It
   stands in the name of the ZIP (with `-` for `+`), in the manifest inside it, and in the file `VERSION`
   inside it, which also gives the whole commit and its date. To see whether a ZIP is the latest, compare that
   commit with the newest one at <https://github.com/seqscope/cartoagent-lite/commits/main>. The script refuses
   to run while files have changes that are not committed; `--allow-uncommitted` makes a trial ZIP whose
-  version ends with `.dirty`, and `--version 0.2.1` sets a version by hand. Not tried: whether the upload of
+  version ends with `.dirty`, and `--version 0.2.3` sets a version by hand. Not tried: whether the upload of
   ChatGPT accepts a version with a plus sign; if it refuses one, use `--version`.
 - **Making a release.** Set the new version in `pyproject.toml` and `.antigravity-plugin/plugin.json` (a test
   checks that the two agree), commit, push, then tag that commit and push the tag:
-  `git tag v0.2.1 && git push origin v0.2.1`. GitHub then makes the release and attaches the plugin ZIP
+  `git tag v0.2.3 && git push origin v0.2.3`. GitHub then makes the release and attaches the plugin ZIP
   (`.github/workflows/release.yml`). It stops when the tag is not `v` plus the version of `pyproject.toml`.
 - To share or host the results of a large session, `report.py --compact` also writes `<name>-compact.zip`: the
   two pages, the notes, the tables and the preview of every figure (45 MB where the full ZIP of the
@@ -417,8 +417,8 @@ https://github.com/seqscope/cartoagent-lite-docs.
 |---|---|---|
 | Conditional parity | The browser's Compare > Conditional grid reproduced headlessly (hard argmax over `{decode_id}_K1`). The browser capture files it was scored against are not distributed, so the study cannot be re-run from a fresh clone; the document is the record | `docs/conditional_parity.md` |
 | AppSync bookmark read | Captured GraphQL shapes; the bookmark read replayed headlessly as a guest | `docs/appsync_findings.md` · `cartoagent_lite/appsync.py` |
-| Sandbox bulk ROIs | Bulk upload, delete and rename through the Manage panel (now in production), replacing most file-input automation | `docs/sandbox_upload.md` |
-| Per-cell ROI verification | A dozen segmented cells whose automated reading needs a human eye, uploaded as titled ROIs, verdicts merged back by cell id | `runbooks/percell_roi_verification.md` · `cartoagent_lite/percell_rois.py` |
+| Bulk ROIs in the Manage panel | Bulk delete and rename through CartoScope's Manage panel, replacing most file-input automation | `docs/COMPAT.md` §1 · `js/cartoscope_roi_io.js` |
+| Per-cell ROI verification | A dozen segmented cells whose automated reading needs a human eye, uploaded as titled ROIs, verdicts merged back by cell id | `skills/cartoscope-roi-geojson/reference/lite.md` · `cartoagent_lite/percell_rois.py` |
 | Section identification | Sections on multi-section Xenium Prime and Stereo-seq slides found, rejoined, reviewed, pinned and mapped to reference ids | `runbooks/section_identification.md` · `cartoagent_lite/sections.py` |
 | Tissue domains | Three-layer domain map of a punkst slide from one config, fitted slide-wide and judged per section (P1 pup, VisiumHD E17 and Stereo-seq E18.5) | `runbooks/tissue_domains.md` · `cartoagent_lite/tissue_domains.py` · `scripts/tissue_domains/` |
 
@@ -457,7 +457,7 @@ Everything runs unconfigured except where a path or a tenant identifier is invol
 | `CARTOAGENT_LITE_STAGE` | which stage of a rendered fit sbatch runs: `prep`, `fit` or `all`; a prep stage inside a multi-task array is refused | `all` |
 | `CARTOAGENT_LITE_CACHE` | download cache for alias tables (`aliases/<catalog_id>/` under it) | `~/.cache/cartoagent_lite` |
 | `CARTOAGENT_LITE_TMPDIR` | scratch folder the fit harness passes to punkst as `--temp-dir`; point it at fast local disk | `<out_dir>/tmp` |
-| `CARTOAGENT_LITE_CARTOSCOPE_SITE` | the CartoScope site of Bookmark files (also `--site`) | `https://test.cartoscope.app` |
+| `CARTOAGENT_LITE_CARTOSCOPE_SITE` | the CartoScope site of Bookmark files (also `--site`) | `https://main.cartoscope.app` |
 | `CARTOAGENT_LITE` | the cartoagent-lite folder, for the `scripts/tissue_domains/*.sbatch` templates | none: the templates stop without it |
 
 The two AppSync values may instead live in an untracked `local/appsync.json`
@@ -478,8 +478,8 @@ python3 cartoagent_lite/bookmark_file.py check data/examples/igan_infiltrates.bo
 python3 cartoagent_lite/bookmark_file.py read downloaded.json -o back/session
 ```
 
-The site is https://test.cartoscope.app for now; one setting changes it (`CARTOAGENT_LITE_CARTOSCOPE_SITE` or
-`--site`). Two limits of that build are stated, not worked around: rotation and flip are not restored from a file,
+The site is https://main.cartoscope.app; one setting changes it (`CARTOAGENT_LITE_CARTOSCOPE_SITE` or
+`--site`). Two limits of CartoScope are stated, not worked around: rotation and flip are not restored from a file,
 and a file whose Dataset was changed by hand opens without a warning (the writer builds every link from one
 `catalog.yaml`, and `check` reports such a file). Details: `docs/bookmark_files.md`; the skill is
 `cartoscope-bookmark`.
@@ -1065,4 +1065,9 @@ packages have is kept once, here; cartoagent copies it and adds its own commands
 ## Licence and author
 
 MIT (`LICENSE`), the same licence as cartoagent. Primary author: ChangHee Lee.
+
+Some code comes from other projects under the MIT licence (cartloader's naming scheme and prompt texts in
+`cartoagent_lite/annotate_scheme.py`, and earlier analysis code by ChangHee Lee, not distributed); their copyright notices are in
+`THIRD_PARTY_NOTICES.md`. punkst, which cartoagent-lite downloads or finds when a step needs it, is not part of this
+package and has its own licence, CC BY-NC 4.0: it is for non-commercial use only (`THIRD_PARTY_NOTICES.md`).
 

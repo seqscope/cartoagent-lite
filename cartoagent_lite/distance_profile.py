@@ -2,7 +2,7 @@
 # Provenance: xform, Frame, Fields, structure_fields, Units, make_units, keep_units, subset_units, band_labels,
 #   parse_bands, band_index, band_profile and the draws of the shuffled null (shuffled_masks) are moved 2026-12-02
 #   from cartoagent cartoagent/profile_distance.py (MIT) at 4659b1c, which adapted an earlier private
-#   project, scripts/islet_distance.py. Transform: adapt (no scipy: the image steps are the numpy functions of ImageOps and
+#   project (not distributed). Transform: adapt (no scipy: the image steps are the numpy functions of ImageOps and
 #   can be handed in; counts are a dense array or whatever `matrix` builds; errors are DistanceProfileError).
 #   cartoagent now takes this code from here through cartoagent/lite.py and hands in scipy's image steps and sparse
 #   matrices. New here: ImageOps, structures from polygons, trend_table, the figures, captions, the settings file

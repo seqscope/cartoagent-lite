@@ -9,7 +9,6 @@ Run: python3 tests/test_explained.py   (needs numpy and pandas)
 
 import math
 import os
-import subprocess
 import sys
 import tempfile
 
@@ -386,8 +385,9 @@ def check_what_the_user_gives(tmp):
 
 
 def script(*argv):
-    r = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "cartoagent_lite", "explained.py"), *argv],
-                       capture_output=True, text=True)
+    """explained.py ARGV in this process (tests/inprocess.py)."""
+    import inprocess
+    r = inprocess.run("explained", argv)
     return r.returncode, r.stdout, r.stderr
 
 

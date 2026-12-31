@@ -30,6 +30,7 @@ sys.path.insert(0, REPO_ROOT)
 
 import pandas as pd  # noqa: E402
 
+import inprocess  # noqa: E402
 from cartoagent_lite import session_log as SL  # noqa: E402
 
 LITE = os.path.join(REPO_ROOT, "cartoagent_lite")
@@ -44,9 +45,14 @@ ONLY_LONG_TITLE = {("dotplot", None), ("sections", "detect"), ("sections", "poin
                    ("bookmark_file", "script download")}
 
 
-def script(name, *argv, cwd=TMP):
-    r = subprocess.run([sys.executable, os.path.join(LITE, name), *argv], capture_output=True, text=True, env=ENV,
-                       cwd=cwd)
+def script(name, *argv, cwd=TMP, fresh=False):
+    """A lite script run in this process (tests/inprocess.py), or as a new process with fresh=True: where the
+    process is the point (the file that says a run is going names the process; a run that fails)."""
+    if fresh:
+        r = subprocess.run([sys.executable, os.path.join(LITE, name), *argv], capture_output=True, text=True,
+                           env=ENV, cwd=cwd)
+    else:
+        r = inprocess.run(name, argv, cwd=cwd, env={"CARTOAGENT_LITE_INDEX": INDEX, "MPLBACKEND": "Agg"})
     return r.returncode, r.stdout, r.stderr
 
 
@@ -157,10 +163,10 @@ def check_a_run_that_fails():
     """No entry, and no empty numbered folder."""
     root = os.path.join(TMP, "results")
     before = (sorted(os.listdir(root)), len(SL.read_log(root)))
-    code, out, err = script("sankey.py", os.path.join(TMP, "none.tsv"), "--out-dir", "results", "--step", "bad")
+    code, out, err = script("sankey.py", os.path.join(TMP, "none.tsv"), "--out-dir", "results", "--step", "bad", fresh=True)
     assert code == 2 and err.startswith("error: ") and err.count("\n") == 1, err
     assert (sorted(os.listdir(root)), len(SL.read_log(root))) == before
-    code, out, err = script("sankey.py", "--no-such-option", "--out-dir", "results", "--step", "bad")
+    code, out, err = script("sankey.py", "--no-such-option", "--out-dir", "results", "--step", "bad", fresh=True)
     assert code == 2 and (sorted(os.listdir(root)), len(SL.read_log(root))) == before
 
 
@@ -542,7 +548,7 @@ def check_a_run_that_is_still_going():
     import socket
     tab = crosstab_file()
     root = os.path.join(TMP, "going")
-    code, out, err = script("sankey.py", tab, "--out-dir", "going", "--step", "first")
+    code, out, err = script("sankey.py", tab, "--out-dir", "going", "--step", "first", fresh=True)
     assert code == 0 and err == "", err
     assert not [n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]
     mine = os.path.join(root, f"{SL.RUNNING_PREFIX}{os.getpid()}.json")     # this test is "a run that is going"
@@ -551,7 +557,7 @@ def check_a_run_that_is_still_going():
                    "time": "2026-12-03T14:05:00+00:00"}, fh)
     assert [r["what"] for r in SL.running(root)] == ["step 7"]
     for argv in (["--out-dir", "going", "--step", "second"], ["--out-dir", os.path.join("going", "01-first")]):
-        code, out, err = script("sankey.py", tab, *argv)
+        code, out, err = script("sankey.py", tab, *argv, fresh=True)
         assert code == 0, err
         assert err.startswith(f"warning: another run is still going in ") and "(step 7, overlay.py, started 14:05)" \
             in err and "Run one step at a time" in err and err.count("\n") == 1, err
@@ -560,7 +566,7 @@ def check_a_run_that_is_still_going():
     assert [e["step"] for e in log] == [1, 2, 1]
     assert not any(SL.RUNNING_PREFIX in f["path"] for e in log for f in e["files"])
     # a run that fails clears its own file too
-    code, out, err = script("sankey.py", os.path.join(TMP, "no-such.tsv"), "--out-dir", "going", "--step", "bad")
+    code, out, err = script("sankey.py", os.path.join(TMP, "no-such.tsv"), "--out-dir", "going", "--step", "bad", fresh=True)
     assert code != 0 and len([n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]) == 1
     os.remove(mine)
     # left by a run that has ended (no such process): cleared, no warning
@@ -568,7 +574,7 @@ def check_a_run_that_is_still_going():
     gone.wait()
     with open(os.path.join(root, f"{SL.RUNNING_PREFIX}{gone.pid}.json"), "w", encoding="utf-8") as fh:
         json.dump({"pid": gone.pid, "host": socket.gethostname(), "script": "x.py", "what": "step 1"}, fh)
-    code, out, err = script("sankey.py", tab, "--out-dir", "going", "--step", "third")
+    code, out, err = script("sankey.py", tab, "--out-dir", "going", "--step", "third", fresh=True)
     assert code == 0 and err == "", err
     assert not [n for n in os.listdir(root) if n.startswith(SL.RUNNING_PREFIX)]
 

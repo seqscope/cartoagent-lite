@@ -28,6 +28,7 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import numpy as np  # noqa: E402
 
+import inprocess  # noqa: E402
 from cartoagent_lite import figstyle as fs  # noqa: E402
 from cartoagent_lite import plots as P  # noqa: E402
 
@@ -185,9 +186,12 @@ def check_script_end_to_end():
         }
         table_of = {"violin": "box", "ridge": "box", "points": "box"}
         for k, opts in calls.items():
-            cmd = [sys.executable, SCRIPT, k, t[table_of.get(k, k)], *opts, "--out-dir", res, "--step", k,
-                   "--title", f"A {k} plot", "--font-size", "8", "--width-mm", "110"]
-            pr = subprocess.run(cmd, capture_output=True, text=True, cwd=d)
+            argv = [k, t[table_of.get(k, k)], *opts, "--out-dir", res, "--step", k, "--title", f"A {k} plot",
+                    "--font-size", "8", "--width-mm", "110"]
+            if k == "bars":                     # once as a script; the other kinds in this process (tests/inprocess.py)
+                pr = subprocess.run([sys.executable, SCRIPT, *argv], capture_output=True, text=True, cwd=d)
+            else:
+                pr = inprocess.run("plots", argv, cwd=d)
             assert pr.returncode == 0, (k, pr.stderr)
             printed = [ln for ln in pr.stdout.splitlines() if ln.strip()]
             for end in (".png", ".pdf", ".caption.md"):
@@ -200,10 +204,10 @@ def check_script_end_to_end():
             log = [json.loads(ln) for ln in f if ln.strip()]
         assert [e["title"] for e in log][:2] == ["A bars plot", "A lines plot"]
         # a missing column: one sentence, exit 2
-        pr = subprocess.run([sys.executable, SCRIPT, "bars", t["bars"], "--label", "nope", "--value", "pct",
-                             "--out-dir", os.path.join(d, "x")], capture_output=True, text=True)
+        pr = inprocess.run("plots", ["bars", t["bars"], "--label", "nope", "--value", "pct",
+                                     "--out-dir", os.path.join(d, "x")])
         assert pr.returncode == 2 and pr.stderr.startswith("error: ") and "cell_type" in pr.stderr, pr.stderr
-        pr = subprocess.run([sys.executable, SCRIPT, "--help"], capture_output=True, text=True)
+        pr = inprocess.run("plots", ["--help"])
         assert pr.returncode == 0 and "sankey.py" in pr.stdout
     finally:
         shutil.rmtree(d, ignore_errors=True)

@@ -1,7 +1,6 @@
 <!-- provenance: authored 2026-08-10 (transform: author). Facts extracted from
      earlier analysis code by the same author (not distributed): MapLibre-not-Mapbox, Mapbox Draw plugin, coordinate transform, React fiber
-     keys, MUI DataGrid, pmpoint binary, image tags, punkst tarball; sandbox URL from
-     this repo's docs/sandbox_upload.md. Checklist per DESIGN §4. -->
+     keys, MUI DataGrid, pmpoint binary, image tags, punkst tarball. Checklist per DESIGN §4. -->
 
 # COMPAT — tested builds, tool versions, live-validation status
 
@@ -24,14 +23,17 @@ up to 2026-08.**
 | ROI upload input | `input[type="file"][accept*=".geojson"]` — a generic file-input selector can hit the alias-TSV input and fail silently | Upload UI rework |
 | Client-side ROI enrichment | ROI enrichment/Conditional **and ROI upload** are client-side page state computed from pmtiles — an uploaded ROI exists only in the page. The only thing that reaches AppSync GraphQL is bookmark save/read, and that path is **mapped** (`docs/appsync_findings.md`; read replayed headlessly, 582/582 identical) | Server-side ROI API appears |
 
-**★ 2026-08-10 (EDT) live observation: the sandbox toolbar HAS SHIPPED to production.**
-`test.cartoscope.app` now shows `Create | Upload | Manage | ROI Stats | Comparison` — the
-sandbox layout. Consequences: the `.geojson` file input exists only after opening the
+**★ 2026-08-10 (EDT) live observation: the ROI toolbar is now
+`Create | Upload | Manage | ROI Stats | Comparison`** on `test.cartoscope.app`.
+Consequences: the `.geojson` file input exists only after opening the
 Upload control (roi_io's guard fires correctly but the old always-present-input assumption
 is gone); `_cartoFlows.ensureRoiPanel`'s "Create new ROI" open-marker was stale on this
-build (fixed 2026-08-11 — see §3: markers resolve aria-then-text);
-`docs/sandbox_upload.md` now describes the PRODUCTION UI (the sandbox URL still
-resolves, with an identical toolbar). `findTab('Gene'/'Factor')` is ambiguous on this build
+build (fixed 2026-08-11 — see §3: markers resolve aria-then-text). The **Manage** panel
+is a table of all ROIs with multi-select and bulk actions — View (1), Compare (2), Load
+All, Merge (≥2), Export (≥1, GeoJSON), Delete (≥1), Rename — plus a status filter and a
+name search; `deleteRois` and `renameRois` drive it. Uploaded ROI files are the single-ROI
+GeoJSON that `cartoagent_lite/roi_convert.py` writes (one object per file, `title` and
+`color` kept). `findTab('Gene'/'Factor')` is ambiguous on this build
 (layer rail + type-filter chips share names) — pass `opts.root` (e.g. the ROI drawer
 element); `_cartoFlows`' own flows disambiguate internally and need nothing from the caller.
 
@@ -80,8 +82,7 @@ the Edit popover exposes Opacity (0–1) and Radius (0–6, default 2.2 — far 
 zoom 20; 0.6 reads as molecules) as `input[type=range]` that take a native-setter +
 `input` event. The layer drawer starts CLOSED on a launch session ("Toggle Layer
 drawer."); the eye tooltip flips `Hide Layer` ↔ `Show Layer`, the only readable
-visibility state. (e) **Session-script facts** (from the end-to-end runs of
-`js/playwright_percell_verify_setup.js`): MUI popovers (Edit Layer, bulk "Change
+visibility state. (e) **Session-script facts** (from end-to-end browser runs): MUI popovers (Edit Layer, bulk "Change
 appearance", the Load menu) close when a Playwright `run_code` call ends — every
 popover-driven sequence must live inside ONE call; the layer-list header checkbox is
 labelled `Select all` until every listed row is selected and `Deselect all` after, and
@@ -101,11 +102,8 @@ button — move the mouse away first. A bookmark restores its ROIs, view and lay
 map layers as each ROI's data loads, gene layers last (all 37 ROIs "Fully Loaded" at
 ~44 s on the 37-ROI bookmark).
 
-**Sandbox build.** `https://test-sandbox.d2ahqo1achm75q.amplifyapp.com/dataset` ships bulk
-*Upload by group* and a *Manage* panel (see `docs/sandbox_upload.md`) that superseded parts of
-`js/cartoscope_roi_io.js` — the toolbar of which has since SHIPPED to production (★ above).
-Known gap: **bookmarks do not transfer across domains** (test.cartoscope.app bookmarks fail
-on the sandbox), so a sandbox session cannot reuse a production bookmark id.
+**Bookmarks do not move between CartoScope sites**: a Bookmark id of one site fails on
+another; load the Dataset there instead (catalog or a direct `?uri=` link).
 
 ## 2. Tool versions the runbooks were validated against
 
@@ -133,7 +131,7 @@ row; a partly-validated module points here instead of making a blanket claim.
 | `js/cartoscope_fiber.js` | `findMapDraw` | locate the MapLibre GL map + Draw-plugin instances by duck-typing (CartoScope is MapLibre, **not** Mapbox — they are not globals) | **VALIDATED 2026-08-10** (map + draw both located) |
 | `js/cartoscope_roi_io.js` | `uploadRois` | Blob→File→DataTransfer→`change` upload loop (one ROI per file, geojson-scoped input selector, 2.5 s interval, input re-queried per dispatch, fiber-verified result) | **VALIDATED 2026-08-10 for a SINGLE-ROI call only; batch mode NOT yet re-validated live.** The measured batch failure (PR #3: a 20-file call landing 1 ROI while resolving `{uploaded: 20, errors: []}`) came from reusing a node queried ONCE while CartoScope CONSUMES the input per upload — from the second file on the loop fed a detached input. 2026-08-17: the input is re-queried per dispatch and the result is verified against the live shape array (per-title count delta), so `uploaded` now counts observed ROIs and shortfalls land in `missing` — a false success is no longer expressible. **Until a live batch run confirms, still prefer one ROI per call** (see `docs/domain_partition.md`, now in `development/` of https://github.com/seqscope/cartoagent-lite-docs, "Live-measured upload traps"). Upload does NOT hit AppSync — it is client-side state until a bookmark save |
 | `js/cartoscope_roi_io.js` | `duplicateTitles` | `{title: count}` of titles occurring more than once in the live shape array (`{}` on a zero-ROI session) — the pre-flight for any upload onto a bookmark (§1 ★★★ a) | **VALIDATED 2026-09-04** (post-104rois: `{ROI049: 2, ROI099: 2}`, matching the headless `cartoagent_lite.appsync` count of the same bookmark; zero-ROI launch session: `{}`) |
-| (Playwright, not a `js/` export) | `page.setInputFiles(files[])` on the Upload input | the multi-file path of `runbooks/percell_roi_verification.md` step 4 — replaces the one-ROI DataTransfer loop for agent-run uploads | **VALIDATED 2026-09-04**: 37 files → 37 ROIs, 20.2 s total (0.55 s/ROI), titles/colours preserved, unique `roi-<uuid>` ids; `uploadRois`' DataTransfer loop remains the fallback where `setInputFiles` is unavailable |
+| (Playwright, not a `js/` export) | `page.setInputFiles(files[])` on the Upload input | the multi-file path for agent-run uploads — replaces the one-ROI DataTransfer loop for agent-run uploads | **VALIDATED 2026-09-04**: 37 files → 37 ROIs, 20.2 s total (0.55 s/ROI), titles/colours preserved, unique `roi-<uuid>` ids; `uploadRois`' DataTransfer loop remains the fallback where `setInputFiles` is unavailable |
 | `js/cartoscope_roi_io.js` | `downloadRoisGeojson` | bulk export of live ROI polygons → GeoJSON FeatureCollection | **pending** |
 | `js/cartoscope_roi_io.js` | `deleteRois` | bulk delete by exact title via the **Manage panel**, verified against the panel before resolving; **precondition: the Manage tab is already open** (`_cartoFlows.ensureRoiPanel({tab: 'Manage'})`) — it refuses rather than navigating the UI itself | **FIXED + VALIDATED 2026-08-11.** Rewritten onto the Manage panel after the dispatch version reported `{deleted:2, kept:582}` while both ROIs remained. Live: 582 → 584 (2 uploads) → 582, both titles gone from the panel AND `findShapeArray` back to 582, so **both stores now agree**. Negative controls passed: an unknown title REJECTS (no silent no-op); deleting `CARTOAGENT_LITE_TEST_C2` left `CARTOAGENT_LITE_TEST_D` untouched; duplicate titles refuse rather than guess (hit for real on leftover state) |
 | `js/cartoscope_roi_io.js` | `renameRois` | rename via the **Manage panel** ("Rename selected ROI"), verified in the panel; selection cleared after each pair; **same precondition: the Manage tab is already open** (`_cartoFlows.ensureRoiPanel({tab: 'Manage'})`) | **REWRITTEN + VALIDATED 2026-08-11** (`CARTOAGENT_LITE_TEST_C` → `_C2`, `{ok:1, verified:true}`). Replaces the layer-row settings-popover path, which relied on a DOM-order button index and the same split-store state. An unverified rename is reported as a FAILURE — a bookmark saved over a rename that never landed would persist the stale name |

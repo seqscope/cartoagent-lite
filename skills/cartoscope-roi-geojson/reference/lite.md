@@ -94,6 +94,3 @@ import json
 with open(STAGE_JS_PATH, 'w') as f:
     f.write('window._roiUploadData = ' + json.dumps(native_rois) + ';')
 ```
-
-A whole review session in one script (launch, layers, upload, Bookmark): `$LITE/runbooks/percell_roi_verification.md`,
-step 4.

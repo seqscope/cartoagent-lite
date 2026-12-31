@@ -206,6 +206,54 @@ def check_region_follows_the_configured_endpoint():
     assert appsync.region_from_endpoint("https://gql.example.com/graphql") == appsync.REGION
 
 
+def _personal_words(query):
+    """Field names of a query that name an owner or an author."""
+    import re
+    return sorted(w for w in set(re.findall(r"[A-Za-z_]+", query))
+                  if w.lower().startswith(("owner", "author")))
+
+
+def check_get_bookmark_query_asks_for_no_personal_fields():
+    """The read asks for what the conversion uses, and no owner or author field."""
+    import re
+    words = set(re.findall(r"[A-Za-z_]+", appsync.GET_BOOKMARK))
+    assert not _personal_words(appsync.GET_BOOKMARK), _personal_words(appsync.GET_BOOKMARK)
+    assert {"title", "scope", "dataset", "viewState", "assets", "options",
+            "properties", "createdAt", "updatedAt"} <= words
+
+
+def check_list_bookmarks_lists_public_bookmarks_only():
+    """The listing asks for scope PUBLIC, selects no owner or author field, and
+    drops any non-PUBLIC item that still comes back."""
+    assert not _personal_words(appsync.LIST_BOOKMARKS), _personal_words(appsync.LIST_BOOKMARKS)
+    assert appsync.public_bookmark_filter() == {"scope": {"eq": "PUBLIC"}}
+    assert appsync.public_bookmark_filter("probe_") == {
+        "and": [{"scope": {"eq": "PUBLIC"}}, {"title": {"beginsWith": "probe_"}}]}
+
+    cfg = {"endpoint": "https://abc.appsync-api.us-east-1.amazonaws.com/graphql",
+           "identity_pool_id": "us-east-1:0000-1111"}
+    sent = []
+
+    def fake_post(url, body, headers):
+        sent.append(json.loads(body)["variables"]["filter"])
+        return {"data": {"listBookmarks": {"nextToken": None, "items": [
+            {"id": "a", "title": "probe_a", "scope": "PUBLIC"},
+            {"id": "b", "title": "probe_b", "scope": "NOT_PUBLIC"},
+            None]}}}
+
+    saved = (appsync.sigv4_headers, appsync._post_json)
+    appsync.sigv4_headers = lambda creds, url, payload, region=None: {}
+    appsync._post_json = fake_post
+    try:
+        items = appsync.list_bookmarks("probe_", config=cfg,
+                                       creds={"access_key": "AK", "secret_key": "SK",
+                                              "session_token": "TK"})
+    finally:
+        appsync.sigv4_headers, appsync._post_json = saved
+    assert [i["id"] for i in items] == ["a"], items
+    assert sent == [appsync.public_bookmark_filter("probe_")], sent
+
+
 def check_load_config_reports_missing():
     env_backup = {v: os.environ.pop(v, None) for v in appsync._CONFIG_ENV.values()}
     try:
@@ -237,9 +285,13 @@ def main():
     print("  ok: cli_refuses_partial_roi_loss")
     check_region_follows_the_configured_endpoint()
     print("  ok: region_follows_the_configured_endpoint")
+    check_get_bookmark_query_asks_for_no_personal_fields()
+    print("  ok: get_bookmark_query_asks_for_no_personal_fields")
+    check_list_bookmarks_lists_public_bookmarks_only()
+    print("  ok: list_bookmarks_lists_public_bookmarks_only")
     check_load_config_reports_missing()
     print("  ok: load_config_reports_missing")
-    print("PASS tests/test_appsync.py (9 checks)")
+    print("PASS tests/test_appsync.py (11 checks)")
 
 
 if __name__ == "__main__":

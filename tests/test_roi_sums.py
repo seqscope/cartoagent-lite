@@ -148,6 +148,37 @@ def check_inside_rule():
     assert list(T.inside_rois(np.array([5.0, 280.0, 240.0]), np.array([5.0, 200.0, 160.0]), two)) == [True, False, True]
 
 
+def check_python_read_follows_the_hole():
+    """The Python reader of two pixel models (composition.molecule_table, rule "rois", the route of crosstab.py
+    without punkst) leaves a hole out; a region whose hole was added since an earlier read in the same --work folder
+    is read again, and one whose outline and hole did not change is not. (Until 2026-12-30 in
+    tests/test_table_holes.py.)"""
+    from cartoagent_lite import regions as R
+    path, _kept = tm.toy_archive(os.path.join(TMP, "holes-data"))
+    saved, R.molecules_source = R.molecules_source, lambda catalog: path
+    try:
+        catalog, _ = C._open(toy.ADDR, toy.TOY)
+        outer = [[230.0, 150.0], [330.0, 150.0], [330.0, 250.0], [230.0, 250.0], [230.0, 150.0]]
+        hole = [[260.0, 180.0], [300.0, 180.0], [300.0, 220.0], [260.0, 220.0], [260.0, 180.0]]
+
+        def reg(rings):
+            return [("ring", [("ring", {"type": "Feature", "properties": {"title": "ring"},
+                                        "geometry": {"type": "Polygon", "coordinates": rings}})])]
+        n = {}
+        for tag, rings, work in (("plain", [outer], "A"), ("holed", [outer, hole], "A"), ("fresh", [outer, hole], "B"),
+                                 ("again", [outer, hole], "A"), ("plain again", [outer], "A")):
+            said = []
+            t = C.molecule_table(None, catalog, ["toyR"], reg(rings), os.path.join(TMP, "mt" + work), rule="rois",
+                                 say=said.append)
+            n[tag] = (len(t), "(read earlier)" in said[-1])
+    finally:
+        R.molecules_source = saved
+    assert n["holed"][0] < n["plain"][0] and not n["holed"][1], ("a hole added: read again", n)
+    assert n["holed"][0] == n["fresh"][0], n
+    assert n["again"] == (n["holed"][0], True), ("the same outline and hole: the earlier table", n)
+    assert n["plain again"] == (n["plain"][0], False), ("the hole removed: read again", n)
+
+
 def _hole_count(kept):
     def box(m, b):
         return b[0] < m[0] < b[2] and b[1] < m[1] < b[3]
@@ -305,8 +336,8 @@ def check_routes_and_scripts():
 
 
 def main():
-    checks = [check_arguments, check_read, check_from_table, check_inside_rule, check_python_route,
-              check_hole_warning, check_routes_and_scripts]
+    checks = [check_arguments, check_read, check_from_table, check_inside_rule, check_python_read_follows_the_hole,
+              check_python_route, check_hole_warning, check_routes_and_scripts]
     try:
         for check in checks:
             check()

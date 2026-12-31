@@ -1,31 +1,26 @@
-# Provenance: authored 2026-08-11 (transform: author) against the live capture in
-#   docs/appsync_findings.md §"Write mutations — CAPTURED 2026-08-11". The GraphQL
-#   document text is the frontend's own, captured verbatim from a production
-#   test.cartoscope.app session (build index-CSxmxyRe.js).
+# Provenance: authored 2026-08-11 (transform: author); see docs/appsync_findings.md.
+#   The getBookmark query text is the CartoScope frontend's own, measured on
+#   test.cartoscope.app, without the owner and author fields.
 """Headless CartoScope AppSync reads: bookmark id -> ROI GeoJSON.
 
-Replaces the browser fiber-DFS reader for *bookmarked* state (DESIGN §6). Live
-un-bookmarked state still needs the browser (`js/cartoscope_fiber.js`
-``findShapeArray``) — an unsaved ROI exists only in the page.
+Reads the ROIs of a *saved* Bookmark without a browser. ROIs that were never
+saved exist only in the open page and still need the browser
+(`js/cartoscope_fiber.js` ``findShapeArray``).
 
-**NOT PROMOTED.** `docs/appsync_graphql.md` §Promotion gate item 4 (maintainer
-sign-off, the CartoScope maintainers) is unmet: this ships as an investigation result, not
-a routine tool. Read paths only — no mutation is implemented here on purpose;
-the four write shapes are documented in `docs/appsync_findings.md` and gated.
+**Not a routine tool yet**: the CartoScope maintainers have not agreed to it
+(`docs/appsync_graphql.md`, item 4). Reads only — saving, renaming or deleting a
+Bookmark needs a signed-in CartoScope user and is not implemented here.
 
-Auth (measured, not assumed): reads authenticate as a **Cognito Identity Pool
-guest** via SigV4 — no login. Writes require a User Pool JWT, which is why they
-stay out of this module.
+Auth: reads use the anonymous Cognito Identity Pool role every page visitor gets
+and are signed with AWS Signature Version 4 — no login.
 
-Configuration carries tenant identifiers, so it never lives in the repo. Set
-either environment variables or an untracked ``local/appsync.json``::
+Configuration identifies CartoScope's own cloud deployment, so it never lives in
+the repo. Set either environment variables or an untracked ``local/appsync.json``::
 
-    {"endpoint": "https://<id>.appsync-api.us-east-1.amazonaws.com/graphql",
-     "identity_pool_id": "us-east-1:<uuid>"}
+    {"endpoint": "https://<id>.appsync-api.<region>.amazonaws.com/graphql",
+     "identity_pool_id": "<region>:<uuid>"}
 
-Both are visible to any visitor (bundle config / localStorage
-``com.amplify.Cognito.<pool-id>.identityId``); they are withheld from the repo
-per `docs/appsync_graphql.md` §Rules, not because they are secret.
+(`docs/appsync_graphql.md`, Rules).
 """
 
 import datetime
@@ -49,11 +44,13 @@ _LOCAL_CONFIG = os.path.join(
     "local", "appsync.json",
 )
 
-#: getBookmark, captured verbatim from the frontend (docs/appsync_findings.md).
+#: getBookmark as the frontend sends it (docs/appsync_findings.md), without the
+#: owner and author fields: nothing here needs them, so the read does not ask
+#: for them.
 #: The ROI geometries ride inside ``assets`` — there is no second fetch.
 GET_BOOKMARK = """query ($id: ID!) { getBookmark(id: $id) {
   id scope dataset { catalogId provider yaml bucket uri }
-  owner authorId ownerEmail authorName title description
+  title description
   viewState { lat lng zoom isFactorDrawerOpen }
   assets { title assetType factorId options toggledOptions assetUrls
            properties { id color { r g b a } alias topN }
@@ -166,22 +163,32 @@ def sigv4_headers(creds, url, payload, region=REGION, service="appsync", now=Non
     }
 
 
+#: Public Bookmarks only, and no owner or author field: id, title, scope, dates.
 LIST_BOOKMARKS = """query ($filter: ModelBookmarkFilterInput, $limit: Int, $nextToken: String) {
   listBookmarks(filter: $filter, limit: $limit, nextToken: $nextToken) {
-    items { id title scope owner createdAt updatedAt }
+    items { id title scope createdAt updatedAt }
     nextToken } }"""
+
+
+def public_bookmark_filter(title_prefix=None):
+    """The listBookmarks filter: scope PUBLIC, and the title prefix if one is given."""
+    public = {"scope": {"eq": "PUBLIC"}}
+    if not title_prefix:
+        return public
+    return {"and": [public, {"title": {"beginsWith": title_prefix}}]}
 
 
 def list_bookmarks(title_prefix=None, config=None, creds=None, page_limit=100,
                    max_pages=20):
-    """Paginated bookmark listing as guest (READ side only, like the rest of
-    this module). `title_prefix` filters server-side via beginsWith; items
-    carry metadata only — fetch geometry per id with get_bookmark.
+    """List PUBLIC Bookmarks (id, title, scope, dates), optionally by title prefix.
+
+    Only Bookmarks their owners made Public are listed: the request asks for
+    scope PUBLIC, and any other item that still comes back is dropped here.
+    Items carry no geometry — fetch it per id with get_bookmark.
 
     The filter is applied AFTER the per-page scan, so page_limit bounds scanned
     rows, not matches; when max_pages is exhausted with a nextToken remaining
-    this RAISES rather than returning a silently truncated listing (a probe
-    scan reading a partial list would report a saved probe as never saved)."""
+    this RAISES rather than returning a silently truncated listing."""
     cfg = config or load_config()
     # same region wiring as get_bookmark: SigV4 scope follows the endpoint,
     # Cognito follows the pool id's own region prefix — the first call of a
@@ -190,7 +197,7 @@ def list_bookmarks(title_prefix=None, config=None, creds=None, page_limit=100,
     creds = creds or guest_credentials(
         cfg["identity_pool_id"], region=cfg["identity_pool_id"].split(":")[0])
     items, token = [], None
-    filt = {"title": {"beginsWith": title_prefix}} if title_prefix else None
+    filt = public_bookmark_filter(title_prefix)
     for _ in range(max_pages):
         variables = {"filter": filt, "limit": page_limit, "nextToken": token}
         payload = json.dumps({"query": LIST_BOOKMARKS, "variables": variables})
@@ -203,7 +210,7 @@ def list_bookmarks(title_prefix=None, config=None, creds=None, page_limit=100,
         if page is None:
             raise RuntimeError("listBookmarks returned null (not readable by "
                                "the guest role, or partial failure)")
-        items += [i for i in page["items"] if i]
+        items += [i for i in page["items"] if i and i.get("scope") == "PUBLIC"]
         token = page.get("nextToken")
         if not token:
             break

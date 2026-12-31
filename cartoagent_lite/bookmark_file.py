@@ -20,7 +20,7 @@ A Bookmark file is the JSON that CartoScope's "Save and share current work" > Of
   colours tables, and a side file with what settings cannot express.
 - SCRIPT: writes the Playwright steps that upload a Bookmark file into CartoScope and download one, with no sign-in.
 
-The site is https://test.cartoscope.app unless $CARTOAGENT_LITE_CARTOSCOPE_SITE or --site says otherwise.
+The site is https://main.cartoscope.app unless $CARTOAGENT_LITE_CARTOSCOPE_SITE or --site says otherwise.
 
 Known limits of the CartoScope build these files were measured on (stated, not worked around): rotation and flip
 are not restored from a file; a file whose Dataset was changed by hand is opened without a warning (so the writer
@@ -61,7 +61,7 @@ if __package__ in (None, ""):  # direct script invocation: put the cartoagent-li
 
 from cartoagent_lite import miniyaml  # noqa: E402
 
-SITE_DEFAULT = "https://test.cartoscope.app"          # THE one setting
+SITE_DEFAULT = "https://main.cartoscope.app"          # THE one setting
 SITE_ENV = "CARTOAGENT_LITE_CARTOSCOPE_SITE"
 WRITER = 1                                            # bumped when the written form changes
 GIVEN_ALIAS_SOURCE = "upload"                         # for names given by the analysis

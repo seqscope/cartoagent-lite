@@ -104,13 +104,13 @@ Give the user these steps as they are:
 > icon). 2. Type a title and a description (CartoScope asks for both). 3. With no account the type is Offline;
 > click **Download**. Send me the file, or tell me where it is.
 
-`<site>` is the test site, https://test.cartoscope.app, unless the commands page says how it was set to another.
+`<site>` is the main site, https://main.cartoscope.app, unless the commands page says how it was set to another.
 The upload and download scripts do the same steps with Playwright, never sign in and never save anything online;
 the only thing sent to the site is the file chosen in the page. The upload script uses the current tab when it is
 empty and a new tab otherwise, and says which; run the download script in the tab that holds the session. After every scripted upload,
 download the session again and check that file against the same settings: only notes are expected.
 
-## Known limits of the test site
+## Known limits
 
 Stated as they are; do not work around them.
 

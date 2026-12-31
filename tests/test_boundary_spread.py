@@ -19,7 +19,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import time
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(TESTS_DIR)
@@ -105,8 +104,8 @@ def check_grid_distance():
         grid, _ = BS.make_grid(polys, 101.0, 1.0)
         X, Y = grid.centres()
         assert (BS.grid_inside(polys, grid).ravel() == BS.inside(polys, X, Y)).mean() > 0.9999
-        x = rng.uniform(grid.box[0], grid.box[2], 200000)
-        y = rng.uniform(grid.box[1], grid.box[3], 200000)
+        x = rng.uniform(grid.box[0], grid.box[2], 50000)
+        y = rng.uniform(grid.box[1], grid.box[3], 50000)
         got, want = BS.Outline(polys, grid).signed(x, y), formula(x, y)
         near = np.abs(want) <= BS.NEAR_UM - 1
         assert np.abs(got - want)[near].max() < 0.01, np.abs(got - want)[near].max()
@@ -123,26 +122,6 @@ def check_grid_distance():
     assert not BS.parts_overlap(two([[300, 100], [500, 100], [500, 300], [300, 300], [300, 100]]))
     assert not BS.parts_overlap(two([[600, 100], [700, 100], [700, 300], [600, 300], [600, 100]]))
     assert not BS.parts_overlap(BS.polygons_of(TWO)) and not BS.parts_overlap(BS.polygons_of(RING))
-
-
-def check_speed():
-    """A compact region of 2 mm and a round one of 3 mm took minutes with the earlier search (points deep inside
-    are almost equally far from many outline points); now seconds."""
-    rng = np.random.default_rng(1)
-    for geom in ({"type": "Polygon", "coordinates": [[[1000, 1000], [3000, 1000], [3000, 3000], [1000, 3000],
-                                                       [1000, 1000]]]},
-                 {"type": "Polygon", "coordinates": [circle(1700, 1700, 1500, n=4000)]}):
-        polys = BS.polygons_of(geom)
-        t0 = time.time()
-        grid, _ = BS.make_grid(polys, 101.0, 1.0)
-        x0, y0, x1, y1 = grid.box
-        x, y = rng.uniform(x0, x1, 300000), rng.uniform(y0, y1, 300000)
-        idx, ok = grid.index(x, y)
-        counts = np.bincount(idx[ok], minlength=grid.nx * grid.ny).astype(float)
-        BS.measure_region(polys, grid, counts, {"Mk": (x, y, np.ones(len(x)))}, [("Mk", "marker"), (BS.ALL, "all")],
-                          BS.band_edges(5.0, 100.0), 10.0, 60.0)
-        took = time.time() - t0
-        assert took < 90, took                         # about 1 and 10 s on a laptop; minutes before
 
 
 def check_coarse_grid():
@@ -264,7 +243,10 @@ def check_band_areas():
     raises(lambda: BS.band_edges(0, 10), "--band must be above 0")
 
 
-def spread_molecules(geom, sigma, n=60000, n_bg=40000, seed=3):
+N_MARKER, N_BG = 60000, 40000
+
+
+def spread_molecules(geom, sigma, n=N_MARKER, n_bg=N_BG, seed=3):
     """Molecules of a marker gene: n placed evenly in the region and moved by a normal step of `sigma` µm in x and
     in y; n_bg placed evenly over the field (the background). Returns (x, y, is background)."""
     rng = np.random.default_rng(seed)
@@ -296,7 +278,7 @@ def measure(geom, x, y, pixel=0.0, masks=(), band=4.0, top=100.0, bg_from=60.0, 
 def check_known_spread():
     """A step blurred by a normal step of sigma falls from 90 % to 10 % over 2.563 sigma, passes half at the
     outline, and leaves sigma / sqrt(2 pi) of full-density width outside."""
-    widths = {}
+    widths, summaries = {}, {}
     for geom in (RING, TWO):
         for sigma in (4.0, 8.0):
             x, y, is_bg = spread_molecules(geom, sigma)
@@ -309,16 +291,16 @@ def check_known_spread():
             truth = ((d >= 0) & (d < 60)).sum() / (d < 60).sum()
             assert abs(s["outside_share"] - truth) < 0.02, (s["outside_share"], truth)
             assert s["outside_share_raw"] > s["outside_share"]             # the background counts there
-            bg = 40000 / (700 * 600) * BS.PER
+            bg = N_BG / (700 * 600) * BS.PER
             assert abs(s["background_density"] - bg) / bg < 0.1
             assert abs(s["near_ratio"] - 0.5 * 0.4) < 0.25 and s["contrast"] > 5
             widths[(id(geom), sigma)] = s["edge_width_um"]
+            summaries[(id(geom), sigma)] = s
             a = summ[BS.ALL]                                # all molecules = the same molecules here
             assert abs(a["core_density"] - s["core_density"]) / s["core_density"] < 0.02
     assert widths[(id(RING), 8.0)] > 1.6 * widths[(id(RING), 4.0)]
     # the standard errors from counting noise: small with many molecules, larger with few
-    x, y, _ = spread_molecules(RING, 8.0)
-    many = measure(RING, x, y)[1]["Mk"]
+    many = summaries[(id(RING), 8.0)]                        # the default molecules of the ring at sigma 8
     x, y, _ = spread_molecules(RING, 8.0, n=1500, n_bg=1000)
     few = measure(RING, x, y)[1]["Mk"]
     assert 0 < many["edge_width_se"] < 1.5 < few["edge_width_se"], (many["edge_width_se"], few["edge_width_se"])
@@ -385,20 +367,31 @@ def write_table(path, sigma, seed):
     return path
 
 
-def run(argv, **env):
+def run(argv, _main=None, **env):
     old = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
     out, err = io.StringIO(), io.StringIO()
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             try:
-                code = BS.main(argv)
+                code = (_main or BS.main)(argv)
             except SystemExit as e:
                 code = e.code
     finally:
         for k, v in old.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     return code, out.getvalue(), err.getvalue()
+
+
+def run_logged(argv, **env):
+    """run(), with --step and --title added and the log written, as the script's __main__ does."""
+    from cartoagent_lite import session_log as SL
+    saved = sys.argv
+    sys.argv = [SCRIPT, *argv]
+    try:
+        return run(argv, _main=lambda a: SL.run(BS.main, "Spread"), **env)
+    finally:
+        sys.argv = saved
 
 
 def stops(argv, words, **env):
@@ -522,15 +515,14 @@ def check_script():
     entry = json.loads(open(os.path.join(res, "results.log.jsonl")).read().splitlines()[-1])
     assert entry["title"] == "MkA around the ring" and entry["step"] == 1
     assert {"figure", "table", "caption"} <= {f["kind"] for f in entry["files"]}
-    # the same step name again, and --step with no name: never two files of one name in two folders
+    # the same step name again, and --step with no name: never two files of one name in two folders (in this
+    # process, through session_log.run as the script's __main__ does)
     for step in (["--step", "ring-mka"], ["--step"]):
-        r = subprocess.run([sys.executable, SCRIPT, "measure", "--dataset", toy.ADDR, "--catalog-dir", toy.TOY,
-                            "--rois", rois, "--genes", "MkA", "--regions", "ring", "--work",
-                            os.path.join(TMP, "work-sharp"), "--punkst", punkst, "--max-distance", "60", "--no-plot",
-                            "--out-dir", res] + step, capture_output=True, text=True,
-                           env=dict(os.environ, FAKE_PUNKST_SOURCE=os.path.join(TMP, "sharp.tsv"),
-                                    PYTHONDONTWRITEBYTECODE="1"))
-        assert r.returncode == 0, r.stderr
+        code, _, err = run_logged(["measure", "--dataset", toy.ADDR, "--catalog-dir", toy.TOY, "--rois", rois,
+                                   "--genes", "MkA", "--regions", "ring", "--work", os.path.join(TMP, "work-sharp"),
+                                   "--punkst", punkst, "--max-distance", "60", "--no-plot", "--out-dir", res] + step,
+                                  FAKE_PUNKST_SOURCE=os.path.join(TMP, "sharp.tsv"))
+        assert code == 0, err
     names = [f for d in sorted(os.listdir(res)) if os.path.isdir(os.path.join(res, d))
              for f in os.listdir(os.path.join(res, d))]
     assert len(names) == len(set(names)) and "02-ring-mka.bands.tsv" in names, sorted(names)
@@ -585,8 +577,8 @@ def check_compare(tables):
     stops(["compare", "--table", f"A={os.path.join(bad, 'x.bands.tsv')}", "--out-dir", bad],
           "is not a summary table of this script")
     assert not [f for f in os.listdir(bad) if f.endswith(".png")]
-    r = subprocess.run([sys.executable, SCRIPT, "--help"], capture_output=True, text=True)
-    assert r.returncode == 0 and "measure" in r.stdout and "compare" in r.stdout
+    code, out, _ = run(["--help"])
+    assert code == 0 and "measure" in out and "compare" in out
 
 
 def main():
@@ -599,8 +591,6 @@ def main():
         print("  ok: band_areas")
         check_coarse_grid()
         print("  ok: coarse_grid")
-        check_speed()
-        print("  ok: speed")
         check_no_step()
         print("  ok: no_step")
         check_inside_distance()

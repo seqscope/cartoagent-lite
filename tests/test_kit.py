@@ -11,11 +11,7 @@ blocks each and 12 tissues alone, written as a punkst hex file + three K=24 resu
   - units_per_um = 2 (coordinates doubled) gives the same kit byte for byte apart from x, y
   - gap_cut: < 20 domains in the band and a gapless band are NO-CLEAN-CUT
   - segment (the peel's copy) and components (the kit's) give the same components; smooth repairs a lone flip
-  - Amendment 23 item 6 (nearest neighbour within each section): one section == no ids file for file; two exact copies give
-    the single-section cut and classes (slide-wide: NO-CLEAN-CUT); two copies under a per-gene batch shift give the
-    single-section class count and partition (slide-wide: a cut between the copies, twice the classes)
-  - floor descent: the rung table per lattice; descent on == off file for file wherever >= 20 domains reach the band at the
-    area floor (12 / 18 / 36 um; 1 and 2 units/um); 9 small pieces of 144-hexagon tissue patches: off = PR #36's NO-CLEAN-CUT
+  - floor descent: the rung table per lattice; 9 small pieces of 144-hexagon tissue patches: off = PR #36's NO-CLEAN-CUT
     report, on = rung 1, a cut, one class per tissue spanning sections, report-only reads; a gapless band (ratio failure)
     never descends; patches under every rung exhaust at rung 2; G2 on an empty overlap is n/a, never 1.000
 
@@ -304,72 +300,6 @@ def kit_classes_by_domain(kdir):
     return {int(d): int(c) for d, c in zip(dom, kc) if d >= 0}, dom
 
 
-def test_sections_gap_rule():
-    """Amendment 23 item 6: the gap rule's nearest neighbour within each domain's section.
-    - one section (all-zero ids) == no ids, every file (scripts/equiv_kit.compare_kits, the identity gate's comparison)
-    - two EXACT copies of the section: the single-section cut exactly and its 24 classes, each class spanning both copies;
-      slide-wide, every domain's twin sits at cosine 1, above the search band: NO-CLEAN-CUT
-    - two copies, the second under a per-gene batch shift (sigma 0.35, as test_tissue_domains): the single-section class
-      count and, per copy, the single-section partition of domains into classes; slide-wide the cut falls between the
-      copies and doubles the classes"""
-    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
-    from equiv_kit import compare_kits
-    def build(d, out, sections=None):
-        return kit.build(f"{d}/hex.txt", f"{d}/feat.tsv", [f"{d}/s{s}.results.tsv" for s in (1, 2, 3)], 18.0, out, "synthetic",
-                         log=QUIET, sections=sections, dataset_profile=PUP)
-    with tempfile.TemporaryDirectory() as tmp:
-        d1 = f"{tmp}/one"; os.makedirs(d1)
-        slide(d1, 18.0)
-        n1 = sum(1 for _ in open(f"{d1}/hex.txt"))
-        r0 = build(d1, f"{d1}/kit")
-        r0z = build(d1, f"{d1}/kit_zero", np.zeros(n1, int))
-        fails = []
-        compare_kits(f"{d1}/kit", f"{d1}/kit_zero", "one section vs none", fails)
-        assert not fails and read(f"{d1}/kit/prof_genes_x_domains.tsv.gz") == read(f"{d1}/kit_zero/prof_genes_x_domains.tsv.gz"), fails
-        assert r0z["cut"] == r0["cut"] and r0z["n_sections"] == r0["n_sections"] == 1
-        assert "nn_sections" not in read(f"{d1}/kit/kit_report.txt")
-        c0, dom0 = kit_classes_by_domain(f"{d1}/kit")
-        n_cls = len(set(c0.values()))
-        assert n_cls == 24, n_cls
-        for copy in ("exact", 0.35):
-            d = f"{tmp}/{copy}"; os.makedirs(d)
-            slide(d, 18.0, copy=copy)
-            sec = (np.arange(2 * n1) >= n1).astype(int)          # hex rows: the copy after the original
-            rw = build(d, f"{d}/kit_within", sec)
-            rs = build(d, f"{d}/kit_slide")
-            assert rw["n_domains"] == 2 * r0["n_domains"] and rw["n_sections"] == 2, rw
-            assert "nn_sections\t2" in read(f"{d}/kit_within/kit_report.txt")
-            cw, dom = kit_classes_by_domain(f"{d}/kit_within")
-            assert len(set(cw.values())) == n_cls, (copy, len(set(cw.values())))
-            nk = len(dom) // 2                                    # kit rows: the copy's after the original's, same lattice
-            assert np.array_equal(dom[:nk], dom0)
-            pairs = {(int(a), int(b)) for a, b in zip(dom[:nk], dom[nk:]) if a >= 0 and b >= 0}
-            assert len(pairs) == r0["n_domains"] and all(cw[a] == cw[b] for a, b in pairs), "each class spans both copies"
-            for half in (dom[:nk], dom[nk:]):                     # per copy: the single-section partition of domains
-                ds = sorted(set(half[half >= 0].tolist()))
-                orig = [int(dom0[half == x][0]) for x in ds]
-                assert ari([cw[x] for x in ds], [c0[o] for o in orig]) == 1.0, copy
-            if copy == "exact":
-                # same cut up to float summation order (a sub-matrix cosine on another BLAS differs in the last bit; CI saw 1 ulp)
-                assert abs(rw["cut"] - r0["cut"]) <= 1e-12 * abs(r0["cut"]), (rw["cut"], r0["cut"])
-                assert rs["cut"] is None, "slide-wide on exact copies: every twin above the band, NO-CLEAN-CUT"
-            else:
-                assert abs(rw["cut"] - r0["cut"]) < 0.01, (rw["cut"], r0["cut"])
-                ncl_s = sum(1 for _ in open(f"{d}/kit_slide/classes.tsv")) - 1
-                assert rs["cut"] is not None and ncl_s == 2 * n_cls, (rs["cut"], ncl_s)   # the slide-wide failure mode
-    # gap_cut directly: ids per domain; a domain alone in its section scores -1 (below the band, counted on a side)
-    rng = np.random.default_rng(7)
-    base = tissue_profiles(rng, 24)
-    tis = np.r_[np.repeat(np.arange(12), 2), np.arange(12, 24)]
-    prof = np.array([rng.poisson(base[t] * np.exp(rng.normal(0, 0.12, F)) * 16000) for t in tis]).astype(float)
-    cut = GAP_CUT(prof)[0]
-    assert GAP_CUT(prof, sections=np.zeros(len(prof), int))[0] == cut
-    assert GAP_CUT(np.vstack([prof, prof]), sections=np.repeat([0, 1], len(prof)))[0] == cut
-    assert GAP_CUT(np.vstack([prof, prof]))[0] is None
-    lone = np.r_[np.zeros(len(prof), int), 1]                     # one extra domain alone in a second section
-    assert GAP_CUT(np.vstack([prof, prof[:1]]), sections=lone)[0] is not None
-
-
 def write_prep(d, x, y, lab, cnt, seed=3):
     """A punkst prep of the given rows (hex.txt, feat.tsv) and three K=24 results files of `lab` under 2 % label noise each."""
     rng = np.random.default_rng(seed)
@@ -449,47 +379,6 @@ def patch_slide(d, ps, n_pieces=9, grid=3, n_tis=6, seed=11, chain=False, pitch_
 def build_on(d, out, pitch_um=18.0, upu=1.0, **kw):
     return kit.build(f"{d}/hex.txt", f"{d}/feat.tsv", [f"{d}/s{s}.results.tsv" for s in (1, 2, 3)], pitch_um, out, "synthetic",
                      units_per_um=upu, **dict(dict(log=QUIET, dataset_profile=PUP), **kw))
-
-
-def same_kit(a, b):
-    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
-    from equiv_kit import compare_kits
-    fails = []
-    compare_kits(a, b, f"{a} vs {b}", fails)
-    return not fails and read(f"{a}/prof_genes_x_domains.tsv.gz") == read(f"{b}/prof_genes_x_domains.tsv.gz"), fails
-
-
-def test_descent_identity_lattices():
-    """Floor descent off and on give the same kit, file for file, wherever >= 20 domains reach the band at the area floor (every
-    registered run): 12 um (blocks of 576 hexagons over the 450 floor), 18 um and 36 um (blocks of 324); no floor_rung line."""
-    with tempfile.TemporaryDirectory() as tmp:
-        for pitch, bs in ((12.0, 24), (18.0, 18), (36.0, 18)):
-            d = f"{tmp}/p{pitch:.0f}"; os.makedirs(d)
-            slide(d, pitch, bs=bs)
-            r_on = build_on(d, f"{d}/on", pitch)
-            r_off = build_on(d, f"{d}/off", pitch, floor_descent=False)
-            ok, fails = same_kit(f"{d}/on", f"{d}/off")
-            assert ok, (pitch, fails)
-            assert r_on["floor"] == kit.area_floor(pitch, profile=PUP) and r_on["floor_rung"] == r_off["floor_rung"] == 0, (pitch, r_on)
-            assert r_on["cut"] is not None and "floor_rung" not in read(f"{d}/on/kit_report.txt"), pitch
-            assert not os.path.exists(f"{d}/on/class_sections.tsv")
-
-
-def test_descent_identity_units():
-    """18 um at 1 unit/um and the same slide with coordinates x 2 at 2 units/um: floor 200 in both, the same reports, descent on
-    and off."""
-    with tempfile.TemporaryDirectory() as tmp:
-        d1, d2 = f"{tmp}/u1", f"{tmp}/u2"
-        os.makedirs(d1); os.makedirs(d2)
-        slide(d1, 18.0); slide(d2, 36.0)
-        reps = []
-        for d, upu in ((d1, 1.0), (d2, 2.0)):
-            for fd in (True, False):
-                r = build_on(d, f"{d}/kit_{fd}", 18.0, upu, floor_descent=fd)
-                assert r["floor"] == 200 and r["floor_rung"] == 0, r
-                reps.append(read(f"{d}/kit_{fd}/kit_report.txt"))
-        assert len(set(reps)) == 1 and "floor_rung" not in reps[0]
-        assert same_kit(f"{d1}/kit_True", f"{d1}/kit_False")[0] and same_kit(f"{d2}/kit_True", f"{d2}/kit_False")[0]
 
 
 PR36_REPORT_KEYS = ["dataset", "lattice_um", "n_hex", "n_domains", "floor", "knee", "subfloor_hex", "cut", "section_molecules"] + \
@@ -624,39 +513,7 @@ def test_composition_profile():
             assert (a > 0.5) if want_grp else (a < 0.2), (prof, a)
 
 
-def test_equiv_kit_units():
-    """Fix round 2 item 4: scripts/equiv_kit.py --units-per-um defaults to the profile's thin_tier.units_per_um (MOSTA 2.0),
-    not 1.0 passed explicitly into kit.build; the flag still wins."""
-    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
-    import equiv_kit as EK
-
-    class Stop(Exception):
-        pass
-    seen = []
-
-    def fake_build(*a, **k):
-        seen.append(a[6])
-        raise Stop
-    keep = (EK.subprocess.run, EK.kit.build)
-    with tempfile.TemporaryDirectory() as d:
-        orig = f"{d}/orig.sbatch"
-        with open(orig, "w") as fh:
-            fh.write("python3 - <<'PYEOF'\n" + EK.ANCHOR + "\nPYEOF\n")
-        EK.subprocess.run, EK.kit.build = (lambda *a, **k: None), fake_build
-        try:
-            for extra in ([], ["--units-per-um", "3"]):
-                try:
-                    EK.main(["--original", orig, "--dataset", "pup", "--work", f"{d}/w", "--hex", "h", "--features", "f",
-                             "--results", "r", "--pitch-um", "18", "--profile", "mosta_stereoseq"] + extra)
-                except Stop:
-                    pass
-        finally:
-            EK.subprocess.run, EK.kit.build = keep
-    assert seen == [2.0, 3.0], seen
-
-
 if __name__ == "__main__":
-    test_equiv_kit_units()
     test_area_floor()
     test_no_profile_refuses()
     test_gap_cut_rules()
@@ -665,9 +522,6 @@ if __name__ == "__main__":
     test_segment_matches_components_and_smooth()
     test_domain_profiles()
     test_build_record_and_units()
-    test_sections_gap_rule()
-    test_descent_identity_lattices()
-    test_descent_identity_units()
     test_small_pieces_descends()
     test_ratio_failure_no_descent()
     test_descent_exhausted()

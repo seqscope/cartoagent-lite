@@ -25,7 +25,7 @@ test -f "$LITE/cartoagent_lite/bookmark_file.py" || echo "Wrong folder: LITE mus
 
 `python3 "$LITE/cartoagent_lite/bookmark_file.py" <subcommand> --help` lists every option of a step.
 
-The site is https://test.cartoscope.app; to use another, set `CARTOAGENT_LITE_CARTOSCOPE_SITE` or pass `--site`.
+The site is https://main.cartoscope.app; to use another, set `CARTOAGENT_LITE_CARTOSCOPE_SITE` or pass `--site`.
 
 ## Write
 
@@ -158,7 +158,7 @@ online Bookmark only after the user approved its title and description.
 - What a restore keeps: an online Bookmark restore was seen to lose ROI renames (re-apply them with
   `_cartoRoiIo.renameRois` in the Manage tab); a Bookmark file keeps them. Whether an online restore keeps rotation
   was not measured on the test site; a file restore does not keep it.
-- Online Bookmarks do not move between CartoScope sites (test, main, sandbox): load the Dataset on that site, or
+- Online Bookmarks do not move between CartoScope sites (test, main): load the Dataset on that site, or
   open the Bookmark file there.
 - Reading an online Bookmark with no browser: `$LITE/cartoagent_lite/appsync.py <bookmark-id>` reads its ROI geometry
   as a guest (it needs `CARTOAGENT_LITE_APPSYNC_ENDPOINT` and `CARTOAGENT_LITE_COGNITO_IDENTITY_POOL`; see the module

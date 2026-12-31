@@ -72,8 +72,8 @@ exact_nmin (profile; pup 10) molecules, a raw fold (the gene's molecules per hex
 rung-2 `xraw`) of at least exact_fold (pup 4) and a one-sided exact Poisson test of the observed count against the section-rate expectation
 (the gene's per-hexagon rate in its sections x the bed's hexagons = count / raw fold, the frozen text's simulation; not
 rung 2's share-based `exp`, which is smaller in beds with few molecules per hexagon) gives p < exact_alpha (pup 1e-6). Everything
-else in rung 2 is unchanged (pass / fail weights, bands, PASS / FAIL / MIDDLE). Why: the A23 run demoted the pup's F48 T48
-(preosteoclast), whose specific genes are in the bed and strongly enriched (Spi1 31x, n 67) but too rare for the expected >= 5
+else in rung 2 is unchanged (pass / fail weights, bands, PASS / FAIL / MIDDLE). Why: the A23 run demoted the pup's F48 T48,
+whose specific genes are in the bed and strongly enriched (Spi1 31x, n 67) but too rare for the expected >= 5
 rule, so only less specific genes could pass. pair_verdicts.tsv adds specific_poisson (the genes admitted by the exact test,
 listed apart from specific_pass; specific_poisson_p their p values in the same order); GENUINE needs len(specific_pass) +
 len(specific_poisson) >= spec_min.
