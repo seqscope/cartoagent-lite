@@ -50,6 +50,26 @@ molecules whose most probable factor is K. Every share rests on these counts: re
 that fall in one group are added up, and the table has one row per group (K = the group's number, name and colour
 the group's) with the columns groups, members (the layer's own K in the group) and background.
 
+Some of the molecules, and parts of a region (both read the molecule table; select_molecules):
+- --mask LAYER:K,K keeps the molecules whose top label (K1) in LAYER is one of K, --mask-not leaves them out. The mask
+  is always by top label, also when the table is weighted by probabilities; every sum, share and coverage is then over
+  the kept molecules (total_count = the kept molecules).
+- --by COLUMN[:CUT,CUT] splits every region by a property of the molecule: one block of rows per region and part,
+  `roi` = '<region> <part>', with the columns region, by and part at the end. The parts add up to the region.
+- --pool NAME puts all regions together as one; a molecule in several of them counts once, or with --count-overlaps once
+  in every region that holds it (the sum over the regions). Where the molecule table is read a note says how many
+  molecules lie in more than one region; punkst's own sums do not tell it, so there the rule is stated.
+With any of these three the molecules inside a hole of a region are taken out of the molecule table (punkst
+tiles2rois' rule), so the sums are those of the route without a table, up to the few molecules on an outline or a
+tile edge named above.
+
+--exclude-labels LAYER:K,K and --within LAYER:K,K add a relative share beside `fraction`: fraction_rel = mass / the
+mass of the labels that stay, empty for the labels left out, and fraction_rel_of says what it is a share of
+(add_relative). `fraction` stays the share of all labelled mass.
+
+stack, pool_samples, share_names and label_lists are the tables of several Samples and the label lists of
+cartoagent's `composition`, kept here because they are pure table work; this script opens one Sample.
+
 Other results (plain files in --out-dir): <name>.composition.summary.tsv (per region and model the top factors),
 <name>.composition.{png,pdf} (bars, no caption text in the figure), <name>.composition.caption.md and
 <name>.composition.settings.txt (the values used). Working files (punkst's tables) go to --work.
@@ -235,6 +255,28 @@ def composition_from_sums(sums, layers, hard=False, identity=None, note=_quiet):
     return out
 
 
+def add_regions(sums, name):
+    """The roi_sums.Sums of several regions added up as one region `name`: a molecule in several of them counts once per
+    region (--count-overlaps). To count it once, let punkst tiles2rois read the regions as one (its pool id)."""
+    from cartoagent_lite import roi_sums as RS
+    genes, fac, gf = {}, sums.factors, sums.gene_factors
+    for r in sums.regions:
+        for g, n in sums.genes.get(r, {}).items():
+            genes[g] = genes.get(g, 0.0) + n
+    total, rows = float(sum(genes.values())), []
+    for model in dict.fromkeys(fac["model"]):
+        f = fac[fac["model"] == model]
+        first = f.drop_duplicates("roi").set_index("roi")["unassigned_count"]
+        t = f.groupby("K", sort=True)[["hard_count", "soft_mass", "p1_mass"]].sum().reset_index()
+        rows.append(t.assign(roi=name, model=model, total_count=total,       # no row of a region: nothing labelled there
+                             unassigned_count=sum(float(first.get(r, sums.total(r))) for r in sums.regions)))
+    fac = pd.concat(rows, ignore_index=True)[RS.FACTOR_COLS] if rows else pd.DataFrame(columns=RS.FACTOR_COLS)
+    if len(gf):
+        gf = gf.groupby(["model", "K", "gene"], sort=False)[["hard_count", "soft_mass", "p1_mass"]].sum().reset_index()
+        gf = gf.assign(roi=name)[RS.GENE_FACTOR_COLS]
+    return RS.Sums([name], {name: genes}, fac, gf, sums.route, sums.files)
+
+
 def summary(comp, table=None, top=3, genes=None, n_genes=5, roi_genes=None):
     """One row per (roi, layer) of a composition table: top_factors = the `top` labels by mass as 'K:name=pct%'
     joined by ' | ' (pct = 100 * fraction; zero-mass labels left out), classified_pct = 100 * coverage and
@@ -259,6 +301,189 @@ def summary(comp, table=None, top=3, genes=None, n_genes=5, roi_genes=None):
         rows.append(row)
     cols = SUMMARY_COLS + (["top_genes"] if genes is not None else [])
     return pd.DataFrame(rows, columns=cols)
+
+
+# ---------------------------------------------------------------- shares of some of the labels (--exclude-labels, --within)
+
+RELATIVE_COLS = ["fraction_rel", "fraction_rel_of"]
+
+
+def parse_relative(exclude=(), within=()):
+    """{layer: (option, {K})} of the texts 'LAYER:K,K' of --exclude-labels and --within; one of them, once, per
+    layer."""
+    from cartoagent_lite import molecules as M
+    try:
+        specs = M.parse_masks(within, exclude, names=("--within", "--exclude-labels"))
+    except M.MoleculesError as e:
+        raise CompositionError(str(e)) from None
+    out = {}
+    for lid, ks, keep in specs:
+        if lid in out:
+            raise CompositionError(f"--exclude-labels / --within name the layer {lid} twice; give one of them, once, "
+                                   "per layer")
+        out[lid] = ("--within" if keep else "--exclude-labels", ks)
+    return out
+
+
+def relative_text(option, ks):
+    """What a relative share is a share of: 'labelled mass without labels 4, 21' or 'labelled mass of label 7'."""
+    return ("labelled mass " + ("of" if option == "--within" else "without") + f" label{'s' if len(ks) != 1 else ''} "
+            + ", ".join(str(k) for k in sorted(ks)))
+
+
+def _kept_labels(lid, option, ks, valid, groups=None):
+    """The K of the table that stay in a relative share. valid: the layer's labels; groups: {K: group number} when
+    the rows are label groups, which stay or go whole."""
+    given = f"{option} {lid}:{','.join(str(k) for k in sorted(ks))}"
+    bad = sorted(set(ks) - set(valid))
+    if bad:
+        raise CompositionError(f"{given}: {', '.join(map(str, bad))} is not a label of {lid} "
+                               f"({min(valid)}..{max(valid)})")
+    kept = set(ks) if option == "--within" else set(valid) - set(ks)
+    if groups is not None:
+        for g in sorted({groups[k] for k in valid}):
+            mine = {k for k in valid if groups[k] == g}
+            if mine & kept and mine - kept:
+                raise CompositionError(f"{given}: with --groups a group stays or goes whole, and one group holds the "
+                                       f"labels {', '.join(map(str, sorted(mine)))}; name all of them or none")
+        kept = {groups[k] for k in kept}
+    if not kept:
+        raise CompositionError(f"{given}: no label is left to take a share of")
+    return kept
+
+
+def add_relative(comp, spec, groups=None):
+    """A composition table with the columns fraction_rel (a label's share of the mass of the labels that stay; empty
+    for the labels left out and for a layer `spec` does not name) and fraction_rel_of (what it is a share of, in
+    words). `fraction`, the share of all labelled mass, stays as it is. spec: parse_relative's, with the layer ids of
+    the table; groups: {layer: {K: group number}} for a table of label groups (`--groups`)."""
+    if not spec:
+        return comp
+    comp = comp.copy()
+    for lid in spec:
+        if lid not in set(comp["layer"]):
+            raise CompositionError(f"{spec[lid][0]} {lid}:..: {lid} is not one of the layers of the table "
+                                   f"({', '.join(dict.fromkeys(comp['layer'].astype(str)))})")
+    rel, text = np.full(len(comp), np.nan), np.full(len(comp), "", dtype=object)
+    layer, k, mass = comp["layer"].astype(str).to_numpy(), comp["K"].to_numpy(dtype=int), comp["mass"].to_numpy(float)
+    bar = comp.groupby([c for c in ("dataset", "sample", "roi", "layer") if c in comp.columns], sort=False,
+                       observed=True, dropna=False).ngroup().to_numpy()
+    for lid, (option, ks) in spec.items():
+        mine = layer == lid
+        gmap = (groups or {}).get(lid)
+        kept = _kept_labels(lid, option, ks, sorted(gmap) if gmap else sorted(set(k[mine].tolist())), gmap)
+        stay = mine & np.isin(k, sorted(kept))
+        total = np.bincount(bar[stay], weights=mass[stay], minlength=int(bar.max()) + 1)[bar]
+        ok = stay & (total > 0)
+        rel[ok] = mass[ok] / total[ok]
+        text[mine] = relative_text(option, ks)
+    comp["fraction_rel"], comp["fraction_rel_of"] = rel, text
+    return comp
+
+
+# ---------------------------------------------------------------- the tables of several Samples
+
+def share_names(df, k, name, color=None, by=()):
+    """Fill a name that is only the number of its label (and a colour that is MISSING_HEX) from the first row of the
+    same label, and the same `by` columns, that has a real one: the Samples of one fit share their labels, but a
+    Sample's Catalog may name only some of them."""
+    df = df.copy()
+    keys = [*by, k]
+    key = pd.MultiIndex.from_frame(df[keys].astype(str))
+    for col, bare in ((name, df[name].astype(str) == df[k].astype(str)),
+                      (color, df[color].isna() | (df[color] == MISSING_HEX) if color else None)):
+        if col is None or not bare.any() or bare.all():
+            continue
+        real = pd.Series(df[col].to_numpy()[~bare], index=key[~bare])
+        real = real[~real.index.duplicated()]
+        found = real.reindex(key[bare]).to_numpy()
+        df.loc[bare, col] = np.where(pd.isna(found), df.loc[bare, col].to_numpy(), found)
+    return df
+
+
+def stack(tables, shared=()):
+    """The composition tables of several Samples, one after the other. For the layers in `shared` (their labels mean
+    the same in every Sample) each block of rows gets every K up to the largest number of labels of any Sample: an
+    added row has mass 0, n_molecules 0 (missing when the block's are missing), fraction 0 and the block's own
+    coverage, total_count and labeled_mass; names go through share_names. Tables of label groups are only joined."""
+    tables = [t for t in tables if len(t)]
+    if not tables:
+        return pd.DataFrame(columns=COMPOSITION_COLS)
+    if any("groups" in t.columns for t in tables) or not shared:
+        return pd.concat(tables, ignore_index=True)
+    n = {lay: max((int(t.loc[t["layer"] == lay, "K"].max()) + 1 for t in tables if (t["layer"] == lay).any()),
+                  default=0) for lay in shared}
+    blocks = []
+    for t in tables:
+        if all(set(range(n[lay])) <= set(g["K"]) for (_, lay), g in
+               t.groupby(["roi", "layer"], sort=False, observed=True) if lay in n):
+            blocks.append(t)
+            continue
+        for (_, lay), g in t.groupby(["roi", "layer"], sort=False, observed=True):
+            blocks.append(g)
+            miss = sorted(set(range(n.get(lay, 0))) - set(g["K"]))
+            if miss:
+                add = g.iloc[[0] * len(miss)].copy()
+                add["K"], add["name"], add["color"] = miss, [str(k) for k in miss], MISSING_HEX
+                add["mass"], add["fraction"] = 0.0, 0.0 if float(g["labeled_mass"].iloc[0]) > 0 else np.nan
+                if g["n_molecules"].notna().any():
+                    add["n_molecules"] = 0
+                blocks.append(add)
+    out = pd.concat(blocks, ignore_index=True)
+    sel = out["layer"].isin(list(shared))
+    named = share_names(out[sel], "K", "name", "color", by=("layer",))
+    out.loc[sel, "name"], out.loc[sel, "color"] = named["name"], named["color"]
+    return out
+
+
+def pool_samples(tables, name, shared=(), rois=None):
+    """The composition tables of several Samples added up: mass, n_molecules, total_count and labeled_mass summed per
+    (roi, layer, K), fraction = mass / labeled_mass, coverage = labeled_mass / total_count. Molecules of different
+    Samples are different molecules, so this is the table of all of them together. `sample` = name; every other column
+    from the first row of the label; n_molecules is missing when one Sample's is. rois: the order of the regions."""
+    df = stack([t.assign(_t=i) for i, t in enumerate(tables)], shared)
+    if not len(df):
+        return df
+    bar, keys = ["roi", "layer"], ["roi", "layer", "K"]
+    for c in bar:
+        df[c] = df[c].astype(str)
+    tot = df.drop_duplicates(["_t", *bar]).groupby(bar, sort=False)[["total_count", "labeled_mass"]].sum()
+    g = df.groupby(keys, sort=False)
+    out = df.drop_duplicates(keys).drop(columns="_t")
+    at = pd.MultiIndex.from_frame(out[keys])
+    out["mass"] = g["mass"].sum().reindex(at).to_numpy()
+    if df["n_molecules"].notna().all():
+        out["n_molecules"] = g["n_molecules"].sum().reindex(at).to_numpy().astype(np.int64)
+    else:
+        missing = df["n_molecules"].isna().groupby([df[c] for c in keys], sort=False).any().reindex(at).to_numpy()
+        added = pd.array(g["n_molecules"].sum().reindex(at).to_numpy(), dtype="Int64")
+        added[missing] = pd.NA
+        out["n_molecules"] = added
+    tot = tot.reindex(pd.MultiIndex.from_frame(out[bar]))
+    total, lab = tot["total_count"].to_numpy(float), tot["labeled_mass"].to_numpy(float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        out["fraction"] = np.where(lab > 0, out["mass"].to_numpy(float) / lab, np.nan)
+        out["coverage"] = np.where(total > 0, lab / total, np.nan)
+    out["total_count"], out["labeled_mass"] = total, lab
+    if "sample" in out.columns:
+        out["sample"] = name
+    order_r = {r: i for i, r in enumerate([str(r) for r in rois or []] or dict.fromkeys(df["roi"]))}
+    order_l = {lay: i for i, lay in enumerate(dict.fromkeys(df["layer"]))}
+    rank = pd.DataFrame({"r": out["roi"].map(order_r), "l": out["layer"].map(order_l), "k": out["K"]})
+    return out.loc[rank.sort_values(["r", "l", "k"], kind="stable").index].reset_index(drop=True)
+
+
+def label_lists(comp, least):
+    """Rows name, ks, n: per (roi, layer) of a composition table the labels whose `fraction` is at least `least`,
+    largest first (ties by K), as a named list 'K,K,K'. name = the layer, or '<roi> <layer>' when the table has
+    several roi."""
+    several = comp["roi"].astype(str).nunique() > 1
+    rows = []
+    for (roi, lay), g in comp.groupby(["roi", "layer"], sort=False, observed=True):
+        g = g[(g["K"] >= 0) & (g["fraction"] >= least)].sort_values(["fraction", "K"], ascending=[False, True])
+        rows.append({"name": f"{roi} {lay}" if several else str(lay), "ks": ",".join(str(int(k)) for k in g["K"]),
+                     "n": len(g)})
+    return pd.DataFrame(rows, columns=["name", "ks", "n"])
 
 
 def bars(df, layers, rois, top, min_fraction, missing=False, keep=None, sort_k=False, order=None, last=None,
@@ -496,7 +721,7 @@ def _safe(s):
 
 
 def molecule_table(binary, catalog, models, regions, work, allow=False, note=_quiet, log=None, say=None,
-                   rule="export", option=ALLOW_OPTION):
+                   rule="export", option=ALLOW_OPTION, columns=()):
     """The molecules inside each region with the labels of every layer in `models`: columns x y gene count roi and
     <model>_K1 .. <model>_P3 per model decoded per pixel (read_layers); a molecule inside two regions appears once
     per region. A layer '<cell model>-cell' adds the column cell_id (after count) and <layer>_K1, _P1: the cluster
@@ -507,6 +732,7 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
     (region_counts.check_export_labels, the same as on the route of the sums) stops when most molecules of a region
     carry no label of a model, unless allow (`option` names the script's option in the stop).
     rule="rois": where Python reads (binary None), the molecules `punkst tiles2rois` counts (pmtiles_read).
+    columns: further columns of the molecule file to keep, after the labels (cell_id: after count).
     attrs: layers (the models), exports {region: file}, labelled {region: {model: share}}, label_counts {region:
     {model: (labelled molecules, molecules)}} (what the label check saw; region_counts.partial_lines), empty
     [regions with no molecule], cells {region: {layer: the counts of attach_cells and cell_labels}}."""
@@ -520,7 +746,8 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
     cell_layers = {m: cell_model(catalog, m) for m in models}
     cell_layers = {m: c for m, c in cell_layers.items() if c}
     decodes = {m: decode_id(catalog, m) for m in models if m not in cell_layers}
-    base_cols = BASE_COLS + (["cell_id"] if cell_layers else [])
+    base_cols = BASE_COLS + (["cell_id"] if cell_layers or "cell_id" in columns else [])
+    columns = [c for c in columns if c not in base_cols]
     cells = {}
     src = R.molecules_source(catalog)
     base = Path(work) / "regions" / _safe(catalog.address.catalog_id)
@@ -555,7 +782,14 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
         if Path(path).stat().st_size == 0:
             empty.append(name)
             continue
-        df = read_layers(path, decodes, base_cols)
+        if columns:
+            have = rc.header(read_header(path))
+            miss = [c for c in columns if c not in have]
+            if miss:
+                more = [c for c in have if c and c not in BASE_COLS + ["cell_id"] and not re.search(r"_[KP][123]$", c)]
+                raise CompositionError(f"The molecule file has no column {', '.join(miss)}; besides x, y, gene, count "
+                                       f"and the labels it has {', '.join(more) or 'none'}.")
+        df = read_layers(path, decodes, base_cols + columns)
         if not len(df):
             empty.append(name)
             continue
@@ -600,7 +834,7 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
                                     f"{prefix}.{_safe(c)}-cells.box{int(CELL_MARGIN)}", log=log, note=note)
             cells.setdefault(name, {})[lid] = {**attach_cells(df, lid, lab), **info}
         df.insert(len(base_cols), "roi", pd.Categorical.from_codes(np.zeros(len(df), dtype=np.int8), [name]))
-        df = df[base_cols + ["roi"] + [f"{m}_{s}" for m in models for s in SLOTS if f"{m}_{s}" in df.columns]]
+        df = df[base_cols + ["roi"] + [f"{m}_{s}" for m in models for s in SLOTS if f"{m}_{s}" in df.columns] + columns]
         parts.append(df)
     if not parts:
         raise CompositionError("There is no molecule inside the regions given; check their coordinates (µm).")
@@ -608,6 +842,142 @@ def molecule_table(binary, catalog, models, regions, work, allow=False, note=_qu
     out.attrs.update(layers=models, exports=exports, labelled=labelled, label_counts=label_counts, empty=empty,
                      cells=cells)
     return out
+
+
+# ---------------------------------------------------------------- some of the molecules, or parts of a region
+
+MASK_HELP = ("keep only the molecules whose top label (K1) in LAYER is one of K, e.g. --mask CELLMODEL-cell:2 (molecules "
+             "in cells of cluster 2). LAYER may be any layer of the Dataset, also one that is not in the table. Every "
+             "total, fraction and coverage is then over the kept molecules. Repeatable: a molecule must pass every "
+             "--mask and --mask-not. K are the layer's own labels, also with --groups")
+MASK_NOT_HELP = ("leave out the molecules whose top label (K1) in LAYER is one of K, e.g. --mask-not CELLMODEL-cell:2. "
+                 "Molecules without a label in LAYER are kept. Repeatable")
+
+
+def add_part_args(p):
+    """--mask, --mask-not and --by of the scripts that read a molecule table (composition.py, crosstab.py)."""
+    p.add_argument("--mask", action="append", default=[], metavar="LAYER:K,K", help=MASK_HELP)
+    p.add_argument("--mask-not", action="append", default=[], metavar="LAYER:K,K", help=MASK_NOT_HELP)
+    p.add_argument("--by", metavar="COLUMN[:CUT,CUT]",
+                   help="split every region by a property of the molecule: one block of rows per region and part. "
+                        "COLUMN is in_cell (yes / no: the molecule has a cell id) or a further column of the Dataset's "
+                        "molecule file. Give cut points for a measured value: nucleus_distance:0,5 makes the parts <0, "
+                        "0..5 and >=5 (a value equal to a cut goes to the upper part). Molecules without a value are "
+                        "the part NA. The `roi` of a block names region and part; the columns region, by and part hold "
+                        "them apart")
+
+
+@dataclass
+class Selection:
+    """What --mask, --mask-not and --by ask for: masks (molecules.parse_masks), column and cuts (parse_by)."""
+    masks: list
+    column: str = None
+    cuts: list = field(default_factory=list)
+
+    def __bool__(self):
+        return bool(self.masks or self.column)
+
+    @property
+    def layers(self):
+        return list(dict.fromkeys(lid for lid, _, _ in self.masks))
+
+    @property
+    def columns(self):
+        """The columns to read besides the labels (in_cell needs the cell ids)."""
+        return [{"in_cell": "cell_id"}.get(self.column, self.column)] if self.column else []
+
+
+def selection(args, catalog, has_genes=False):
+    """The Selection of a script's --mask, --mask-not and --by, with the stops that need no molecule."""
+    from cartoagent_lite import molecules as M
+    sel = Selection(M.parse_masks(args.mask, args.mask_not), *M.parse_by(args.by))
+    if sel.column == M.GENE and not has_genes:
+        raise CompositionError("--by gene makes one part per gene, and this script reads every gene; cartoagent's "
+                               "crosstab and composition do it for the genes named with --genes.")
+    if sel.column and (sel.column.endswith(CELL_SUFFIX) or sel.column in map(str, catalog.factor_ids())):
+        raise CompositionError(f"--by {sel.column}: that is a layer. Cross two layers with crosstab.py, or keep some of "
+                               f"its labels with --mask {sel.column}:K,K")
+    return sel
+
+
+def _region_polygons(feats):
+    """[[outer ring, hole, ..], ..] of the outlines of one region ([(title, feature)])."""
+    from cartoagent_lite import roi_sums as rs
+    return [p for _title, f in feats for p in rs._polygons(f["geometry"])]
+
+
+def select_molecules(table, sel, regions, layers=(), note=_note, pool=None, apart=None):
+    """(table, info): a molecule table of `molecule_table` after the options of `add_part_args`, in this order: the
+    molecules in a hole of their region go (molecules.outside_holes, the rule of punkst tiles2rois), then those a mask
+    leaves out, then the regions become one region `pool`, then every region is split into parts. regions: the plan
+    the table was read with; layers: the Layer objects of the masks (their labels are checked). pool: with `apart` (the
+    regions as given) the table was read by their union, so a molecule is in it once; without, `regions` are the
+    regions as given and a molecule stays once per region (--count-overlaps). info: {holes_left_out, selection {step:
+    molecules}, parts, overlap: the molecules in more than one region}. The counts a mask is checked against are those
+    of the regions given."""
+    from cartoagent_lite import molecules as M
+    from cartoagent_lite import roi_sums as rs
+    attrs = dict(table.attrs)
+    keep = np.ones(len(table), dtype=bool)
+    roi = table["roi"].astype(str).to_numpy() if rs.with_holes(regions) else None
+    for name in rs.with_holes(regions):
+        polys = [p for n, feats in regions if n == name for p in _region_polygons(feats)]
+        at = np.flatnonzero(roi == name)
+        keep[at] = M.outside_holes(table["x"].to_numpy()[at], table["y"].to_numpy()[at], polys)
+    info = {"holes_left_out": float(table["count"].to_numpy(dtype=float)[~keep].sum()), "parts": {}, "overlap": 0.0}
+    if not keep.all():
+        table = table[keep].reset_index(drop=True)
+    n = {ly.id: ly.n_labels for ly in layers}
+    for lid, ks, flag in sel.masks:
+        seen = table[f"{lid}_K1"].to_numpy()
+        for k in sorted(ks):
+            if not (seen == k).any():
+                text = M.mask_text(lid, {k}, flag)
+                if k < 0 or k >= (n.get(lid) or 0):
+                    raise CompositionError(f"{text}: not a label of {lid} (0..{(n.get(lid) or 1) - 1})")
+                note("%s: no molecule of these regions has this label", text)
+    table, info["selection"] = M.restrict(table, sel.masks)
+    if not len(table):
+        raise CompositionError(f"No molecule of the regions passes {' '.join(M.mask_text(*m) for m in sel.masks)}: "
+                               "nothing to sum.")
+    if pool and apart:
+        many = M.in_several(table["x"], table["y"], [_region_polygons(feats) for _n, feats in apart])
+        info["overlap"] = float(table["count"].to_numpy(dtype=float)[many].sum())
+    elif pool:
+        table, _, info["overlap"] = M.pool_regions(table, pool, per_region=True)
+    if info["overlap"]:
+        note("%s", M.overlap_text("--pool", info["overlap"], not apart))
+    if sel.column:
+        table, info["parts"], empty = M.split(table, sel.column, sel.cuts)
+        for part in empty:
+            note("%s holds no molecule: no rows for it", part)
+    table.attrs = attrs
+    return table, info
+
+
+def selection_lines(sel, info):
+    """The settings lines of select_molecules."""
+    from cartoagent_lite import molecules as M
+    out = []
+    if info["holes_left_out"]:
+        out.append(f"molecules inside the holes of the regions, left out: {info['holes_left_out']:,.0f}")
+    out += [f"{step}: {n:,.0f} molecules" for step, n in info["selection"].items()] if sel.masks else []
+    if sel.masks:
+        out.append("a mask looks at the most probable label (K1) of a molecule; every total, share and coverage is over "
+                   "the kept molecules")
+    if sel.column:
+        out.append(f"--by {sel.column}" + (":" + ",".join(M._text(c) for c in sel.cuts) if sel.cuts else "")
+                   + ": every region is split into parts (columns region, by, part); the parts add up to the region")
+    return out
+
+
+def selection_caption(sel):
+    """One sentence per mask for a caption, and one for the split; '' when there is none."""
+    out = [f"Only molecules whose top label in {lid} {'is' if keep else 'is not'} "
+           f"{' or '.join(str(k) for k in sorted(ks))}." for lid, ks, keep in sel.masks]
+    if sel.column:
+        out.append(f"Each region is split by {sel.column}.")
+    return " ".join(out)
 
 
 # ---------------------------------------------------------------- the figure
@@ -849,6 +1219,20 @@ def _parser():
                         f"{DEFAULT_MIN_FRACTION})")
     p.add_argument("--groups", metavar="GROUPS.tsv",
                    help="merge the labels into label groups first (a groups table; groups.py checks one)")
+    add_part_args(p)
+    p.add_argument("--pool", metavar="NAME",
+                   help="put all regions together as one region NAME; a molecule in several (overlapping or nested) "
+                        "regions is counted once")
+    p.add_argument("--count-overlaps", action="store_true",
+                   help="with --pool: count a molecule that lies in several regions once in every region that holds it, "
+                        "so that the numbers are the sum over the regions (default: once)")
+    p.add_argument("--exclude-labels", action="append", default=[], metavar="LAYER:K,K",
+                   help="also give each label's share after leaving these labels of LAYER out: the column fraction_rel "
+                        "(mass / mass of the labels that stay; empty for the labels left out), with fraction_rel_of "
+                        "saying what it is a share of. `fraction` stays the share of all labelled mass. Repeatable, "
+                        "once per layer")
+    p.add_argument("--within", action="append", default=[], metavar="LAYER:K,K",
+                   help="as --exclude-labels, but keep only these labels: their shares among themselves")
     p.add_argument("--label-mode", choices=("K", "name", "K:name"), default=None,
                    help="factor labels in the key (default K:name; name with --groups)")
     p.add_argument("--no-plot", action="store_true", help="no figure")
@@ -897,7 +1281,20 @@ def _run(args):
     if args.groups:
         from cartoagent_lite import groups as G
         groups = G.load_groups(args.groups, note=_note)
+    relative = parse_relative(args.exclude_labels, args.within)
+    for lid in relative:
+        if lid not in models:
+            raise CompositionError(f"{relative[lid][0]} {lid}:..: {lid} is not one of the --models "
+                                   f"({', '.join(models)}).")
+    M.parse_masks(args.mask, args.mask_not)       # the texts first: a wrong one stops before anything is read
+    M.parse_by(args.by)
+    if args.count_overlaps and not args.pool:
+        raise CompositionError(f"{M.COUNT_OVERLAPS} {M.COUNT_OVERLAPS_NEEDS}: add --pool NAME.")
     catalog, dataset = _open(args.dataset, args.catalog_dir)
+    sel = selection(args, catalog)
+    apart = regions                               # the regions as given; with --pool they are read as one
+    if args.pool and not args.count_overlaps:
+        regions = [(args.pool, [f for _, feats in regions for f in feats])]
     layers, alias_ai = [], []
     for m in models:
         cm = cell_model(catalog, m)
@@ -909,40 +1306,62 @@ def _run(args):
     binary = M.reader(args.work, args.punkst)
     say = lambda m: print(m, flush=True)   # noqa: E731
     comp, how = None, RS.route(binary)
-    need_table = [m for m in models if cell_model(catalog, m)] or groups is not None
+    need_table = [m for m in models if cell_model(catalog, m)] or groups is not None or bool(sel)
+    info = None
     if not need_table and how != "molecules":     # one punkst call, or Python by the same inside rule
         say("sums per region: " + rc.route_text(how))
         try:
-            sums = rc.region_sums(binary, catalog, models, regions, args.work, note=_note, say=say,
+            sums = rc.region_sums(binary, catalog, models, apart, args.work, note=_note, say=say,
+                                  pool_id=None if args.count_overlaps else args.pool,
                                   tag="composition." + "_".join(_safe(m) for m in models),
                                   n_factors={ly.id: ly.n_labels for ly in layers if ly.n_labels},
                                   allow=args.allow_partial_labels, option=ALLOW_OPTION)
         except R.RegionsError as e:
             raise CompositionError(str(e)) from None
-        comp = composition_from_sums(sums, layers, hard=args.hard, note=_note)
+        comp = composition_from_sums(add_regions(sums, args.pool) if args.count_overlaps else sums, layers,
+                                     hard=args.hard, note=_note)
         if not len(comp):
             raise CompositionError("There is no molecule inside the regions given; check their coordinates (µm).")
         table = pd.DataFrame(columns=BASE_COLS + ["roi"])
         cached = RS.cache_text(sums)      # a weighted ROI cache of cache_roi.py was read: the settings file says so
-        table.attrs.update(layers=models, exports={}, labelled=comp.attrs["labelled"], empty=comp.attrs["empty"],
+        table.attrs.update(layers=models, exports={}, empty=[r for r in sums.regions if sums.total(r) <= 0],
+                           labelled=rc.sums_labelled(sums, models) if args.count_overlaps else comp.attrs["labelled"],
                            label_counts=rc.sums_label_counts(sums, models), cells={},
                            route=rc.route_text(how, cached))
     else:
         why = "; ".join(w for w, on in (
             ("the clusters of cells need the cell of each molecule", any(cell_model(catalog, m) for m in models)),
             ("label groups are made molecule by molecule (--groups)", groups is not None),
+            ("molecules are chosen one by one (--mask, --mask-not, --by)", bool(sel)),
             ("the punkst found is v0.1.5", not need_table)) if on)
-        RS.table_notes(regions, _note, old_punkst=not need_table)   # v0.1.5, or a hole the table counts
+        tidy = bool(sel) or bool(args.pool)       # then the molecules in a hole are taken out below
+        if not tidy:
+            RS.table_notes(regions, _note, old_punkst=not need_table)   # v0.1.5, or a hole the table counts
         route = rc.route_text("molecules" if binary else "python-table", why)
         say("sums per region: " + route)
-        table = molecule_table(binary, catalog, models, regions, args.work, allow=args.allow_partial_labels,
-                               note=_note, say=say)
+        more = [m for m in sel.layers if m not in models]
+        table = molecule_table(binary, catalog, models + more, regions, args.work, allow=args.allow_partial_labels,
+                               note=_note, say=say, columns=sel.columns)
         table.attrs["route"] = route
+        if tidy:
+            table, info = select_molecules(table, sel, regions, [layer_of(catalog, m) for m in sel.layers],
+                                           pool=args.pool, apart=None if args.count_overlaps else apart)
     for r in table.attrs["empty"]:
         _note("region %s holds no molecule of this Dataset: no rows for it", r)
     names_note = (f"The factor names of {' and '.join(alias_ai)} come from the Dataset's alias_ai table: written "
                   "by an AI, not reviewed (draft names).") if alias_ai else None
     extra = rc.partial_lines(table.attrs.get("label_counts", {}), ALLOW_OPTION) if args.allow_partial_labels else []
+    if args.pool:
+        extra.append(f"pooled: {', '.join(n for n, _ in apart)} as one region {args.pool}; a molecule in several of them "
+                     "is counted once" + (f" in every region that holds it ({M.COUNT_OVERLAPS})" if args.count_overlaps
+                                          else ""))
+        if info is None:
+            say(extra[-1])         # punkst's sums do not say how many molecules lie in several regions: the rule
+        elif info["overlap"]:
+            extra.append(f"molecules in more than one region: {info['overlap']:,.0f}")
+    if info:
+        extra += selection_lines(sel, info)
+    maps = None
     if groups is not None:
         table, layers, maps = G.remap(table, layers, groups)
         extra += G.settings_lines(groups, maps)
@@ -952,6 +1371,15 @@ def _run(args):
         comp = composition(table, layers, hard=args.hard, note=_note)
     if groups is not None:
         comp = G.annotate_composition(comp, groups, maps)
+    attrs = dict(comp.attrs)
+    if relative:
+        comp = add_relative(comp, relative, {lid: {k: groups.index(g) for k, g in mp.items()}
+                                             for lid, mp in maps.items()} if maps else None)
+        extra += [f"fraction_rel of {lid}: share of the {relative_text(*relative[lid])}" for lid in relative]
+    comp = M.add_parts(comp, info["parts"] if info else {})
+    comp.attrs = attrs
+    if sel:
+        names_note = " ".join(t for t in (selection_caption(sel), names_note) if t)
     name = args.name or "_".join(_safe(m) for m in models) + ("_groups" if groups is not None else "")
     paths = write_results(comp, table, args.out_dir, name, layers, regions, dataset, hard=args.hard, kind=args.bars,
                           top=args.top, min_fraction=args.min_fraction, draw=not args.no_plot,

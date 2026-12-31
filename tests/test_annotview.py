@@ -217,16 +217,9 @@ def test_layers(F, tmp):
     refuses(lambda: do_build(F, out, extra_layers=[("a b", f"{d}/coarse_rows.npz")]), "layer name")
     refuses(lambda: do_build(F, out, extra_layers=[("12", f"{d}/coarse_rows.npz")]), "layer name", "digits only")
     refuses(lambda: do_build(F, out, extra_layers=extra_layers(F) + [("coarse", f"{d}/block_rows.npz")]), "layer name")
-    for bad, want in (({"layers": ["coarse"], "order": {}}, "at least 2"),
-                      ({"layers": ["coarse", "nope"], "order": {}}, "not in this build"),
-                      ({"layers": ["tree", "coarse"], "order": {"coarse": [0, 0]}}, "repeated"),
-                      ({"layers": ["tree", "coarse"], "order": {"coarse": [99]}}, "unknown region ids"),
-                      ({"layers": ["tree", "coarse"], "order": {"tree": ["3"]}}, "integer"),
-                      ({"layers": ["tree", "coarse"], "order": {"peel": [2]}}, "not in `layers`"),
-                      ({"layers": ["coarse", "tree", "block"], "order": {}}, "not in the build's layer order"),
-                      ({"order": {}}, "layers")):
-        e = refuses(lambda: do_build(F, out, extra_layers=extra_layers(F), allu_order=_write(f"{d}/bad.json", json.dumps(bad))), want)
-        assert ("layer order" in e) == ("layer order" in want), e     # only the out-of-order file names the order
+    # a bad ordering refuses the build before anything is written (the other bad orderings: check_order, below)
+    refuses(lambda: do_build(F, out, extra_layers=extra_layers(F), allu_order=_write(f"{d}/bad.json", json.dumps(
+        {"layers": ["coarse", "tree", "block"], "order": {}}))), "not in the build's layer order")
     # a path that does not exist refuses at the input checks, before the composition is computed
     real = AV.composition
     AV.composition = lambda *a, **k: (_ for _ in ()).throw(AssertionError("computed before checking --allu-order"))
@@ -250,6 +243,16 @@ def test_layers(F, tmp):
     for r, e in doc["regions"]["coarse"].items():
         assert e["hex"] == int((tis // 4 == int(r)).sum()) and e["genes"], r
     assert {"region_coarse", "region_block"} <= set(AV.valid_ids(doc))
+    for bad, want in (({"layers": ["coarse"], "order": {}}, "at least 2"),
+                      ({"layers": ["coarse", "nope"], "order": {}}, "not in this build"),
+                      ({"layers": ["tree", "coarse"], "order": {"coarse": [0, 0]}}, "repeated"),
+                      ({"layers": ["tree", "coarse"], "order": {"coarse": [99]}}, "unknown region ids"),
+                      ({"layers": ["tree", "coarse"], "order": {"tree": ["3"]}}, "integer"),
+                      ({"layers": ["tree", "coarse"], "order": {"peel": [2]}}, "not in `layers`"),
+                      ({"layers": ["coarse", "tree", "block"], "order": {}}, "not in the build's layer order"),
+                      ({"order": {}}, "layers")):
+        e = refuses(lambda: AV.check_order(bad, doc["regions"]), want)
+        assert ("layer order" in e) == ("layer order" in want), e     # only the out-of-order file names the order
     for f in doc["fine_domains"]:
         assert set(f["region"]) == {"tree", "coarse", "block", "peel"}, f["region"]
     # rounds: the peel beds file has a round column; the extra layers have no beds file, so no rounds
@@ -269,15 +272,13 @@ def test_layers(F, tmp):
     assert O["layers"] == good["layers"] and O["order"] == good["order"] and O["method"] == "test", O
     man = json.load(open(res["manifest"]))
     assert man == [dict(name="syn", label="syn", data="syn.json", labels="labels_syn.json", order="alluorder_syn.json")], man
-    # a rebuild without --allu-order keeps the listing while the file still checks; one without the layers drops it
+    # a rebuild without --allu-order keeps the listing while the file still checks
     do_build(F, out, extra_layers=extra_layers(F))
     assert json.load(open(res["manifest"]))[0].get("order") == "alluorder_syn.json"
-    do_build(F, out)                                       # another build id; the labels file holds no label, so no refusal
-    assert "order" not in json.load(open(res["manifest"]))[0], "an ordering of layers no longer built stayed listed"
     # `order` subcommand: checks against the written document, refuses without writing, lists on success
     os.remove(f"{out}/alluorder_syn.json")
-    do_build(F, out, extra_layers=extra_layers(F))
-    assert "order" not in json.load(open(res["manifest"]))[0]
+    json.dump([{k: v for k, v in e.items() if k != "order"} for e in json.load(open(res["manifest"]))],
+              open(res["manifest"], "w"))
     refuses(lambda: AV.set_order(out, "syn", {"layers": ["tree", "coarse"], "order": {"tree": [77]}}, log=lambda m: None),
             "unknown region ids")
     assert not os.path.exists(f"{out}/alluorder_syn.json")

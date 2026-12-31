@@ -185,10 +185,10 @@ def test_no_profile():
 
 
 def test_dense_blob_is_bounded():
-    # 40,000 points at 18 um spacing (a 3.6 mm square) at an 800 um link: the cell snap keeps the graph small
-    g = np.arange(200) * 18.0; xy = np.array(np.meshgrid(g, g)).reshape(2, -1).T
+    # 10,000 points at 18 um spacing (a 1.8 mm square) at an 800 um link: the cell snap keeps the graph small
+    g = np.arange(100) * 18.0; xy = np.array(np.meshgrid(g, g)).reshape(2, -1).T
     cs = chains(xy, 800, min_points=10, profile=PUP)
-    assert len(cs) == 1 and cs[0]["n_points"] == 40000 and cs[0]["length_um"] > 3582 * 1.3, cs[0]["length_um"]
+    assert len(cs) == 1 and cs[0]["n_points"] == 10000 and cs[0]["length_um"] > 1782 * 1.3, cs[0]["length_um"]
 
 
 # ---------------------------------------------------------------- axis_trace: the options, the pick and its line

@@ -11,8 +11,8 @@ page. This page says which way to make a figure, the rules for a plot of your ow
    script of the skill. Change how it looks with its options; never redraw its figure with code of your own.
 2. **A starter plot** (`cartoagent_lite/plots.py`) for a common chart of a table that no script draws: bars
    with intervals, lines with bands, a forest plot, a heatmap, a volcano plot of your own table, box, violin
-   or ridge plots, an UpSet plot, a scatter plot with labels that keep apart. One command, the same style,
-   PNG + PDF + a first caption file.
+   or ridge plots, an UpSet plot, a scatter plot with labels that keep apart, a dot per replicate with the median.
+   One command, the same style, PNG + PDF + a first caption file.
 3. **Code of your own** only when neither does it. Follow the rules below.
 
 ## Rules for a plot of your own
@@ -55,7 +55,21 @@ python3 "$LITE/cartoagent_lite/plots.py" violin per_cell.tsv --value count --gro
 python3 "$LITE/cartoagent_lite/plots.py" ridge per_cell.tsv --value count --group cell_type
 python3 "$LITE/cartoagent_lite/plots.py" upset panels.tsv --member gene --sets Xenium,CosMx,MERSCOPE --y-label Genes
 python3 "$LITE/cartoagent_lite/plots.py" scatter folds.tsv --x fold_a --y fold_b --label gene --diagonal --x-label "log2 fold, Xenium" --y-label "log2 fold, CosMx"
+python3 "$LITE/cartoagent_lite/plots.py" points per_sample.tsv --label cell_type --value log2fc --show-n --vline 0 --x-label "log2 fold change"
 ```
+
+`points` draws a dot per replicate and the median, a row per label. Further options:
+
+- every kind: `--where COL=V,V` draws only these rows (repeatable; all must hold); where the axis holds numbers,
+  `--xlim LO HI` and `--ylim LO HI` (the same ends for charts that stand side by side);
+- `bars`, `forest`, `box`, `violin`, `ridge`, `points`: `--sort down` or `up` orders the labels by value (the median,
+  where a label has several);
+- `bars` and `lines`: `--spread COL`, half the width of the interval or band, in place of `--low` and `--high`;
+  `lines` also takes texts on `--x`;
+- `forest`: a row whose low or high is empty shows its estimate alone, and the caption says how many such rows there are;
+- `volcano`: `--group COL` colours by a class of the table in place of `--p-max`;
+- `scatter`: `--size COL` (`--size-scale`, `--size-max`, `--size-label`), and `--genes A,B` names only these points;
+- `ridge`: `--weight COL`, `--bandwidth`, `--median`; `heatmap`: `--cmap`.
 
 From Python, each kind is one call that takes arrays and returns a figure
 (`plots.bars(labels, values, low=..., high=..., ylabel=...)`, `plots.scatter(x, y, labels, ...)`, ...), and

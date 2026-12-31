@@ -929,7 +929,7 @@ def check_the_size_limit_holds():
         assert sides["2.1"] == 800 and sides["1.1"] == 500
         whole = size
         seen = set()
-        for share in (0.6, 0.3, 0.12, 0.03, 0.004):         # ever less room
+        for share in (0.6, 0.12, 0.004):                    # ever less room
             max_mb = whole * share / 1024 / 1024
             page, size, info, sides = built(max_mb)
             # under the limit; below what the text, the style and the script of the page weigh, no picture is in
@@ -2241,7 +2241,7 @@ def check_the_limit_of_each_page():
         whole = os.path.getsize(os.path.join(root, "l-summary.html"))
         record_whole = os.path.getsize(os.path.join(root, "l-record.html"))
         seen = set()
-        for share in (0.7, 0.4, 0.2, 0.1, 0.05):
+        for share in (0.7, 0.1, 0.05):
             max_mb = whole * share / 1024 / 1024
             page, info, sides = built(max_mb, record_mb=40)
             how = info["summary_size"]

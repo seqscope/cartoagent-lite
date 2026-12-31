@@ -48,6 +48,7 @@ between two parts of the axis is tested on the zones, with the tests of skill `c
 | a curved band (cornea, epidermis, cortex): relative depth and position along the arc from a centre | not yet | yes |
 | genes by the distance to many small structures (islets, glomeruli, follicles) in one region: structures from genes, from factors or given as outlines; host factors; distance bands; the trend of the share and of the density; the null of moved structures | yes | yes |
 | the distance to structures on a whole Sample, with segmented cells as units, with covariate structures, the adjusted and subset trends, shape fits and the contrast per structure; the meta-analysis across Samples and donors | not yet | yes |
+| labels by the distance from an edge, inside and outside (nuclei, cells, a drawn region, places where chosen labels are dense): shares per distance, named zones and their log2 ratios, one small panel per label | yes (molecules) | yes (molecules, hexagons or cells) |
 | keeping the axis, the choices and a Record of each run in a Runbook | no | yes |
 
 When the user asks for a "not yet" row and only the scripts are there, say so in one sentence and offer what the
@@ -62,6 +63,7 @@ scripts do. Do not compute a missing part with code of your own.
 | Which genes rise or fall along the axis? | gene curves |
 | Layers of a curved band seen from a centre | a curved band (installed command) |
 | Does a gene in the surrounding tissue change with the distance to many small structures? | the distance to structures (section 6) |
+| Which labels sit just inside or just outside an edge (around nuclei, tumour core, border and outside)? | labels across an edge (section 7) |
 | Which factors lie around a factor, and how far apart are two factors? | not a profile: skill `characterize-programs` (punkst measures it) |
 | How far do a marker gene's molecules lie beyond the outline of the one region they belong to, and does that differ between platforms? | the density by the distance from the region's outline: skill `boundary-spread` |
 | Is part A different from part B, and in which genes? | zones along the axis, then the tests of skill `compare-conditions` (section 5) |
@@ -171,6 +173,34 @@ exponential), the contrast per structure, and the meta-analysis:
 - **A curved band** gives a relative depth (0 = outer surface, 1 = inner) and a position along the arc from a
   centre. Draw the band's outline on a map and check the inner and outer boundaries before reading a depth profile.
 
+## 7 · Labels across an edge
+
+Gives every molecule its distance to the nearest edge of a structure, below 0 inside and above 0 outside, and sums
+the labels per distance bin and in zones you name (for example inside against rim). It only sums: no test.
+
+1. **Structures.** Outlines of a file (nuclei, cells, a region drawn by hand; include the ones just outside your
+   regions, because the nearest one may lie there), or the places where chosen labels or genes are dense. The four
+   values of that second rule have no default.
+2. **Look at the map first.** It shows the structures and the zone limits. Wrong structures give wrong distances.
+   Structures made from labels or genes are also written as an outline file: open it in CartoScope or another
+   program, correct it by hand and give it back as the outlines. Unchanged and on the same grid it gives the same
+   distances. It carries the tissue that was found, so the rim of the tissue is no edge; a program that saves only
+   the outlines (CartoScope does) drops that, and then the rim counts as an edge (a note says so).
+3. **Absolute shares** are shares of all labels of the layer. They answer: what is this zone made of?
+4. **Relative shares** are shares after some labels were left out (for example those that make the structure), or
+   among a few chosen labels only. They answer: which of these labels prefer the edge?
+5. **The two belong together.** Relative log2 change = absolute log2 change minus the change of the kept labels as a
+   whole. Where one compartment ends, everything else rises together: a label with a high absolute change may do no
+   more than the rest. Look at both before you call a label enriched, and say which one you quote. The labels that
+   make the structure change at its edge by construction.
+   A label with less than one transcript in either zone gets no ratio, and the table says why.
+6. **Amount per area.** A share can rise because others fall. The transcripts per mm² show whether there is more of
+   the label.
+7. **Intervals.** Drawing blocks of the region again gives an interval that describes this one section, not other
+   sections or patients. Several regions of one section are not independent either.
+8. **The grid.** Distances are measured on small squares. For a claim about a zone within a few squares of the edge,
+   run once more with squares of half the size and see whether the ratio holds.
+
 ## Ask the user when
 
 - Which structure the axis follows, where it starts (the reference end), and the band or window.
@@ -178,6 +208,7 @@ exponential), the contrast per structure, and the meta-analysis:
 - Whether to mask to a compartment, and with which labels; where the zone positions go.
 - How the structures are defined, which factors are the host, and, after the map of the structures, whether the
   thresholds fit; which Samples belong to which donor.
+- Across an edge: which zones to compare, and which labels to leave out of the relative shares.
 
 ## Pitfalls
 

@@ -30,6 +30,7 @@ sys.path.insert(0, TESTS_DIR)
 import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 
+import inprocess  # noqa: E402
 import pmtiles_toy as tiles  # noqa: E402
 import regions_toy as toy  # noqa: E402
 from cartoagent_lite import maps as mp  # noqa: E402
@@ -100,9 +101,8 @@ BOX = "20,20,120,120"
 
 
 def run(argv, env=None):
-    e = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", FAKE_PUNKST_SOURCE=MOL, FAKE_PUNKST_LOG=LOG)
-    e.update(env or {})
-    return subprocess.run([sys.executable, SCRIPT] + argv, capture_output=True, text=True, env=e)
+    """overlay.py ARGV in this process (tests/inprocess.py); the --help check below runs it as a script."""
+    return inprocess.run(ov, argv, env={"FAKE_PUNKST_SOURCE": MOL, "FAKE_PUNKST_LOG": LOG, **(env or {})})
 
 
 def stack(out, name, *layers, extra=()):

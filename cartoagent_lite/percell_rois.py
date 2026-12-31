@@ -1,9 +1,8 @@
-# Provenance: cartoagent-lite (new file). Author: 2026-09-03, for a per-cell chondroclast check in
-#   the original analysis.
+# Provenance: cartoagent-lite (new file), 2026-09-03.
 """percell_rois — turn per-cell analysis calls into CartoScope ROIs for manual verification, and merge
 the verdicts back.
 
-The loop (runbooks/percell_roi_verification.md): an analysis on segmented cells produces a GeoJSON
+The loop (skills/cartoscope-roi-geojson/reference/lite.md): an analysis on segmented cells produces a GeoJSON
 FeatureCollection (one feature per cell, its polygon fragments as a MultiPolygon, its calls and metrics as
 properties) and a SHORT selection of cells that need a human eye (a dozen, never every cell: the interface
 uploads one ROI per ~5 s and the reviewer's attention is the scarce resource). `build` writes the native
@@ -13,7 +12,7 @@ the sheet; `merge` joins the verdicts back onto the analysis table by cell id.
 
 Usage:
   python3 -m cartoagent_lite.percell_rois build --geojson percell_rois.geojson[.gz] --select selection.tsv \\
-      --dataset <catalog-name> --outdir out/ --profile NAME|PATH [--sheet-cols a,b,c] [--group pv0904]
+      --dataset <catalog-name> --outdir out/ --profile NAME|PATH [--sheet-cols a,b,c] [--group rv01]
       # -> rois_native.json, per_roi/*.geojson, stage_rois.js, verification_sheet.tsv
       # the sheet's metric columns and class colours come from the profile (percell_rois.sheet_metric_cols / class_colors);
       # without a profile give --sheet-cols ('' for none), else the build refuses
@@ -36,8 +35,7 @@ from cartoagent_lite.catalogs import get_catalog
 from cartoagent_lite.roi_convert import build_roi_json
 
 # The sheet's structural columns (CONVENTION: the review loop's own fields). The analysis's metric columns copied between
-# them (the growth-plate chondroclast check's call / envclass / ... / col10a1 / ocax / sept on the pup) are a dataset and
-# analysis choice: the profile's percell_rois.sheet_metric_cols, or build(sheet_cols=...) / --sheet-cols; none -> refused
+# them (for example a call, a class and a depth column) are a dataset and analysis choice: the profile's percell_rois.sheet_metric_cols, or build(sheet_cols=...) / --sheet-cols; none -> refused
 # (profiles.ProfileRequired). Class colours (title prefix -> colour) are the profile's percell_rois.class_colors; none ->
 # UNMEASURED, every ROI the neutral FALLBACK_COLOR (cosmetic). (docs/profiles.md; user ruling 2026-10-27.)
 SHEET_HEAD = ["title", "cell", "reason", "list_order"]
@@ -193,55 +191,56 @@ def merge(sheet_path, cells_path, out_path):
 
 def _selftest():
     import tempfile
+    KW = {"sheet_cols": ["call", "envclass", "depth"], "colors": {"CLA": "#3399FF", "CLB": "#33CC66"}}
     d = tempfile.mkdtemp()
     fc = {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"cell": "c1", "call": "osteoclast-type", "envclass": "bone-embedded", "depth": 300},
+        {"type": "Feature", "properties": {"cell": "c1", "call": "type-A", "envclass": "edge", "depth": 300},
          "geometry": {"type": "MultiPolygon", "coordinates": [[[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]], [[[20, 20], [21, 20], [21, 21], [20, 20]]]]}},
-        {"type": "Feature", "properties": {"cell": "c2", "call": "septoclast-like", "envclass": "mixed", "depth": 200},
+        {"type": "Feature", "properties": {"cell": "c2", "call": "type-B", "envclass": "mixed", "depth": 200},
          "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [5, 0], [5, 5], [0, 5]]]}}]}
     gj = os.path.join(d, "cells.geojson"); json.dump(fc, open(gj, "w"))
-    sel = os.path.join(d, "sel.tsv"); open(sel, "w").write("cell\ttitle\treason\nc1\tOCB_spill_01\tmost matrix RNA\nc2\tSCL_hyp_01\tclean\n")
-    rois, sheet = build(gj, sel, d, "cat-x", 18, profile="pup_xenium5k")
+    sel = os.path.join(d, "sel.tsv"); open(sel, "w").write("cell\ttitle\treason\nc1\tCLA_spill_01\thighest score\nc2\tCLB_hyp_01\tclean\n")
+    rois, sheet = build(gj, sel, d, "cat-x", 18, **KW)
     assert [r["list_order"] for r in sheet] == [0, 1]
-    assert [r["title"] for r in rois] == ["OCB_spill_01", "SCL_hyp_01"] and rois[0]["color"] == "#3399FF"
+    assert [r["title"] for r in rois] == ["CLA_spill_01", "CLB_hyp_01"] and rois[0]["color"] == "#3399FF"
     assert rois[0]["geometry"]["geometry"]["coordinates"][0][0][0] == [0, 0] and len(rois[0]["geometry"]["geometry"]["coordinates"][0][0]) == 5  # largest ring, closed
     assert rois[1]["geometry"]["geometry"]["coordinates"][0][0][-1] == [0, 0]                                                            # ring closed by us
     assert sheet[0]["depth"] == 300 and sheet[0]["verdict"] == "" and os.path.exists(os.path.join(d, "stage_rois.js"))
-    assert sorted(os.listdir(os.path.join(d, "per_roi"))) == ["00_OCB_spill_01.geojson", "01_SCL_hyp_01.geojson"]
-    g, gsheet = build(gj, sel, os.path.join(d, "g"), "cat-x", 18, profile="pup_xenium5k", group="pv")
-    assert [r["title"] for r in g] == ["pv/OCB_spill_01", "pv/SCL_hyp_01"] and g[0]["color"] == "#3399FF" and gsheet[0]["title"] == "pv/OCB_spill_01"
-    assert sorted(os.listdir(os.path.join(d, "g", "per_roi"))) == ["00_pv_OCB_spill_01.geojson", "01_pv_SCL_hyp_01.geojson"]
-    cells = os.path.join(d, "cells.tsv"); open(cells, "w").write("cell\tcall\nc1\tosteoclast-type\nc2\tseptoclast-like\nc3\tx\n")
+    assert sorted(os.listdir(os.path.join(d, "per_roi"))) == ["00_CLA_spill_01.geojson", "01_CLB_hyp_01.geojson"]
+    g, gsheet = build(gj, sel, os.path.join(d, "g"), "cat-x", 18, **KW, group="pv")
+    assert [r["title"] for r in g] == ["pv/CLA_spill_01", "pv/CLB_hyp_01"] and g[0]["color"] == "#3399FF" and gsheet[0]["title"] == "pv/CLA_spill_01"
+    assert sorted(os.listdir(os.path.join(d, "g", "per_roi"))) == ["00_pv_CLA_spill_01.geojson", "01_pv_CLB_hyp_01.geojson"]
+    cells = os.path.join(d, "cells.tsv"); open(cells, "w").write("cell\tcall\nc1\ttype-A\nc2\ttype-B\nc3\tx\n")
     filled = os.path.join(d, "filled.tsv")
     with open(os.path.join(d, "verification_sheet.tsv")) as fh, open(filled, "w") as out:
         for i, line in enumerate(fh):
-            out.write(line if i == 0 else line.rstrip("\n").rsplit("\t", 2)[0] + "\tspillover\tosteoblast next door\n")
+            out.write(line if i == 0 else line.rstrip("\n").rsplit("\t", 2)[0] + "\tspillover\tneighbour's signal\n")
     n = merge(filled, cells, os.path.join(d, "out.tsv")); assert n == 2
     rows = list(csv.DictReader(open(os.path.join(d, "out.tsv")), delimiter="\t"))
-    assert rows[0]["verdict"] == "spillover" and rows[2]["verdict"] == "" and rows[1]["roi_title"] == "SCL_hyp_01"
+    assert rows[0]["verdict"] == "spillover" and rows[2]["verdict"] == "" and rows[1]["roi_title"] == "CLB_hyp_01"
     # issue #22: three cells of one class selected as a, b, c at x = 0, 100, 10 come out chained a, c, b; order="given" keeps a, b, c
     fc3 = {"type": "FeatureCollection", "features": [
         {"type": "Feature", "properties": {"cell": k}, "geometry": {"type": "Polygon", "coordinates": [[[x, 0], [x + 4, 0], [x + 4, 4], [x, 4], [x, 0]]]}}
         for k, x in (("a", 0), ("b", 100), ("c", 10))]}
     gj3 = os.path.join(d, "cells3.geojson"); json.dump(fc3, open(gj3, "w"))
-    sel3 = os.path.join(d, "sel3.tsv"); open(sel3, "w").write("cell\ttitle\treason\na\tOCB_x_01\t\nb\tOCB_x_02\t\nc\tOCB_x_03\t\n")
-    r3, s3 = build(gj3, sel3, os.path.join(d, "o3"), "cat-x", 18, profile="pup_xenium5k")
-    assert [r["title"] for r in r3] == ["OCB_x_01", "OCB_x_03", "OCB_x_02"] and [x["list_order"] for x in s3] == [0, 1, 2], [r["title"] for r in r3]
-    assert sorted(os.listdir(os.path.join(d, "o3", "per_roi"))) == ["00_OCB_x_01.geojson", "01_OCB_x_03.geojson", "02_OCB_x_02.geojson"]
-    r3g, _ = build(gj3, sel3, os.path.join(d, "o3g"), "cat-x", 18, profile="pup_xenium5k", order="given")
-    assert [r["title"] for r in r3g] == ["OCB_x_01", "OCB_x_02", "OCB_x_03"]
+    sel3 = os.path.join(d, "sel3.tsv"); open(sel3, "w").write("cell\ttitle\treason\na\tCLA_x_01\t\nb\tCLA_x_02\t\nc\tCLA_x_03\t\n")
+    r3, s3 = build(gj3, sel3, os.path.join(d, "o3"), "cat-x", 18, **KW)
+    assert [r["title"] for r in r3] == ["CLA_x_01", "CLA_x_03", "CLA_x_02"] and [x["list_order"] for x in s3] == [0, 1, 2], [r["title"] for r in r3]
+    assert sorted(os.listdir(os.path.join(d, "o3", "per_roi"))) == ["00_CLA_x_01.geojson", "01_CLA_x_03.geojson", "02_CLA_x_02.geojson"]
+    r3g, _ = build(gj3, sel3, os.path.join(d, "o3g"), "cat-x", 18, **KW, order="given")
+    assert [r["title"] for r in r3g] == ["CLA_x_01", "CLA_x_02", "CLA_x_03"]
     # a rebuild into the same outdir with a shorter selection leaves no stale per_roi file (Codex review P2)
-    sel1 = os.path.join(d, "sel1.tsv"); open(sel1, "w").write("cell\ttitle\treason\nc2\tSCL_hyp_01\tclean\n")
-    build(gj, sel1, d, "cat-x", 18, profile="pup_xenium5k")
-    assert sorted(os.listdir(os.path.join(d, "per_roi"))) == ["00_SCL_hyp_01.geojson"], os.listdir(os.path.join(d, "per_roi"))
+    sel1 = os.path.join(d, "sel1.tsv"); open(sel1, "w").write("cell\ttitle\treason\nc2\tCLB_hyp_01\tclean\n")
+    build(gj, sel1, d, "cat-x", 18, **KW)
+    assert sorted(os.listdir(os.path.join(d, "per_roi"))) == ["00_CLB_hyp_01.geojson"], os.listdir(os.path.join(d, "per_roi"))
     # a numeric cell id in the GeoJSON matches the sheet's text id; the same cell under two titles is refused (Codex review P2s)
     fcn = {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"cell": 7}, "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]]]}}]}
     gjn = os.path.join(d, "cells_num.geojson"); json.dump(fcn, open(gjn, "w"))
-    seln = os.path.join(d, "seln.tsv"); open(seln, "w").write("cell\ttitle\treason\n7\tOCB_n_01\t\n")
-    rn, sn = build(gjn, seln, os.path.join(d, "on"), "cat-x", 18, profile="pup_xenium5k"); assert [r["title"] for r in rn] == ["OCB_n_01"] and sn[0]["cell"] == "7", sn
-    seld = os.path.join(d, "seld.tsv"); open(seld, "w").write("cell\ttitle\treason\nc1\tOCB_d_01\t\nc1\tOCB_d_02\t\n")
+    seln = os.path.join(d, "seln.tsv"); open(seln, "w").write("cell\ttitle\treason\n7\tCLA_n_01\t\n")
+    rn, sn = build(gjn, seln, os.path.join(d, "on"), "cat-x", 18, **KW); assert [r["title"] for r in rn] == ["CLA_n_01"] and sn[0]["cell"] == "7", sn
+    seld = os.path.join(d, "seld.tsv"); open(seld, "w").write("cell\ttitle\treason\nc1\tCLA_d_01\t\nc1\tCLA_d_02\t\n")
     try:
-        build(gj, seld, os.path.join(d, "od"), "cat-x", 18, profile="pup_xenium5k"); raise AssertionError("a cell selected twice was accepted")
+        build(gj, seld, os.path.join(d, "od"), "cat-x", 18, **KW); raise AssertionError("a cell selected twice was accepted")
     except ValueError as e:
         assert "c1" in str(e), e
     print("percell_rois selftest OK")

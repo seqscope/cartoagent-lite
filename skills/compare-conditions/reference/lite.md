@@ -1,9 +1,9 @@
 # Compare conditions: the cartoagent-lite script
 
-No install is needed: four scripts run with `python3`. They need the Python packages numpy, pandas and matplotlib
+No install is needed: five scripts run with `python3`. They need the Python packages numpy, pandas and matplotlib
 (when one is missing a script stops and says so; install them with `python3 -m pip install numpy pandas
 matplotlib`) and the program punkst, which reads the molecules inside the regions and runs the tests (`samples.py`
-needs no punkst). They write plain files into one results folder and keep no record of how a result was made.
+and `explained.py` need no punkst). They write plain files into one results folder and keep no record of how a result was made.
 
 - `composition.py`: the composition of regions by the factors of pixel models or by the clusters of segmented
   cells.
@@ -13,6 +13,8 @@ needs no punkst). They write plain files into one results folder and keep no rec
   share of each factor in every Sample compared between groups of Samples, and the profile of every Sample.
 - `sample_de.py`: the genes that differ between two groups of Samples within each factor, with one region per
   Sample (punkst's test).
+- `explained.py`: how much of the change of each gene between two regions, or two groups of Samples, the label
+  composition explains, from tables of genes by labels.
 
 What they do not do yet is listed under *Not done by the scripts yet*.
 
@@ -51,7 +53,7 @@ found is older than v0.1.5), `composition.py` reads the molecules of the regions
 same numbers; one line of the log says so and why), and `region_de.py` and `sample_de.py`, whose tests are punkst's,
 stop with one sentence. The skill `spatial-maps` (its `reference/lite.md`, section *punkst*) has the details.
 
-**How `composition.py` sums.** With punkst v0.1.6 or newer the sums of pixel models come from one `punkst tiles2rois` call for all regions: no molecule table is downloaded, and punkst decides which molecules are inside a region (corners and molecules on a 0.01 µm grid, a molecule on the outline is inside, a hole is left out). Without any punkst the molecules are read with Python by the same rule, so the numbers are the same. With a punkst v0.1.5 the molecule table is read first, as before (one line says so). A `-cell` layer and `--groups` always use the molecule table. That table is cut by the outer outline of a region only, so for a region with a hole it also counts the molecules inside the hole (punkst v0.1.6 is correct); for a region without a hole a few molecules on the outline can differ. The
+**How `composition.py` sums.** With punkst v0.1.6 or newer the sums of pixel models come from one `punkst tiles2rois` call for all regions: no molecule table is downloaded, and punkst decides which molecules are inside a region (corners and molecules on a 0.01 µm grid, a molecule on the outline is inside, a hole is left out). Without any punkst the molecules are read with Python by the same rule, so the numbers are the same. With a punkst v0.1.5 the molecule table is read first, as before (one line says so). A `-cell` layer and `--groups` always use the molecule table. That table is cut by the outer outline of a region only, so for a region with a hole it also counts the molecules inside the hole (punkst v0.1.6 is correct); for a region without a hole a few molecules on the outline can differ. `--mask`, `--mask-not` and `--by` read the table too; with them, and with `--pool`, the molecules inside a hole are left out. The
 settings file names the route used.
 
 ## Composition of regions
@@ -86,6 +88,13 @@ molecule table).
 | `--top` | 10 | factors drawn per model; the rest is one grey segment (0 = all) |
 | `--min-fraction` | 0.01 | a factor below this share in every region is not drawn on its own |
 | `--groups FILE` | | merge the labels into label groups first (a groups table; skill `compare-annotations`); one row per group, with its members |
+| `--mask LAYER:K,K` | | count only the molecules whose most probable label in LAYER is one of K; repeatable; LAYER may be a layer that is not in the table |
+| `--mask-not LAYER:K,K` | | leave those molecules out; molecules without a label in LAYER are kept |
+| `--by COLUMN[:CUT,CUT]` | | split every region by a property of the molecule: `in_cell`, or a further column of the molecule file, with cut points for a measured value; adds the columns `region`, `by`, `part`; the parts add up to the region |
+| `--pool NAME` | | put all regions together as one; a molecule in several of them counts once |
+| `--count-overlaps` | | with `--pool`: count such a molecule once in every region that holds it, so that the numbers are the sum over the regions. The settings file says which way was used |
+| `--exclude-labels LAYER:K,K` | | also give each label's share after leaving these out (`fraction_rel`; `fraction_rel_of` says what it is a share of); `fraction` stays the share of all labelled molecules |
+| `--within LAYER:K,K` | | the same, among these labels only |
 | `--label-mode` | `K:name` | factor labels in the key: `K:name`, `name` or `K` (`name` with `--groups`) |
 | `--no-plot` | | no figure |
 | `--allow-partial-labels` | | go on when most molecules of a region came back without a label; say so in the report |
@@ -351,6 +360,46 @@ group's Samples are added up for `low_n`), `<name>.sample-de.abundance.tsv`, `<n
 design given to punkst: one row per Sample), the volcano figure with its caption file, and
 `<name>.sample-de.settings.txt`, which lists each Sample's region and its number of grid units. The observations of
 this test are grid units, not Samples: the settings file and the caption say so, and so must the report.
+
+## How much of a gene's change the composition explains
+
+```bash
+python3 "$LITE/cartoagent_lite/explained.py" --layer '<layer>=results/region-de/<name>.{region}.counts.tsv' \
+    --contrast <region A>,<region B> --min-molecules <N> --out-dir results/explained --name <name>
+```
+
+The input is one table of genes by labels per region or Sample: a column `gene`, then 0, 1, 2, ... with counts. The
+screen of `region_de.py` writes such tables (`<name>.<region>.counts.tsv`, above), and so does the installed command
+`cartoagent pseudobulk`. The path of a layer holds `{region}` when the groups are regions, and `{sample}` for the
+Samples; quote it.
+
+- **Two regions of one Sample:** a path with `{region}` alone, as above.
+- **Regions in several Samples:** `--layer '<layer>=<folder>/{sample}.{region}.counts.tsv' --samples <S1>,<S2>,<S3>`.
+- **Groups of Samples:** `--layer '<layer>=<folder>/{sample}.counts.tsv' --sample-sheet <sheet>.tsv --group-by
+  condition --contrast <control>,<disease>`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--layer NAME=TABLES` | | a layer and the path of its tables; repeatable |
+| `--contrast A,B` | | two regions or two groups of Samples; a change above 0 means higher in B; repeatable |
+| `--samples S,S` | | with `{region}`: the Samples |
+| `--sample-sheet TSV`, `--group-by FIELD` | | without `{region}`: the sheet and its column that give the groups |
+| `--min-molecules N` | none | a gene is compared when each of the two groups holds at least N of its molecules; a sum that misses N only by the rounding of the tables counts |
+| `--profiles` | `others` | where the gene profile of a label comes from: the tables of the other Samples in the two groups of the contrast, or `own`, all tables of these two groups (always so with one Sample). A further `--contrast` does not change the profiles of another |
+| `--totals TABLE` | | without `{region}`: every molecule per Sample and gene (columns `sample gene count`); the molecules without a label then count as one more label |
+| `--genes G,G` or `@FILE` | | also write, for these genes, a row per table and a row per label |
+| `--pseudocount X` | 0.1 | a technical value, so that no share is 0 |
+| `--out-dir DIR`, `--name NAME` | `results/explained`, `explained` | folder and first part of the file names |
+
+| File | What |
+|---|---|
+| `<name>.explained.tsv` | per layer and contrast (`sample` = `all`, and one row per Sample for regions in several Samples): the change left and the change over genes (root mean squares weighted by molecules), `explained`, and `explained_random`, the value of random labels of the same sizes |
+| `<name>.explained.summary.tsv` | regions in several Samples: the mean and sd over the Samples |
+| `<name>.explained.genes.tsv` | per gene: `log2fc_left`, `log2fc`, `log2fc_predicted`, `explained`, the molecules; the genes with most of the change left come first |
+| `<name>.explained.samples.tsv`, `.labels.tsv` | with `--genes`: observed and predicted per table; which labels carry the predicted change |
+| `<name>.explained.settings.txt` | every value used |
+
+Give the log2 change left before `explained`, which is squared (half of a change left reads 75 %). No test is made.
 
 ## Not done by the scripts yet
 

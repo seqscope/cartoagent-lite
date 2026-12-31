@@ -51,6 +51,10 @@ rows or of the agreement.
 table then has one row per pair of groups (K = the group's number, name and colour the group's), with the columns
 groups, members_a, members_b (the layer's own K in each group), background_a and background_b.
 
+--mask LAYER:K,K, --mask-not LAYER:K,K and --by COLUMN[:CUT,CUT] count only the molecules with (without) these top
+labels, or split every region by a property of the molecule (composition.py says how; the columns region, by and part
+come last). They always read the molecule table, and the molecules inside a hole of a region are taken out of it.
+
 Other results (plain files in --out-dir): <name>.crosstab.summary.tsv (per region: molecules, the shares labelled in
 both, in no cell and in a cell without a cluster, and the agreement of the two layers, NMI and ARI),
 <name>.<region>.crosstab.{png,pdf} (a heatmap, no caption text in it), <name>.<region>.crosstab.caption.md and
@@ -307,6 +311,38 @@ def joint_table(ct):
     """The K_a x K_b joint matrix (DataFrame) of one region's rows, the rows of OUTSIDE left out."""
     d = ct[(ct["K_a"].astype(int) >= 0) & (ct["K_b"].astype(int) >= 0)]
     return d.pivot_table(index="K_a", columns="K_b", values="joint", aggfunc="sum", fill_value=0.0)
+
+
+def as_composition(ct):
+    """A crosstab table as a composition table: one bar per row label of layer A, its segments the labels of layer B.
+    `roi` = the name of the row label, '<roi> <name>' when the table has several roi, and with 'K:name' where two
+    labels share a name; layer, K, name and color are layer B's, mass = joint, fraction = frac_of_a, total_count =
+    labeled_mass = the sum of the row, coverage = 1 (a crosstab holds only molecules labelled in both layers) and
+    n_molecules = joint when every joint is a whole number, else missing. Rows of molecules without a label of layer B
+    are left out. The columns sample, dataset, region, by, part and _file stay, and for label groups groups, members
+    and background (of layer B)."""
+    ct = ct[ct["K_b"].astype(int) >= 0].reset_index(drop=True)
+    unit = [c for c in ("dataset", "sample", "_file", "roi", "layer_a") if c in ct.columns]
+    ka, name = ct["K_a"].astype(int), ct["name_a"].astype(str)
+    several = (ka.astype(str) + "\t" + name).groupby([ct[c].astype(str) for c in unit] + [name]).transform("nunique") > 1
+    bar = name.where(~several, ka.astype(str) + ":" + name)
+    for c in ("layer_a", "roi"):                    # what one bar name does not say when the table holds several
+        if ct[c].astype(str).nunique() > 1:
+            bar = ct[c].astype(str) + " " + bar
+    rows = ct.groupby([ct[c].astype(str) for c in unit] + [ka], sort=False)["joint"].transform("sum").astype(float)
+    joint = ct["joint"].astype(float)
+    whole = bool((joint == joint.round()).all())
+    out = pd.DataFrame({
+        "roi": bar, "layer": ct["layer_b"], "K": ct["K_b"].astype(int), "name": ct["name_b"],
+        "color": ct["color_b"].fillna(MISSING_HEX) if "color_b" in ct.columns else MISSING_HEX, "mass": joint,
+        "n_molecules": joint.astype("Int64") if whole else pd.array([pd.NA] * len(ct), dtype="Int64"),
+        "fraction": ct["frac_of_a"].astype(float), "coverage": 1.0, "total_count": rows, "labeled_mass": rows})
+    keep = {c: c for c in ("sample", "dataset", "region", "by", "part", "_file", "groups")}
+    keep.update(members_b="members", background_b="background")
+    for src, dst in keep.items():
+        if src in ct.columns:
+            out[dst] = ct[src]
+    return out
 
 
 # ---------------------------------------------------------------- molecules with no cell cluster
@@ -706,6 +742,7 @@ def _parser():
     p.add_argument("--groups", metavar="GROUPS.tsv",
                    help="merge the labels of both layers into label groups first (a groups table; groups.py checks "
                         "one)")
+    C.add_part_args(p)
     p.add_argument("--label-mode", choices=("K", "name", "K:name"), default=None,
                    help="labels on the heatmap (default K:name; name with --groups)")
     p.add_argument("--no-plot", action="store_true", help="no figure")
@@ -737,7 +774,10 @@ def _run(args):
     if args.groups:
         from cartoagent_lite import groups as G
         groups = G.load_groups(args.groups, note=_note)
+    M.parse_masks(args.mask, args.mask_not)            # the texts first: a wrong one stops before anything is read
+    M.parse_by(args.by)
     catalog, dataset = C._open(args.dataset, args.catalog_dir)
+    sel = C.selection(args, catalog)
     layers, alias_ai, cell_sides = [], [], []
     for side, m in (("a", a), ("b", b)):
         cm = C.cell_model(catalog, m)
@@ -752,8 +792,8 @@ def _run(args):
     binary = M.reader(args.work, args.punkst)          # None: the molecules are read with Python (slower)
     say = lambda m: print(m, flush=True)   # noqa: E731
     how = RS.route(binary)
-    two_models = not cell_sides and groups is None and not args.hard
-    ct = summ = None
+    two_models = not cell_sides and groups is None and not args.hard and not sel
+    ct = summ = info = None
     if two_models and how == "tiles2rois":            # punkst joins the two models itself and tests each pair
         got = prob_dot_tables(binary, catalog, la, lb, regions, args.work, say=say)
         ct, summ = crosstab_from_prob_dot(got, la, lb, note=_note)
@@ -764,6 +804,13 @@ def _run(args):
                            empty=[n for n, _ in regions if n not in set(ct["roi"])],
                            route="one punkst tile-op --prob-dot --prob-dot-paired call per region; "
                                  + RS.INSIDE_RULE)
+    elif sel:                                        # chosen molecules: the table, without the molecules in a hole
+        more = [m for m in sel.layers if m not in (a, b)]
+        table = C.molecule_table(binary, catalog, [a, b] + more, regions, args.work, allow=args.allow_partial_labels,
+                                 note=_note, say=say, columns=sel.columns)
+        table, info = C.select_molecules(table, sel, regions, [C.layer_of(catalog, m) for m in sel.layers], _note)
+        table.attrs["route"] = ("the molecule table (molecules are chosen one by one: --mask, --mask-not, --by); the "
+                                "molecules inside a hole of a region are taken out")
     else:
         if not (two_models and how == "python"):     # Python reads two pixel models leaving a hole out (below)
             RS.table_notes(regions, _note, two_models and how == "molecules", TABLE_HOLE_FIX,
@@ -775,10 +822,12 @@ def _run(args):
         _note("region %s holds no molecule of this Dataset: no rows for it", r)
     names_note = (f"The names of {' and '.join(alias_ai)} come from the Dataset's alias_ai table: written by an "
                   "AI, not reviewed (draft names).") if alias_ai else None
-    extra, maps = [], None
+    extra, maps = C.selection_lines(sel, info) if sel else [], None
+    if sel:
+        names_note = " ".join(t for t in (C.selection_caption(sel), names_note) if t)
     if groups is not None:
         table, (la, lb), maps = G.remap(table, [la, lb], groups)
-        extra = G.settings_lines(groups, maps)
+        extra += G.settings_lines(groups, maps)
         names_note = (f"The labels are merged into the groups of {Path(args.groups).name}; the settings file lists "
                       "the labels of each group." + (" " + names_note if names_note else ""))
     if ct is None:
@@ -786,6 +835,7 @@ def _run(args):
     ct = add_colors(ct, la.colors, lb.colors)
     if groups is not None:
         ct = G.annotate_crosstab(ct, groups, maps)
+    ct = M.add_parts(ct, info["parts"] if info else {})
     name = args.name or f"{C._safe(a)}_x_{C._safe(b)}" + ("_groups" if groups is not None else "")
     paths = write_results(ct, summ, table, args.out_dir, name, la, lb, regions, dataset, hard=args.hard,
                           value=args.value, min_share=args.min_share, draw=not args.no_plot,

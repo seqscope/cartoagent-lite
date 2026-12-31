@@ -11,6 +11,7 @@ the panel of several regions, the calls, and the script.
   - clip_area: a box, a polygon that is not convex, a hole, two polygons
   - a planted pair of labels that sit together gets a fold above 1, soft and hard; a pair kept apart below 1
   - panel_table: one region gives the table's fold, two regions the fold of the sums, the same both ways
+  - regions_apart: the same region name in two Samples is two regions; a region given twice
   - make_calls on the two tables; the script on a toy Dataset: files, figure without caption text, settings, stops
   - no scipy is imported on the way
 
@@ -188,6 +189,43 @@ def check_calls(soft, hard):
     assert not none["testable"].any(), "no hard table: nothing is testable"
 
 
+def refuses(fn, words):
+    try:
+        fn()
+    except CX.ColocInputError as e:
+        assert words in str(e), e
+    else:
+        raise AssertionError(f"must stop: {words}")
+
+
+def check_samples(soft, hard):
+    """Two whole Samples, both with the region 'all': two regions, never one."""
+    def whole(t, sample):
+        return t[t["roi"] == {"S1": "r1", "S2": "r2"}[sample]].assign(roi="all", sample=sample, dataset="D")
+    s1, s2 = whole(soft, "S1"), whole(soft, "S2")
+    both, hboth = pd.concat([s1, s2]), pd.concat([whole(hard, "S1"), whole(hard, "S2")])
+    assert CX.shared_regions(both) == {"all": [("D", "S1"), ("D", "S2")]} and CX.shared_regions(s1) == {}
+    refuses(lambda: CX.make_calls(both, hboth, "0", "15"), "stands for several Samples (D/S1, D/S2)")
+    (s, h), renamed = CX.regions_apart([both, hboth])
+    assert renamed == {"S1/all": "all", "S2/all": "all"} and set(both["roi"]) == {"all"}
+    calls = CX.make_calls(s, h, "0", "15", min_windows=3)[0]
+    want = CX.make_calls(soft[soft["roi"] != "r3"], hard[hard["roi"] != "r3"], "0", "15", min_windows=3)[0]
+    pd.testing.assert_frame_equal(calls.drop(columns="roi"), want.drop(columns="roi"))
+    # a name shared in the soft table is changed in the hard one too; the dataset is named when it must be
+    assert set(CX.regions_apart([both, whole(hard, "S1")])[0][1]["roi"]) == {"S1/all"}
+    other = pd.concat([s1, s2.assign(sample="S1", dataset="E")])
+    assert list(CX.regions_apart([other, None])[1]) == ["D/S1/all", "E/S1/all"]
+    tables = [s1, None]
+    assert CX.regions_apart(tables)[0][0] is s1 and CX.regions_apart(tables)[1] == {}
+    refuses(lambda: CX.regions_apart([both, hard.assign(roi="all")]), "do not say which Sample")
+    refuses(lambda: CX.one_layer([s1.assign(layer="L"), s2.assign(layer="M")]), "different layers (L, M)")
+    # one region twice: different numbers stop, the same numbers count once
+    refuses(lambda: CX.make_calls(pd.concat([s1, s2.assign(sample="S1")]), None, "0", "15"),
+            "more than once with different numbers")
+    pd.testing.assert_frame_equal(CX.make_calls(pd.concat([s1, s1]), None, "0", "15")[0],
+                                  CX.make_calls(s1, None, "0", "15")[0])
+
+
 def run(argv):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -255,13 +293,15 @@ def main():
         print("  ok: panel")
         check_calls(tabs[True][0], tabs[False][0])
         print("  ok: calls")
+        check_samples(tabs[True][0], tabs[False][0])
+        print("  ok: samples")
         check_script()
         print("  ok: script")
         assert "scipy" not in sys.modules, "coloc must run without scipy"
         print("  ok: no scipy")
     finally:
         shutil.rmtree(TMP, ignore_errors=True)
-    print("PASS tests/test_coloc.py (8 checks)")
+    print("PASS tests/test_coloc.py (9 checks)")
 
 
 if __name__ == "__main__":

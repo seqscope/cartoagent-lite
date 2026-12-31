@@ -1,4 +1,4 @@
-# Provenance: authored for cartoagent-lite 2026-10-19 (CartoScope paper Fig S8a). Reads the home check's pair_verdicts.tsv
+# Provenance: authored for cartoagent-lite 2026-10-19. Reads the home check's pair_verdicts.tsv
 #   (cartoagent_lite.home_check verdicts); stdlib only, matplotlib optional for --png.
 """Enriched pairs by presence label (rule v1: program supported / genes only / no qualifying core evidence / unassessable), read back from a home check: what a plain enrichment screen would accept, and one pair's core genes.
 

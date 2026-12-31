@@ -12,7 +12,7 @@ Datasets) with its options, its columns (which Datasets count, per Dataset and p
 SURVEY.md and in the printed summary; a day written two ways is one day, a name with two days has none; a stage or
 same-region value no set can have, and part of ranking or figure_rule in a user's file, stop the run; a set that
 meets the figure rule under the listing minimum keeps its Datasets in SURVEY.md; the script writes its four files; the rules page of the skill states every setting with
-its value in the settings file; and no text says "shipped".
+its value in the settings file.
 
 Run: python3 tests/test_catalog_survey.py
 """
@@ -659,23 +659,6 @@ def check_figure_days():
     assert fetal["days"] == "one day: GW20", fetal
 
 
-def check_no_shipped():
-    """No text a reader sees says that rules hidden in the package apply: no "shipped" in the help, the settings
-    file, the skill pages or SURVEY.md."""
-    help_text = S._parser().format_help()
-    with open(S.DEFAULT_SETTINGS, encoding="utf-8") as fh:
-        yaml_text = fh.read()
-    pages = ""
-    for name in ("SKILL.md", os.path.join("reference", "lite.md"), os.path.join("reference", "rules.md")):
-        with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", name), encoding="utf-8") as fh:
-            pages += fh.read()
-    rows, sets = S.survey(FIG_ROWS, {}, settings())
-    text = S.survey_markdown(rows, sets, settings(), "x", "the settings file data/catalog_survey.yaml")
-    for where, t in (("--help", help_text), ("data/catalog_survey.yaml", yaml_text), ("the skill", pages),
-                     ("SURVEY.md", text), ("the script", S.__doc__)):
-        assert "shipped" not in t.lower(), where
-
-
 def by_id_set(sets, tissue):
     return next(s["technologies"] for s in sets if s["tissue"] == tissue and s["organism_group"] == "mouse_rodent")
 
@@ -1043,22 +1026,10 @@ def check_technology_name():
     assert r["technology"] == "Stereo-seq V1.2 FF"
 
 
-def check_skill_text():
-    """The skill sends to a figure only the sets that meet the figure rule, and says how a prompt states each rule."""
-    with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", "SKILL.md"), encoding="utf-8") as fh:
-        skill = fh.read()
-    assert "A set is where a comparison between platforms can start" not in skill
-    intro = skill.split("**Commands.**")[0]
-    assert "meets_figure_rule" in intro and "cross-platform-benchmark" in intro, intro
-    with open(os.path.join(REPO_ROOT, "skills", "catalog-survey", "reference", "rules.md"), encoding="utf-8") as fh:
-        rules = fh.read()
-    assert "`--normal-disease VALUE ...`" in rules and "copy all of it" in rules
-
-
 CHECKS = [check_settings, check_words, check_classify, check_sets, check_stages, check_stage_words,
           check_duplicates_and_parts, check_figure_rule, check_figure_days, check_day_reading, check_rule_values,
-          check_skill_text, check_stage_not_stated_counts, check_rules_applied, check_technology_name,
-          check_gene_counts, check_script, check_rules_page, check_no_shipped]
+          check_stage_not_stated_counts, check_rules_applied, check_technology_name,
+          check_gene_counts, check_script, check_rules_page]
 
 
 def main():

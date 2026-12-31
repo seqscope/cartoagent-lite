@@ -11,8 +11,7 @@
  *   deliberately not a claim about any one of them. Check the row for the function
  *   you are about to call (DESIGN §4).
  *
- * The sandbox Manage panel HAS SHIPPED to production (COMPAT §1), and delete and
- * rename now drive it. Delete used to write React state directly and reported
+ * Delete and rename drive CartoScope's Manage panel (COMPAT §1). Delete used to write React state directly and reported
  * {deleted: 2} while deleting nothing — this build keeps ROI state in two stores
  * and the dispatch reached only one. Both functions therefore verify their effect
  * against the panel before resolving.

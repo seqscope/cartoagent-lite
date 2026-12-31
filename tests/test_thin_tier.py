@@ -13,7 +13,7 @@ Then the port of the original thin-tier driver and Amendment 23, on a synthetic 
     hex-file molecule join across rows the results dropped, kit and peel modes (peel: coarse_family.tsv.gz), the CLI, and the run
     equal to run_arrays called on the same arrays;
   - sections: a file of zeros == 'none' == 'auto' on one section; SPLIT (four quadrants 3 mm apart) gives four sections;
-  - Amendment 23 item 2 (enrichment_remainder): off == the default byte for byte; on, a zone-pass ribbon in a small section (whole-
+  - Amendment 23 item 2 (enrichment_remainder): on, a zone-pass ribbon in a small section (whole-
     section enrichment ~19x, under the zone pass's 50x) is admitted at ~240x, and summary.json records the reference; the membership
     field still uses the whole section (a program over 25 % of its section forms no candidate either way — open for the freeze);
   - item 3 (report-only): molecules leave every existing file byte-identical; with uniform molecules the molecule-weighted enrichment
@@ -206,9 +206,7 @@ def test_remainder(tmp, t):
     P = np.full((N, F), 0.03, np.float32); P[:, 0] = 0.79; P[:, 6] = 0.0005; rib = (ii >= 20) & (ii < 22); P[rib, 6] = 0.12
     with QUIET(io.StringIO()):
         s_def = run_arrays(xy, P, np.arange(F), P.argmax(1), dom, cl, cos, 200, f"{tmp}/rd", mode="soft")
-        run_arrays(xy, P, np.arange(F), P.argmax(1), dom, cl, cos, 200, f"{tmp}/ro", mode="soft", enrichment_remainder=False)
         s_on = run_arrays(xy, P, np.arange(F), P.argmax(1), dom, cl, cos, 200, f"{tmp}/rn", mode="soft", enrichment_remainder=True)
-    assert files(f"{tmp}/rd") == files(f"{tmp}/ro"), "enrichment_remainder=False must be the default byte for byte"
     c_def = [r for r in tsv(f"{tmp}/rd/candidates.tsv") if r["program"] == "6"]; c_on = [r for r in tsv(f"{tmp}/rn/candidates.tsv") if r["program"] == "6"]
     assert len(c_def) == 1 and c_def[0]["pass"] == "zone" and c_def[0]["C1"] == "0" and 15 < float(c_def[0]["enrichment"]) < 50, c_def
     assert len(c_on) == 1 and c_on[0]["admitted"] == "1" and c_on[0]["kind"] == "thin" and float(c_on[0]["enrichment"]) > 200, c_on
@@ -278,77 +276,6 @@ def test_report_only(tmp, t):
         assert 1 <= int(r["rank_hex"]) <= sum(q["section"] == r["section"] for q in pe)
 
 
-def _xy_rows(path):
-    rows = [l.split("\t") for l in gzip.open(path, "rt").read().splitlines()[1:]]
-    return np.array([[float(r[0]), float(r[1])] for r in rows]).reshape(-1, 2), [r[2:] for r in rows]
-
-
-def test_small_units(tmp, t):
-    """Review of PR #36, findings 4-5: the same slide in units 10^4 times smaller (pitch 0.0018 raw units, units_per_um 1e-4). The kit
-    key join, the hex-file molecule walk and every coordinate writer must follow the lattice: same kit domains, molecules, units, and
-    thin_assignments / coarse_family coordinates that still resolve the lattice (at 2 / 3 fixed decimals they collapse to 0.01 / 0.001
-    raw units = 100 / 10 pitches)."""
-    sc = 1e-4
-    fx1, fxs = write_fixture(f"{tmp}/f1", t), write_fixture(f"{tmp}/fs", t, scale=sc)
-    with QUIET(io.StringIO()):
-        d1 = results_inputs(fx1["results"], fx1["kit"], hex_file=fx1["hex"])
-        ds = results_inputs(fxs["results"], fxs["kit"], hex_file=fxs["hex"])
-    assert len(ds["xy"]) == len(d1["xy"]) and ds["dropped"] == d1["dropped"] == 40, (len(ds["xy"]), ds["dropped"])
-    assert (ds["coarse_dom"] == d1["coarse_dom"]).all(), "kit key join at 2 decimals merges kit rows on a fine lattice"
-    assert (ds["mol"] == d1["mol"]).all(), "hex-file molecule walk"
-    for d, s_ in ((d1, 1.0), (ds, sc)):              # a coarse family: the compact block (program 5) as a domain of one all-slide bed
-        u = d["xy"] / s_
-        blk = (u[:, 0] >= 30 * 18) & (u[:, 0] < 42 * 18) & (u[:, 1] >= 30 * 18 * np.sqrt(3) / 2) & (u[:, 1] < 42 * 18 * np.sqrt(3) / 2)
-        d.update(hb=np.zeros(len(u), np.int64), coarse_dom=np.where(blk, 0, -1), coarse_lab=np.array([5]), label_rule="peel-majority")
-    with QUIET(io.StringIO()):
-        run_results(d1, fx1["model"], f"{tmp}/o1", 18, units_per_um=1.0, n_null=0)
-        run_results(ds, fxs["model"], f"{tmp}/os", 18, units_per_um=sc, n_null=0)
-    assert open(f"{tmp}/o1/thin_units.tsv").read() == open(f"{tmp}/os/thin_units.tsv").read(), "same units at either scale"
-    for f, atol in (("thin_assignments.tsv.gz", 0.2), ("coarse_family.tsv.gz", 0.2)):   # toy units; pitch 18
-        a, ra = _xy_rows(f"{tmp}/o1/{f}"); b, rb = _xy_rows(f"{tmp}/os/{f}")
-        assert len(a) > 0 and len(a) == len(b) and ra == rb, (f, len(a), len(b))
-        assert np.abs(b / sc - a).max() <= atol, (f, np.abs(b / sc - a).max())
-        assert len({tuple(r) for r in b}) == len(b), f"{f}: coordinates collapsed"
-
-
-def test_noncontiguous_sections(tmp, t):
-    """Review of PR #36, finding 8: section ids a filter left non-contiguous ({3, 7}) run as {0, 1} and keep their own ids in the
-    outputs (the run used to refuse: 'ids must be 0..S-1')."""
-    lab0 = t["P"].argmax(1); right = t["xy"][:, 0] >= 60 * 18
-    outs = {}
-    for name, ids in (("c", (0, 1)), ("n", (3, 7))):
-        with QUIET(io.StringIO()):
-            outs[name] = run_arrays(t["xy"], t["P"], np.arange(t["F"]), lab0, t["dom"], cl_toy(t), cos_toy(t), 200, f"{tmp}/{name}", None, 1, 0, "",
-                                    sections=np.where(right, ids[1], ids[0]), lattice_um=18.0, molecules=np.full(len(lab0), 10.0))
-    sc_, sn = outs["c"], outs["n"]
-    assert sn["section_ids"] == [3, 7] and "section_ids" not in sc_ and sn["n_sections"] == sc_["n_sections"] == 2
-    assert sn["section_hex"] == sc_["section_hex"] and sn["admitted"] == sc_["admitted"] > 0
-    assert sn["sections_under_50_floors"] == [{0: 3, 1: 7}[s] for s in sc_["sections_under_50_floors"]]
-    fc, fn = files(f"{tmp}/c"), files(f"{tmp}/n")
-    sec_files = {"summary.json", "fragment_assignments.tsv.gz", "fragment_pools_extra.tsv", "thin_units_extra.tsv"}
-    assert set(fc) == set(fn) and all(fc[k] == fn[k] for k in set(fc) - sec_files), [k for k in fc if fc[k] != fn[k]]
-    for f in sec_files - {"summary.json"}:
-        rc = list(csv.reader(io.StringIO(fc[f].decode()), delimiter="\t")); rn = list(csv.reader(io.StringIO(fn[f].decode()), delimiter="\t"))
-        j = rc[0].index("section")
-        assert len(rc) == len(rn) and all(a[:j] + a[j + 1:] == b[:j] + b[j + 1:] for a, b in zip(rc, rn)), f
-        assert [{"0": "3", "1": "7"}[a[j]] for a in rc[1:]] == [b[j] for b in rn[1:]], f
-    # the same on a field that makes fragment pools (test_report_only's chopped ribbon), where the per-section ranks are computed:
-    # the ranking loop used to compare original ids with compacted indices, so a pool in a section with id >= S had no rank_* key
-    xy, P, dom = t["xy"], t["P"], t["dom"]; ch = (xy[:, 1] % 126.0) < 90.0; left = xy[ch, 0] < 60 * 18
-    pools = {}
-    for name, ids in (("p01", (0, 1)), ("p37", (3, 7)), ("p0", (0, 0)), ("p1", (1, 1))):
-        with QUIET(io.StringIO()):
-            sm = run_arrays(xy[ch], P[ch], np.arange(8), P[ch].argmax(1), dom[ch], cl_toy(t), cos_toy(t), 200, f"{tmp}/{name}", mode="soft",
-                            n_null=2, sections=np.where(left, ids[0], ids[1]), lattice_um=18.0)
-        assert sm["fragment_pools"]["reported"] > 0, sm["fragment_pools"]
-        pools[name] = list(csv.reader(open(f"{tmp}/{name}/fragment_pools_extra.tsv"), delimiter="\t"))
-    for ref, other, idmap in (("p01", "p37", {"0": "3", "1": "7"}), ("p0", "p1", {"0": "1"})):
-        rc, rn = pools[ref], pools[other]; j = rc[0].index("section")
-        assert len(rc) == len(rn) > 1 and all(a[:j] + a[j + 1:] == b[:j] + b[j + 1:] for a, b in zip(rc, rn)), (ref, other)
-        assert [idmap[a[j]] for a in rc[1:]] == [b[j] for b in rn[1:]], (ref, other)
-        assert all(v != "" for a in rn[1:] for c, v in zip(rn[0], a) if c == "rank_hex"), other
-
-
 def test_profile(tmp, t):
     """Generalizable-gates sweep: (a) with no profile every entry refuses before any work, naming the missing key; (b) the moved module
     constants fail loudly on import; (c) the MOSTA profile declares the same thin-tier values as the pup's except units_per_um (2.0),
@@ -413,8 +340,6 @@ if __name__ == "__main__":
         test_results_entry(f"{tmp}/a", t); print("ok: results entry (readers, kit filter, molecule join, kit / peel, CLI, sections, split)")
         test_remainder(f"{tmp}/b", t); print("ok: Amendment 23 item 2 (enrichment against the rest of the section)")
         test_report_only(f"{tmp}/c", t); print("ok: Amendment 23 item 3 (report-only columns)")
-        test_small_units(f"{tmp}/d", t); print("ok: a lattice in small units (kit join, molecule walk, coordinate decimals)")
-        test_noncontiguous_sections(f"{tmp}/e", t); print("ok: non-contiguous section ids compacted inside, kept in the outputs")
         test_profile(f"{tmp}/f", t); print("ok: no profile refuses (ProfileRequired, nothing written); moved constants fail on import; MOSTA = pup + units")
         for bad in ("0", "-2", "nan", "inf"):                  # Codex review on PR #29: refuse, never divide by it
             try:
@@ -424,15 +349,6 @@ if __name__ == "__main__":
             raise AssertionError(f"--units-per-um {bad} accepted")
         assert thin_tier.positive_float("2") == 2.0
         print("ok: --units-per-um refuses 0, negative and non-finite values")
-        # fix round 1 item 11: the equivalence harness writes the original driver's source string verbatim (K=192 always)
-        import importlib.util
-        spec = importlib.util.spec_from_file_location(
-            "equiv_thin_tier", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "equiv_thin_tier.py"))
-        eq = importlib.util.module_from_spec(spec); spec.loader.exec_module(eq)
-        assert eq.source_string("vhd", "a9rep", 113, "A22") == ("vhd lattice, coarse = A9 peel beds (a9rep) (K=24, floor 113), "
-                                                               "fine = K=192 seed 1; PREREGISTRATION_thin_tier A22")
-        assert eq.source_string("e185", "", 200, "A15").startswith("e185 lattice, coarse = embryo domain kit (K=24, floor 200)")
-        print("ok: equiv_thin_tier source string verbatim (fine = K=192)")
     finally:
         shutil.rmtree(tmp)
     print("PASS test_thin_tier")

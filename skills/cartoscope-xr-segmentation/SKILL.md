@@ -175,9 +175,8 @@ then
 
 ## Limitations
 
-- Both browser steps are `js/cartoscope_roi_io.js`, which the sandbox build's
-  "Upload by group" + Manage panel supersede once shipped
-  (`docs/sandbox_upload.md`); do not extend it.
+- Both browser steps are `js/cartoscope_roi_io.js`; CartoScope's own Upload and Manage
+  panel (`docs/COMPAT.md` §1) do most of what it does, so do not extend it.
 - XR boundaries are one segmentation opinion. Concordance with hand-drawn ROIs is
   good but not perfect (appendix) — treat unmatched cells as a question, not an
   error.

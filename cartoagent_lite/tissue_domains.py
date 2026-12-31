@@ -684,8 +684,8 @@ def _kit_item6_warning(cfg, rep):
 
 def _kit_floor_rule_stale(cfg, rep, where=None):
     """Stop when a kit's report says it was built under the other floor rule than the config's floor_descent and the rule
-    would change it: descent on and a NO-CLEAN-CUT kit without floor_rung (built under the single floor, PR #36: the quail
-    case), or descent off and a floor_rung line. floor_descent is in no stage key (the registered runs' keys stay as they
+    would change it: descent on and a NO-CLEAN-CUT kit without floor_rung (built under the single floor, PR #36: a slide of
+    small pieces), or descent off and a floor_rung line. floor_descent is in no stage key (the registered runs' keys stay as they
     are), so this check is what keeps such a kit from being reused. A rung-0 kit with a cut is the same under both rules."""
     where = where or stage_dir(cfg, "kit")
     fix = (f"move {where} aside to rebuild" if where == stage_dir(cfg, "kit") else

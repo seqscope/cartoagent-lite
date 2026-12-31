@@ -106,7 +106,7 @@ def check_address():
     # site: the one setting
     old = os.environ.pop(bf.SITE_ENV, None)
     try:
-        assert bf.site() == "https://test.cartoscope.app"
+        assert bf.site() == "https://main.cartoscope.app"
         os.environ[bf.SITE_ENV] = "https://main.cartoscope.app/"
         assert bf.site() == "https://main.cartoscope.app"
         assert bf.site("https://example.org") == "https://example.org"

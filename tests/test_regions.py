@@ -26,6 +26,7 @@ sys.path.insert(0, TESTS_DIR)
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import inprocess  # noqa: E402
 import regions_toy as toy  # noqa: E402
 from cartoagent_lite import bookmark_file as bf  # noqa: E402
 from cartoagent_lite import region_counts as rc  # noqa: E402
@@ -51,9 +52,8 @@ INDEX = os.path.join(TESTS_DIR, "fixtures", "cartostore", "index")   # a made-up
 
 
 def run(argv, env=None):
-    e = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", FAKE_PUNKST_SOURCE=MOL, CARTOAGENT_LITE_INDEX=INDEX)
-    e.update(env or {})
-    return subprocess.run([sys.executable, SCRIPT] + argv, capture_output=True, text=True, env=e)
+    """regions.py ARGV in this process (tests/inprocess.py)."""
+    return inprocess.run("regions", argv, env={"FAKE_PUNKST_SOURCE": MOL, "CARTOAGENT_LITE_INDEX": INDEX, **(env or {})})
 
 
 def detect_args(out, *extra):
@@ -278,12 +278,10 @@ def check_script():
     assert not [f for f in os.listdir(os.path.join(w, "molecules", "toy-regions", "all")) if f.endswith(".tsv")]
     # the Bookmark settings write a Bookmark file that matches its settings
     bm = os.path.join(out, "hot.bookmark.yaml")
-    rw = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "cartoagent_lite", "bookmark_file.py"), "write", bm,
-                         "--catalog-dir", toy.TOY], capture_output=True, text=True)
+    rw = inprocess.run("bookmark_file", ["write", bm, "--catalog-dir", toy.TOY])
     assert rw.returncode == 0, rw.stderr
-    rcheck = subprocess.run([sys.executable, os.path.join(REPO_ROOT, "cartoagent_lite", "bookmark_file.py"), "check",
-                             bm.replace(".yaml", ".json"), "--settings", bm, "--catalog-dir", toy.TOY],
-                            capture_output=True, text=True)
+    rcheck = inprocess.run("bookmark_file", ["check", bm.replace(".yaml", ".json"), "--settings", bm,
+                                             "--catalog-dir", toy.TOY])
     assert rcheck.returncode == 0 and "The Bookmark matches the analysis." in rcheck.stdout, rcheck.stdout
     # --box: the asked box plus a margin is read, regions whose centre is outside are dropped
     out2 = os.path.join(TMP, "script-box")

@@ -152,8 +152,7 @@ Each profile holds one fragment per module (`ls data/profiles/<name>/`; the swee
 `cartoagent_lite/` and `scripts/` into them). MOSTA declares the pup's values as INHERITED (not validated on MOSTA) except its
 coordinate units (`thin_tier` / `home_check` / `stepview.units_per_um` 2.0, `axis_options.um_per_unit` 0.5), the
 Stereo-seq section detector (`sections.detect_*`, TUNED there), the artefact reference gene and bars (`qc_checks`), and
-the fit-harness exclude regex. It declares **no** `junction_call` fragment (a pup-only instrument): that run refuses on MOSTA unless the values are
-passed. The fragments of the factor-vetting and domain-partition scripts left this repository with those scripts
+the fit-harness exclude regex. The fragments of the factor-vetting and domain-partition scripts left this repository with those scripts
 (`development/` of https://github.com/seqscope/cartoagent-lite-docs).
 
 **Orchestrators.** `cartoagent_lite.tissue_domains` reads `"profile"` from its config (`profiles.load`, relative to the config's

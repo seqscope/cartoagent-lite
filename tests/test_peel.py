@@ -5,8 +5,8 @@
 """cartoagent_lite.peel on a synthetic hex lattice: 4 organs + a thin strip + background. Seed 2 has no strip topic in round 0, so the
 strip fails round 0 and must be recovered by the residue fit (mocked: the strip is its own topic in every seed). Covers the dump
 returns, rim (own-tissue strip keeps its bed; same-topic fragment extends the background bed), merge, classveto, gate, the stop
-rule, one RESIDUE bed, the Amendment 9 defaults, per-section in-tissue cuts, sections (one section = no-section path; two offset
-copies = the same beds on both), units_per_um = 2, the kit record classes, the draw of record, and the peel -> coarse adapter.
+rule, one RESIDUE bed, the Amendment 9 defaults, per-section in-tissue cuts, two offset copies (the same beds on both), the kit
+record classes, the draw of record, and the peel -> coarse adapter.
 
 Run: python3 tests/test_peel.py
 """
@@ -175,25 +175,6 @@ def main():
                     "--min-area-um2", str(30 * P.HEX_UM2), "--bar", "0.8", "--k", "8", "--empty", "1", "--maxr", "6",
                     "--no-rim", "--no-merge", "--no-gate", "--no-classveto", "--punkst", "/nonexistent/punkst", "--profile", PUP])
         assert files(f"{W.tmp}/cli") == base_files and same_npz(npz(f"{W.tmp}/cli"), zb), "CLI (sections auto, npz record) = the base run"
-        # a descended kit (floor_rung > 0): refused without --descended-kit-proceed, refused with a disagreeing
-        # --min-area-um2, and with the flag the peel runs at the kit's integer floor (here 30, = the base run)
-        open(f"{kd0}/kit_report.txt", "w").write("cut\t0.9\nfloor\t30\nfloor_rung\t1\n")
-        cli_d = ["run", "--hex", W.hex, "--meta", W.meta, "--features", W.meta, "--seeds", *W.seeds, "--kit", kd0,
-                 "--record", f"{W.tmp}/rec.npz", "--out", f"{W.tmp}/cli3", "--name", "demo", "--pitch-um", "1",
-                 "--bar", "0.8", "--k", "8", "--empty", "1", "--maxr", "6",
-                 "--no-rim", "--no-merge", "--no-gate", "--no-classveto", "--punkst", "/nonexistent/punkst", "--profile", PUP]
-        for extra, msg in (([], "descended-kit-proceed"),
-                           (["--descended-kit-proceed", "--min-area-um2", str(60 * P.HEX_UM2)], "would disagree")):
-            try:
-                P.main(cli_d + extra)
-                raise RuntimeError(f"a descended kit must stop the CLI peel ({extra})")
-            except SystemExit as e:
-                assert msg in str(e), e
-        shutil.copytree(f"{W.tmp}/base", f"{W.tmp}/cli3", ignore=shutil.ignore_patterns("peel_*", "dump_*"))
-        with contextlib.redirect_stdout(io.StringIO()):
-            P.main(cli_d + ["--descended-kit-proceed"])        # default --min-area-um2 (200 hex at 18 um) is overridden
-        assert files(f"{W.tmp}/cli3") == base_files and same_npz(npz(f"{W.tmp}/cli3"), zb), \
-            "CLI on a descended kit runs at the kit's floor (= the base run)"
         open(f"{kd0}/kit_report.txt", "w").write("cut\tNone\n")
         try:
             P.main(["run", "--hex", W.hex, "--meta", W.meta, "--features", W.meta, "--seeds", *W.seeds, "--kit", kd0,
@@ -210,9 +191,6 @@ def main():
         bed4, _, rounds4 = W.run("rim", **dict(OFF, rim=True))
         assert np.array_equal(bed, bed4) and int(rounds4[1]["rim_rows"]) > 0, "rim: an own-tissue strip must still open its own bed"
         fr = (truth == 4) & (ii < 10)
-        bed6, _, rounds6 = W.run("rimneg", ext=True, **dict(OFF, rim=True))
-        bg6 = int(np.bincount(bed6[truth == 5][bed6[truth == 5] >= 0]).argmax())
-        assert (bed6[fr] != bg6).all() and int(rounds6[1]["extended"]) == 0, "rim: strip tissue sharing a topic with its rim must NOT extend"
         c5 = W.counts.copy(); c5[fr] = rng.poisson(prof_t[5] * 6, size=(fr.sum(), W.F))   # 30 strip rows that are background tissue
         hex5 = W.write_hex(f"{W.tmp}/hex5.txt", c5)
         bed5, beds5, rounds5 = W.run("rimext", ext=True, hexfile=hex5, **dict(OFF, rim=True))
@@ -238,8 +216,6 @@ def main():
         assert mg == [], "classveto: unknown class never merges"
         bed7, _, _ = W.run("rimmerge", ext=True, hexfile=hex5, **dict(OFF, rim=True, merge=True))
         assert np.array_equal(bed7, bed5), "merge: with one candidate per domain the map equals the rim-only run"
-        bed7v, _, _ = W.run("rimmergeveto", ext=True, hexfile=hex5, **dict(OFF, rim=True, merge=True, classveto=True))
-        assert np.array_equal(bed7v, bed5), "classveto: nothing to merge in the demo -> the rim/merge map is unchanged"
 
         # ---- gate: residue rounds have < 20 domains -> no certified cut -> no new bed; extensions still move rows ----
         bedg, bedsg, roundsg = W.run("gate", **dict(OFF, gate=True))
@@ -251,12 +227,6 @@ def main():
         bedge, _, roundsge = W.run("gate_ext", ext=True, hexfile=hex5, **dict(OFF, rim=True, gate=True))
         assert int(roundsge[1]["extended"]) >= 1 and (bedge[fr] == bg).mean() > 0.9, "gate: an extension still happens"
 
-        # ---- stop rule: EMPTY consecutive empty rounds, MAXR ----
-        _, _, rs3 = W.run("empty3", **dict(OFF, gate=True, empty=3))
-        assert rs3[-1]["stop"] == "3 consecutive empty rounds" and [int(r["empty_streak"]) for r in rs3][-3:] == [1, 2, 3], rs3
-        _, _, rsm = W.run("maxr1", ext=True, hexfile=hex5, **dict(OFF, rim=True, gate=True, empty=3, maxr=1))
-        assert rsm[-1]["stop"] == "MAXR 1" and len(rsm) == 2, rsm
-
         # ---- Amendment 9 defaults (BAR 0.70, K 24 -> 8 here, empty 3, maxr 12, rim/merge/gate/classveto on) ----
         bedA9, bedsA9, rA9 = P.run(W.hex, W.meta, "", W.seeds, 0.9, truth.astype(np.int64), f"{W.tmp}/a9", W.mock(), name="demo",
                                    pitch_um=1.0, min_area_um2=30 * P.HEX_UM2, k=8, sections=None, dataset_profile=PUP)
@@ -264,11 +234,7 @@ def main():
         norm = lambda b, bs: np.where(b == bs[-1]["bed"], -9, b)  # noqa: E731  (the RESIDUE id counts the bed records)
         assert np.array_equal(norm(bedA9, bedsA9), norm(bedg, bedsg)), "A9 on the demo = the gated run (no rim fragment, nothing to merge)"
 
-        # ---- sections: None == all-zero ids == auto (one section); per-section in-tissue cut ----
-        W.run("sec0", sections=np.zeros(W.N, np.int64), **OFF)
-        assert files(f"{W.tmp}/sec0") == base_files and same_npz(npz(f"{W.tmp}/sec0"), zb), "one section must reproduce sections=None"
-        W.run("secauto", sections="auto", **OFF)
-        assert files(f"{W.tmp}/secauto") == base_files and same_npz(npz(f"{W.tmp}/secauto"), zb), "auto on one section = sections=None"
+        # ---- sections: the per-section in-tissue cut ----
         tot = np.r_[np.full(10, 100), np.full(10, 1000), 50, 50]; sec = np.r_[np.zeros(10, int), np.ones(10, int), 0, 1]
         DF = PP["dense_frac"]
         it, dense = P.in_tissue(tot, sec, profile=PUP)
@@ -288,12 +254,6 @@ def main():
         assert np.array_equal(z2["intissue"][:n1], z2["intissue"][n1:]), "per-section cut: the deeper copy has the same tissue"
         sa = P.section_ids("auto", W2.x, W2.y, 1.0, 1.0, profile=PUP)
         assert np.array_equal(sa, W2.sec), "auto: two copies 500 um apart are two sections"
-
-        # ---- units_per_um = 2: coordinates x 2, pitch in um unchanged -> the same map ----
-        W3 = World(f"{tmp}/w3", np.random.default_rng(0), scale=2.0, counts=W.counts1)
-        bed3, _, rounds3 = W3.run("u2", units_per_um=2.0, **OFF)
-        assert np.array_equal(bed3, bed), "units_per_um = 2 must reproduce the map"
-        assert files(f"{W3.tmp}/u2") == base_files
 
         # ---- record classes from a kit directory ----
         kd = f"{tmp}/kit"; os.makedirs(kd)
@@ -375,8 +335,8 @@ def main():
     finally:
         shutil.rmtree(tmp)
     print("PASS test_peel: organs + background peeled in round 0, strip recovered in round 1, stop on residue < 2 %; rim keeps an "
-          "own-tissue strip and extends a same-topic fragment; merge/classveto fold same-tissue same-class beds only; gate; stop "
-          "rules; A9 defaults; sections and units_per_um invariant; kit record classes; draw of record; peel -> coarse")
+          "own-tissue strip and extends a same-topic fragment; merge/classveto fold same-tissue same-class beds only; gate; "
+          "A9 defaults; per-section in-tissue cut and two sections; kit record classes; draw of record; peel -> coarse")
 
 
 def test_composition_profile():

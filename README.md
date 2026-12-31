@@ -35,10 +35,10 @@ One line per skill (the skill folders are in `skills/`):
 | `spatial-maps` | Draws a pixel map of the factors of one model, or of up to 4 genes, for an ROI or a box of a deployed Dataset, with the ROI outline, a scale bar and a legend; and stacks several layers in one picture (DAPI or H&E, factors, genes, cell boundaries, ROI outlines). Shared with cartoagent, which draws more kinds of map. Also one program in every Sample of a Multi-sample dataset (one window per Sample, one scale, one grid) and the whole section of a Sample at a coarse scale with boxes as locators (`sample_views.py`). |
 | `marker-dotplot` | Draws the marker-gene dot plot of one model of a deployed Dataset (labels in rows, genes in columns), for the whole Sample from the small tables the Dataset publishes or inside ROIs from the molecules punkst reads, with its table and caption. |
 | `compare-models` | Finds which factors of one model match those of another (models of one Dataset or of two), from the model tables the Datasets publish: every pair's similarity, the one-to-one pairs, a heatmap with its caption, and a colour table that gives the second model the first one's colours; for two models of one Dataset also where their factors lie on the same molecules; and a report on the published models for choosing K (near-empty factors first). Shared with cartoagent, which also judges a larger K on segmented cells. |
-| `compare-conditions` | Says what regions are made of: the share of molecules each factor of one or several pixel models, or each cluster of segmented cells, has inside each ROI or box of a deployed Dataset, with the counts each share rests on, a bar figure and its caption. Tests which genes differ between two regions within each factor (punkst), with a volcano figure, and runs a quick screen of region A against region B. Shared with cartoagent, which also compares Samples. |
+| `compare-conditions` | Says what regions are made of: the share of molecules each factor of one or several pixel models, or each cluster of segmented cells, has inside each ROI or box of a deployed Dataset, with the counts each share rests on, a bar figure and its caption. Tests which genes differ between two regions within each factor (punkst), with a volcano figure, and runs a quick screen of region A against region B. Says how much of each gene's change between two regions or groups of Samples the label composition explains (`explained.py`). Shared with cartoagent, which also compares Samples. |
 | `compare-annotations` | Puts two layers of one Sample side by side on the same molecules of the same regions (a pixel model against the clusters of segmented cells, or two pixel models): the crosstab, the agreement of the two layers, how much lies in no cell, a heatmap per region with its caption; label groups (the labels of both layers merged into a few named groups), marker shares (where the molecules of marker genes go) and Sankey flows between two layers. Shared with cartoagent, which also has the test and the marker ceiling. |
 | `characterize-programs` | Works out what one or a few labels of a model are, or which label carries a named biology: every label with its size and published marker genes, the labels that carry a gene, the factors that host a factor's signal (hexagons), and whether two labels sit next to each other region by region (soft and hard labels, disk and ring, calls for one label, a plain figure with its caption). Every name is a draft. Shared with cartoagent, which also keeps approved names. Also what lies within given distances of a factor's patches and how far apart the outlines of two factors are, measured by punkst on a whole Sample or a region (`shell_surface.py`). |
-| `gradient-profiles` | Shows how labels (programs, cell clusters) and genes change along an axis drawn through the tissue: the shares per bin along the axis, where each label's mass sits, gene curves, zones along the axis as ROI files for tests between them, and candidate axes traced through the hexagons of chosen factors. A plain figure with its caption. Shared with cartoagent, which also has curved bands and the distance to structures. Also genes by the distance to many small structures of one region (islets, glomeruli, follicles), with distance bands, a trend test and the null of moved structures (`distance_profile.py`). |
+| `gradient-profiles` | Shows how labels (programs, cell clusters) and genes change along an axis drawn through the tissue: the shares per bin along the axis, where each label's mass sits, gene curves, zones along the axis as ROI files for tests between them, and candidate axes traced through the hexagons of chosen factors. A plain figure with its caption. Shared with cartoagent, which also has curved bands and the distance to structures. Also genes by the distance to many small structures of one region (islets, glomeruli, follicles), with distance bands, a trend test and the null of moved structures (`distance_profile.py`). Also labels by the distance from an edge, inside and outside (nuclei, a drawn region, places where chosen labels are dense), with named zones (`edge_profile.py`). |
 | `annotate-factors` | Names every label of one model at once (factors, cell clusters, external labels): the evidence per label from the published tables, one prompt the agent answers (cartloader's joint scheme), checks of the answer, and a names table whose rows are drafts until the user approves them. Shared with cartoagent, which also has spatial evidence, vetting, an adversarial check and a review page. |
 | `visium-hd` | What is different on a Visium HD / SpaceRanger Dataset: a row of the molecule file is one gene in one 2 µm bin; SpaceRanger's square bins and cells are layers placed on the records by position (for composition, crosstabs, Sankey flows and marker shares); maps at the bin size; the H&E under other layers; two decodes of one fit; coverage. Shared with cartoagent, which also draws jittered molecule maps, crops the H&E and writes square pseudo-cells. |
 | `cartoscope-bookmark` | Keeps a CartoScope view as a Bookmark file: writes one from a settings file with no browser, checks one against the analysis, reads one back into ROI files and settings, and uploads or downloads it in CartoScope with no account. |
@@ -103,16 +103,16 @@ of it. The *User guide* above has the steps with pictures.
   script holds no links and no tests. Not tried: this ZIP in **Upload plugin** of Claude. Not checked: the
   labels of the plugin screens of ChatGPT.
 - **Which version a ZIP is.** The version names the commit the ZIP was made from: the version of
-  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.1+g1a2b3c4`. It
+  `pyproject.toml`, a plus sign, `g` and the first seven characters of the commit, like `0.2.3+g1a2b3c4`. It
   stands in the name of the ZIP (with `-` for `+`), in the manifest inside it, and in the file `VERSION`
   inside it, which also gives the whole commit and its date. To see whether a ZIP is the latest, compare that
   commit with the newest one at <https://github.com/seqscope/cartoagent-lite/commits/main>. The script refuses
   to run while files have changes that are not committed; `--allow-uncommitted` makes a trial ZIP whose
-  version ends with `.dirty`, and `--version 0.2.1` sets a version by hand. Not tried: whether the upload of
+  version ends with `.dirty`, and `--version 0.2.3` sets a version by hand. Not tried: whether the upload of
   ChatGPT accepts a version with a plus sign; if it refuses one, use `--version`.
 - **Making a release.** Set the new version in `pyproject.toml` and `.antigravity-plugin/plugin.json` (a test
   checks that the two agree), commit, push, then tag that commit and push the tag:
-  `git tag v0.2.1 && git push origin v0.2.1`. GitHub then makes the release and attaches the plugin ZIP
+  `git tag v0.2.3 && git push origin v0.2.3`. GitHub then makes the release and attaches the plugin ZIP
   (`.github/workflows/release.yml`). It stops when the tag is not `v` plus the version of `pyproject.toml`.
 - To share or host the results of a large session, `report.py --compact` also writes `<name>-compact.zip`: the
   two pages, the notes, the tables and the preview of every figure (45 MB where the full ZIP of the
@@ -417,8 +417,8 @@ https://github.com/seqscope/cartoagent-lite-docs.
 |---|---|---|
 | Conditional parity | The browser's Compare > Conditional grid reproduced headlessly (hard argmax over `{decode_id}_K1`). The browser capture files it was scored against are not distributed, so the study cannot be re-run from a fresh clone; the document is the record | `docs/conditional_parity.md` |
 | AppSync bookmark read | Captured GraphQL shapes; the bookmark read replayed headlessly as a guest | `docs/appsync_findings.md` · `cartoagent_lite/appsync.py` |
-| Sandbox bulk ROIs | Bulk upload, delete and rename through the Manage panel (now in production), replacing most file-input automation | `docs/sandbox_upload.md` |
-| Per-cell ROI verification | A dozen segmented cells whose automated reading needs a human eye, uploaded as titled ROIs, verdicts merged back by cell id | `runbooks/percell_roi_verification.md` · `cartoagent_lite/percell_rois.py` |
+| Bulk ROIs in the Manage panel | Bulk delete and rename through CartoScope's Manage panel, replacing most file-input automation | `docs/COMPAT.md` §1 · `js/cartoscope_roi_io.js` |
+| Per-cell ROI verification | A dozen segmented cells whose automated reading needs a human eye, uploaded as titled ROIs, verdicts merged back by cell id | `skills/cartoscope-roi-geojson/reference/lite.md` · `cartoagent_lite/percell_rois.py` |
 | Section identification | Sections on multi-section Xenium Prime and Stereo-seq slides found, rejoined, reviewed, pinned and mapped to reference ids | `runbooks/section_identification.md` · `cartoagent_lite/sections.py` |
 | Tissue domains | Three-layer domain map of a punkst slide from one config, fitted slide-wide and judged per section (P1 pup, VisiumHD E17 and Stereo-seq E18.5) | `runbooks/tissue_domains.md` · `cartoagent_lite/tissue_domains.py` · `scripts/tissue_domains/` |
 
@@ -427,7 +427,7 @@ https://github.com/seqscope/cartoagent-lite-docs.
 | Path | What |
 |---|---|
 | `skills/` | The skills: thin procedures over `js/` and `cartoagent_lite/`. `section-identification`, `cartoscope-bookmark`, `marker-dotplot`, `define-regions`, `spatial-maps`, `find-datasets`, `compare-models`, `compare-conditions`, `compare-annotations`, `characterize-programs`, `gradient-profiles`, `annotate-factors`, `spatial-annotation` and `visium-hd` keep their commands in `reference/lite.md`; cartoagent copies these skill folders and adds its own commands page |
-| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, the sums per region `roi_sums`, the saved molecules of regions that later runs read again `roi_cache`, written by the script `cache_roi.py`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`), and the spread of marker genes beyond a region's outline (`boundary_spread`). |
+| `cartoagent_lite/` | The Python package: dataset search (`datasets`, over the CartoStore index in `cartostore`, read with `parquet_read`, a small Parquet reader that needs no pyarrow), dataset registry, per-ROI factor and gene counts (`roi_annotate`), headless Conditional, AppSync bookmark read, Bookmark files (`bookmark_file`, with `miniyaml`, a small YAML reader and writer), ROI converters, XR boundary extraction, section identification, the marker dot plot (`dotplot`, with the figure style `figstyle` and the TSV reader `tables`), region detection (`regions`, the counts inside ROIs `region_counts`, the sums per region `roi_sums`, the saved molecules of regions that later runs read again `roi_cache`, written by the script `cache_roi.py`, and `punkst_run`, which finds or downloads punkst and runs it), factor and gene maps of an ROI or a box (`maps`), several layers in one picture and the view of a Bookmark as a still picture (`overlay`), a Python reader of polygon and image PMTiles (`pmtiles_read`: cell outlines, hexagons and a box of a DAPI or H&E image, with no outside program), punkst readers, the domain kit, peel, thin tier, home check and the `tissue_domains` orchestrator, and the spatial annotation loop (`annotview`, `ksuggest`, `catalog`, `anatomy_gate`, `subfactor`, `factor_catalog`; `region_names` writes the loop's inputs for the regions of a quick partition of a deployed Dataset, with no fit) Also: punkst's shell and outline distances (`shell_surface`), genes by the distance to structures (`distance_profile`), labels by the distance from an edge (`edge_profile`), the gene changes that the label composition explains (`explained`), and views across Samples (`sample_views`). The log of the runs and the numbered step folders (`session_log`), and the page of the results in order (`report`), and the spread of marker genes beyond a region's outline (`boundary_spread`). |
 | `js/` | CartoScope browser modules injected through Playwright: one fiber walk, one data-grid reader, ROI input and output, UI helpers, multi-step flows, burst draw, and the Bookmark file upload and download scripts |
 | `scripts/` | `link-skills.sh` (the links of `.agents/skills/`), `fit_harness/` (punkst sbatch template, renderer, per-dataset configs), `tissue_domains/` (SLURM templates and an example config), `partition_payloads.py` (splits a large ROI file for upload), and `equiv_*.py`, the checks of the tissue-domain ports against the original scripts (not distributed) |
 | `runbooks/` | Procedures: punkst deploy, cartloader Docker, multi-species runs, SLURM sweeps, per-cell ROI verification, section identification, tissue domains, tree regions, the annotation view, the annotation loop |
@@ -457,7 +457,7 @@ Everything runs unconfigured except where a path or a tenant identifier is invol
 | `CARTOAGENT_LITE_STAGE` | which stage of a rendered fit sbatch runs: `prep`, `fit` or `all`; a prep stage inside a multi-task array is refused | `all` |
 | `CARTOAGENT_LITE_CACHE` | download cache for alias tables (`aliases/<catalog_id>/` under it) | `~/.cache/cartoagent_lite` |
 | `CARTOAGENT_LITE_TMPDIR` | scratch folder the fit harness passes to punkst as `--temp-dir`; point it at fast local disk | `<out_dir>/tmp` |
-| `CARTOAGENT_LITE_CARTOSCOPE_SITE` | the CartoScope site of Bookmark files (also `--site`) | `https://test.cartoscope.app` |
+| `CARTOAGENT_LITE_CARTOSCOPE_SITE` | the CartoScope site of Bookmark files (also `--site`) | `https://main.cartoscope.app` |
 | `CARTOAGENT_LITE` | the cartoagent-lite folder, for the `scripts/tissue_domains/*.sbatch` templates | none: the templates stop without it |
 
 The two AppSync values may instead live in an untracked `local/appsync.json`
@@ -478,8 +478,8 @@ python3 cartoagent_lite/bookmark_file.py check data/examples/igan_infiltrates.bo
 python3 cartoagent_lite/bookmark_file.py read downloaded.json -o back/session
 ```
 
-The site is https://test.cartoscope.app for now; one setting changes it (`CARTOAGENT_LITE_CARTOSCOPE_SITE` or
-`--site`). Two limits of that build are stated, not worked around: rotation and flip are not restored from a file,
+The site is https://main.cartoscope.app; one setting changes it (`CARTOAGENT_LITE_CARTOSCOPE_SITE` or
+`--site`). Two limits of CartoScope are stated, not worked around: rotation and flip are not restored from a file,
 and a file whose Dataset was changed by hand opens without a warning (the writer builds every link from one
 `catalog.yaml`, and `check` reports such a file). Details: `docs/bookmark_files.md`; the skill is
 `cartoscope-bookmark`.
@@ -691,8 +691,10 @@ caption file, and a settings file with the values used. `--models <model>,<cell 
 of segmented cells (each molecule takes the cluster of its cell). Where the molecules carry no cell id (Visium HD), a
 square-bin model's or a cell model's layer `<model>-cell` is placed by position instead: each molecule takes the
 cluster of the square or cell outline that holds it (`cartoagent_lite/position_labels.py`, outlines read in Python).
-`--groups` merges the labels into label groups (below). Whole Samples are not read yet. The skill is
-`compare-conditions`.
+`--groups` merges the labels into label groups (below). `--mask LAYER:K,K` counts only the molecules of some labels,
+`--by` splits a region by a property of the molecule, `--pool` puts the regions together as one (a molecule in several of
+them counts once; `--count-overlaps`: once per region), and `--exclude-labels` or `--within` adds shares after some
+labels are left out beside the shares of all. Whole Samples are not read yet. The skill is `compare-conditions`.
 
 ## Genes that differ between two regions
 
@@ -798,6 +800,15 @@ figure, caption files and a settings file with every threshold (their defaults w
 scipy: the image steps are numpy and the test is in `stat_tests.py`. cartoagent's `profile distance` uses this same
 code. Whole Samples, cells as units and the meta-analysis across Samples stay in cartoagent.
 
+`cartoagent_lite/edge_profile.py --dataset ... --models <model> --structure-file <outlines>.geojson --rois ...
+--bins=-3:16:1` gives every molecule its distance to the nearest edge of a structure (below 0 inside) and sums the
+labels per distance bin and per named zone. The structures are outlines of a file, or the places where chosen labels
+or genes are dense. Shares of all labels are always written; `--exclude-labels` or `--within` adds shares of the kept
+labels beside them. It writes tables, a map to check first, the structures as an outline file that can be corrected and
+given back with `--structure-file`, one small panel per label, a caption and a settings file. It only sums (no test),
+and it needs scipy. cartoagent's `profile edge` uses this same code and also counts hexagons and
+cells.
+
 ## Naming all labels of a model
 
 `cartoagent_lite/annotate_labels.py evidence --dataset ... --model <model> --organism <organism> --tissue "<tissue>"`
@@ -851,6 +862,12 @@ between two groups of Samples within each factor, with one region per Sample (pu
 `multi-conditional-de-pixel`); its observations are grid units, not Samples. The tests written in Python are in one
 file, `cartoagent_lite/stat_tests.py` (numpy only). cartoagent's `da samples`, `samples profile`, `plot da` and
 `de samples` use this same code. The skill is `compare-conditions`.
+
+`cartoagent_lite/explained.py` says how much of the change of each gene between two regions, or two groups of Samples,
+the label composition explains. It reads tables of genes by labels, predicts each gene from the label shares with one
+gene profile per label (from the other Samples when there are several), and writes the log2 change, the predicted
+change and the change left. `explained` = 1 - left² / change² is squared: half of a change left reads 75 %. No test is
+made. cartoagent's `explained` uses this same code.
 
 ## Regions
 
@@ -1048,4 +1065,9 @@ packages have is kept once, here; cartoagent copies it and adds its own commands
 ## Licence and author
 
 MIT (`LICENSE`), the same licence as cartoagent. Primary author: ChangHee Lee.
+
+Some code comes from other projects under the MIT licence (cartloader's naming scheme and prompt texts in
+`cartoagent_lite/annotate_scheme.py`, and earlier analysis code by ChangHee Lee, not distributed); their copyright notices are in
+`THIRD_PARTY_NOTICES.md`. punkst, which cartoagent-lite downloads or finds when a step needs it, is not part of this
+package and has its own licence, CC BY-NC 4.0: it is for non-commercial use only (`THIRD_PARTY_NOTICES.md`).
 

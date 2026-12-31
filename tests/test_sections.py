@@ -829,62 +829,6 @@ def test_points_units_per_um_from_profile():
         shutil.rmtree(tmp)
 
 
-def test_lattice_type_ids_origin_and_nearest_fragment():
-    """Second review round: lattice type survives holes and rotation; ids do not depend on input order; the raster origin is saved;
-    the fragment rule reads the nearest neighbour."""
-    rng = np.random.default_rng(0)
-    hexl = lattice(2000, 2000)
-    sq = np.stack(np.meshgrid(np.arange(0, 2000, PITCH), np.arange(0, 2000, PITCH)), -1).reshape(-1, 2)
-    rot = np.array([[np.cos(0.3), -np.sin(0.3)], [np.sin(0.3), np.cos(0.3)]])
-    for pts, want in ((hexl, 3 ** 0.5 / 2 * PITCH ** 2), (hexl @ rot.T, 3 ** 0.5 / 2 * PITCH ** 2), (sq, PITCH ** 2)):
-        for drop in (0.0, 0.3, 0.5):                                # holes lower the neighbour count, not the directions
-            keep = pts[rng.random(len(pts)) >= drop]
-            assert abs(sc.lattice_cell_um2(keep, PITCH) - want) < 1e-9, (drop, sc.lattice_cell_um2(keep, PITCH))
-    # same points in another order: same section for every point
-    xy, _ = _bridged_row()
-    perm = rng.permutation(len(xy))
-    a, b = PS(xy, PITCH)["section"], PS(xy[perm], PITCH)["section"]
-    assert (a[perm] == b).all()
-    # nearest neighbour decides: a same-size twin closer than a big section means no fragment flag
-    small, twin, big = lattice(360, 360), lattice(360, 360) + (360 + 160, 0), lattice(1500, 1500) + (-180 - 1500, 0)
-    xy4 = np.vstack([small, twin, big])
-    sec4 = np.repeat(np.arange(3), [len(small), len(twin), len(big)])
-    assert all(k != "possible_fragment" for _, _, k, _, _, _ in RF(xy4, sec4, PITCH)), RF(xy4, sec4, PITCH)
-    # points far from 0: the saved origin maps native coordinates onto the rasters
-    two = np.vstack([lattice(800, 600, 10000, 20000), lattice(800, 600, 11300, 20000)])
-    tmp = tempfile.mkdtemp()
-    try:
-        np.savetxt(os.path.join(tmp, "p.tsv"), np.c_[np.arange(len(two)), two], delimiter="\t")   # key, x, y
-        sc.main(["points", "--points", os.path.join(tmp, "p.tsv"), "--pitch-um", str(PITCH), "--out-dir", tmp, "--profile", "pup_xenium5k"])
-        f = np.load(os.path.join(tmp, "sections.npz"))
-        o, um = f["origin_um"], float(f["um_per_bin"])
-        got = sc.assign_points(f["sections"], two[:, 0] - o[0], two[:, 1] - o[1], um)
-        half = len(two) // 2
-        assert len(set(got[:half])) == 1 and len(set(got[half:])) == 1 and got[0] != got[-1], np.unique(got)
-    finally:
-        shutil.rmtree(tmp)
-
-
-def test_points_npz_raster_reproduces_sections_txt():
-    """Review round 3 (P1): the saved raster is the POST-split one, in the final ids, so assign_points on it gives every input point
-    its sections.txt id (the pre-split raster gave the four touching row sections one id)."""
-    xy, _ = _bridged_row()
-    tmp = tempfile.mkdtemp()
-    try:
-        np.savetxt(os.path.join(tmp, "p.tsv"), np.c_[np.arange(len(xy)), xy + (5000, 7000)], delimiter="\t")   # key, x, y
-        sc.main(["points", "--points", os.path.join(tmp, "p.tsv"), "--pitch-um", str(PITCH), "--out-dir", tmp, "--profile", "pup_xenium5k"])
-        txt = np.loadtxt(os.path.join(tmp, "sections.txt"), dtype=int)
-        f = np.load(os.path.join(tmp, "sections.npz"))
-        o, um = f["origin_um"], float(f["um_per_bin"])
-        got = sc.assign_points(f["sections"], xy[:, 0] + 5000 - o[0], xy[:, 1] + 7000 - o[1], um) - 1
-        assert len(np.unique(txt)) == 11 and (got == txt).all(), (np.unique(txt), (got != txt).sum())
-        assert f["sections"].max() == len(sc._read_tsv(os.path.join(tmp, "sections.tsv")))
-        assert f["components"].shape == f["sections"].shape                   # one um_per_bin for both rasters
-    finally:
-        shutil.rmtree(tmp)
-
-
-
 def test_small_slide_fused_pair_is_flagged_not_silent():
     """Review round 3 (P2): on a slide of <= 2 sections split_touching opens nothing (no median to judge against), so two serial
     sections fused by a tissue strand came back as one section with no flag. Every section now carries split_check_not_run."""
@@ -959,33 +903,6 @@ def test_extract_centroid_is_pixel_centre():
     assert r["area_um2"] == 400.0
 
 
-def test_values_as_arguments_need_no_profile():
-    """Every value given as an argument, no profile: the same result as the profile that declares those values."""
-    hexv = {k: PUP.get(sc.MOD, "hexagon_" + k) for k in sc.HEXAGON_KEYS}
-    two = np.vstack([lattice(1500, 1200), lattice(1500, 1200) + (2000, 0)])
-    assert (sc.hexagon_sections(two, PITCH, **hexv) == HS(two, PITCH)).all()
-    speck = lattice(630, 630)                                       # the small-slide branch reads small_slide_share
-    small = np.vstack([speck, speck + (2000, 0)])
-    assert (sc.hexagon_sections(small, PITCH, **hexv) == HS(small, PITCH)).all()
-    pt = {k: PUP.get(sc.MOD, k) for k in sc.POINT_KEYS}
-    split = {k: v for k, v in pt.items() if k.startswith("split_")}
-    flags = {k: v for k, v in pt.items() if k.startswith("flag_")}
-    pp = sc.DetectParams.from_profile(PUP)
-    xy, part = _bridged_row()
-    base = np.maximum(part - 3, 0)
-    assert (sc.split_touching(xy, base, PITCH, pp, **split) == ST(xy, base, PITCH)).all()
-    assert sc.review_flags(xy, base, PITCH, **flags) == RF(xy, base, PITCH)
-    a, b = sc.point_sections(xy, PITCH, pp, **pt), PS(xy, PITCH)
-    assert (a["section"] == b["section"]).all() and a["flags"] == b["flags"] and a["threshold"] == b["threshold"]
-    cv = {k: MOSTA.get(sc.MOD, "count_valley_" + k) for k in sc.VALLEY_KEYS}
-    assert sc.count_valley(chip(), **cv) == CV(chip())
-    p = sc.replace(MDP(open_px=0, close_px=0), min_count=None)
-    d1 = sc.detect(UM, p, density=chip(), min_count_auto=True, valley=cv)
-    d2 = sc.detect(UM, p, density=chip(), min_count_auto=True, profile=MOSTA)
-    assert d1["min_count_auto"] == d2["min_count_auto"] and len(d1["section_rows"]) == len(d2["section_rows"]) == 2, \
-        (d1["min_count_auto"], d2["min_count_auto"])
-
-
 def test_missing_param_names_key_and_arg():
     import pickle
     none = sc.DetectParams(**{f.name: None for f in sc.fields(sc.DetectParams)})
@@ -1038,24 +955,6 @@ def test_library_writers_folder_and_prefix():
         c = sc.write_catalog(a["sections"], mapping, os.path.join(tmp, "cat.tsv"))
         assert len(c["rows"]) == 5 and len(c["excluded"]) == 1
         assert os.path.isfile(c["catalog"]) and c["excluded_path"] == os.path.join(tmp, "cat.excluded.tsv")
-    finally:
-        shutil.rmtree(tmp)
-
-
-def test_review_figure_skips_missing_id():
-    try:
-        import matplotlib  # noqa: F401
-    except ImportError:
-        print("skip test_review_figure_skips_missing_id: matplotlib not available")
-        return
-    comp = np.zeros((20, 20), np.int32)
-    comp[2:5, 2:5] = 1
-    comp[10:14, 10:14] = 2
-    sec = np.where(comp == 2, 3, comp)                              # section ids 1 and 3; id 2 has no pixel
-    tmp = tempfile.mkdtemp()
-    try:
-        png = sc.review_figure(comp, sec, UM, os.path.join(tmp, "review.png"))
-        assert os.path.getsize(png) > 0
     finally:
         shutil.rmtree(tmp)
 

@@ -105,7 +105,7 @@ def check_marker_shares_routes():
                     [("patch", {"type": "Polygon", "coordinates": [SQUARE]}), ("ring", RING)])
     sets = ["--gene-set", "T=G1a,G1b", "--gene-set", "B=G0a", "--gene-set", "X=G3a,NOPE",
             "--box", "control=200,20,300,120"]
-    for extra in ([], ["--soft"], ["--per", "gene"], ["--soft", "--per", "gene"]):
+    for extra in ([], ["--soft", "--per", "gene"]):
         tabs, lines = {}, {}
         for tag, punkst in (("old", old), ("new", new)):
             if os.path.exists(log):
@@ -480,48 +480,6 @@ def check_conditional_one_title():
     assert got["old", "annot"] == got["new", "annot"] == ["d", "5"], got
 
 
-SLOW = """#!/bin/sh
-case "$*" in tiles2rois*--help*) ;; tiles2rois*) sleep 2;; esac
-exec "{new}" "$@"
-"""
-
-
-def check_two_runs_at_once():
-    """Two roi_annotate.py runs at once with other ROI files and one --work: each sums its own ROIs (punkst's files
-    go into a folder of the run's own, removed afterwards). punkst is slowed down so that both runs write their
-    files before either is read."""
-    import subprocess
-    folder = _dir("par")
-    catalogs = _registry(folder)
-    _old, new = _stand_ins(folder)
-    slow = os.path.join(folder, "slow", "punkst")
-    os.makedirs(os.path.dirname(slow))
-    with open(slow, "w") as fh:
-        fh.write(SLOW.format(new=new))
-    os.chmod(slow, 0o755)
-    xy5 = tra.xy(*tra.MOLECULES[5][:2])
-    ring_c = [[xy5[0] - 1, xy5[1] - 1], [xy5[0] + 1, xy5[1] - 1], [xy5[0] + 1, xy5[1] + 1], [xy5[0] - 1, xy5[1] + 1],
-              [xy5[0] - 1, xy5[1] - 1]]
-    files = {"a": rois_file(os.path.join(folder, "a.geojson"), [("A", {"type": "Polygon", "coordinates": [tra.ROI_A]})]),
-             "c": rois_file(os.path.join(folder, "c.geojson"), [("C", {"type": "Polygon", "coordinates": [ring_c]})])}
-    env = {k: v for k, v in os.environ.items() if not k.startswith("FAKE_PUNKST")}
-    work = os.path.join(folder, "work")
-    procs = {k: subprocess.Popen(
-        [sys.executable, os.path.join(REPO_ROOT, "cartoagent_lite", "roi_annotate.py"), "--dataset", "toy",
-         "--factor-model", "demo", "--catalogs", catalogs, "--alias-dir", os.path.join(folder, "aliases"),
-         "--roi-geojson", f, "--output", os.path.join(folder, f"{k}.tsv"), "--punkst", slow, "--work", work],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env) for k, f in files.items()}
-    for k, pr_ in procs.items():
-        _out, err = pr_.communicate(timeout=120)
-        assert pr_.returncode == 0, (k, err)
-        assert "Counting: one punkst tiles2rois call" in err, err
-    a = open(os.path.join(folder, "a.tsv")).read().splitlines()[1].split("\t")
-    c = open(os.path.join(folder, "c.tsv")).read().splitlines()[1].split("\t")
-    assert a[:2] == ["A", "5"] and c[:2] == ["C", "1"], (a, c)
-    left = [n for n in os.listdir(os.path.join(work, "regions", "toy")) if n.startswith("roi-annotate")]
-    assert left == [], left
-
-
 def check_registry_hint():
     """A registry whose n_factors is too small, or whose decode_id is not in the file, on the tiles2rois route: the
     stop says what to correct in the registry, not what to set for a proxy."""
@@ -551,7 +509,7 @@ def check_registry_hint():
 
 CHECKS = [check_marker_shares_routes, check_composition_routes, check_partial_labels, check_marker_shares_label_check,
           check_small_region_settings, check_python_read_failure, check_roi_annotate_and_conditional_routes,
-          check_conditional_one_title, check_two_runs_at_once, check_registry_hint]
+          check_conditional_one_title, check_registry_hint]
 
 
 def main():

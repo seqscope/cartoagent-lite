@@ -351,18 +351,13 @@ Known risks, open for rulings:
   5 synthetic seeds), so the gate passed. Passing section ids
   to it would need a ruling.
 - **Descended kits and batch-split classes:** floor descent unblocks the cut on a slide of small pieces, but
-  it does not make the classes tissue classes. The quail Stereo-seq slide (HH12.5, 3 chips tiled into one
-  virtual slide, 9 sections of 0.36–0.51 mm², 12 µm) has 70 % of its hexagons under the 450-hexagon floor
-  and ends NO-CLEAN-CUT under the single floor; it descends to rung 1 (225) on all three seeds and cuts.
-  But at every floor tried (200 to 292) and in both nearest-neighbour modes, no class spans two chips
-  (one exception: seed 2 with within-section NN collapses to 2 classes, one holding 97 % of the tissue).
-  Inside a chip, classes do span sections. It is not depth (section 8, at 1,371 molecules per hexagon,
-  groups with its own chip at ~2,550, not with ~2,000). The K=24 topic labels do not split by chip (ARI of
-  label against chip 0.008–0.014): the chip effect enters at the kit's whole-transcriptome profile cosine.
-  Rescaling each gene by its chip mean (a diagnostic) makes classes span chips but collapses them to one
-  dominant class plus single-domain classes, not reproducible across seeds (class ARI 0.36–0.54). At 225
-  hexagons the 38 domains carry 4 of the 24 topics; the fine structures are in the 48 % of tissue below the
-  floor. Read `kit/class_sections.tsv` (domains per class per section) and `kit/class_seed_ari.tsv`
+  it does not make the classes tissue classes. A slide tiled from several chips, with many sections under
+  1 mm², can have most of its hexagons under the floor and end NO-CLEAN-CUT under the single floor; it
+  descends and cuts, but the classes may not span chips even where they span sections inside a chip. The
+  chip effect can enter at the kit's whole-transcriptome profile cosine while the topic labels do not split
+  by chip, and rescaling each gene by its chip mean (a diagnostic) does not give reproducible classes.
+  The domains above a descended floor may also carry only a few of the topics, with the fine structures
+  below it. Read `kit/class_sections.tsv` (domains per class per section) and `kit/class_seed_ari.tsv`
   (each other seed as the kit's reference) before ruling; telling batch from tissue needs its own
   preregistration (a class definition on topic composition, or a declared batch input validated on
   held-out multi-chip data), not a floor.
@@ -373,10 +368,10 @@ Known risks, open for rulings:
   slides of 24 true classes (30 seeds): one section, and a big section with 3 alone domains plus 9
   single-domain pieces, both gave 24 classes 30 of 30; a big section with no alone domains plus 12
   single-domain pieces gave 25–29 classes on 11 seeds and NO-CLEAN-CUT on 19. Leaving such domains out
-  of the search instead of scoring them −1 does not fix it; the limit is in the frozen rule. On the quail
-  slide (9 small sections, descended kit) the class map is not reproducible across seeds with the
-  within-section search (class ARI 0.02–0.42); the slide-wide search reproduces it (0.98–0.99) but the
-  map is still split by chip (see "Descended kits" above), so neither mode is a fix there.
+  of the search instead of scoring them −1 does not fix it; the limit is in the frozen rule. On a
+  multi-chip slide of small sections (descended kit) the within-section search may not reproduce the class
+  map across seeds, and the slide-wide search may reproduce it while the map is still split by chip (see
+  "Descended kits" above), so neither mode is a fix there.
 - **Constants fitted on ~700k-row single sections:** the epochs rule max(2, round(1.2M / n)), MIN_SHARE 2 %
   and K=24 apply to the whole slide.
 - **`sections: auto`** finds glass gaps over 100 µm. Pinched or torn sections need the

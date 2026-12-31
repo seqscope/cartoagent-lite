@@ -6,8 +6,7 @@
 > These patterns have one demonstrated consumer: the negative-control / LOTO campaign on
 > a single dataset — Xenium Prime P1 mouse pup sagittal FFPE, model `t18-f192` (192 LDA
 > factors, 18 µm hexagons) — run on one SLURM cluster. Marker panels, factor
-> IDs, thresholds and every number in the "Case-study numbers" section are measurements
-> from that campaign, not defaults. The claim that the patterns generalize is **pending
+> IDs and thresholds are measurements from that campaign, not defaults. The claim that the patterns generalize is **pending
 > the Phase-4 second-dataset run** (DESIGN §9), after which this banner is lifted.
 
 # SLURM fit sweeps — self-adjudicating arrays, the punkst pipeline, and the LOTO/matched-null harness
@@ -277,7 +276,7 @@ hypotheses:
   saturates at exactly 1.0000 and the arm reads as a *perfect* score. Gate on effective
   K (topics actually instantiated); an arm that fails the gate is reported
   **UNDER-DETERMINED — never "programs absent."** This is why tissue-only arms at full
-  K produced no usable number in the original analysis, and why the north-star claim rests on LOTO.
+  K produced no usable number in the original analysis, and why the leave-one-out arms are the ones to read.
 - **Controls in every batch**: known-stable factors must come out flat, and the
   genome-wide null must be tight, or the metric is broken. Every metric failure in the
   original analysis was caught by in-batch controls and by nothing else.
@@ -310,28 +309,6 @@ echo "LOTORESULT arm=$ARM seed=$SEED effK=$EK gate=$([ "$EK" -ge <floor> ] && ec
 # medians per arm, Δ, seed IQR, genome-wide median/MAD, share-model prediction,
 # verdict per the PRE-REGISTERED thresholds only.
 ```
-
-## Case-study numbers (Xenium P1 pup, t18-f192) — what grounds the patterns
-
-- **FICTURE1 13-seed sweep** (pattern 1's origin): clean-split rate 2/13 (~15%); the 13
-  runs produced 11 distinct configurations (no small set of attractors) while global
-  run-vs-run similarity stayed ~0.88 — a canonical biological boundary can silently
-  vanish while the model as a whole looks fine. Two apparent "Ihh-only splits" were
-  off-target gut factors, caught only because the verdict recorded *which* factor each
-  marker landed on, not just SPLIT/LUMP.
-- **FICTURE2 (punkst) sweep** (pattern 2): 12/12 clean splits across both arms — the
-  fragility was the old engine's. ~7 min 49 s per whole-pup K=192 fit (523.7M
-  transcripts, 710,365 hexagons, 16 threads) vs ~6.5 h for FICTURE1 (~50×), which is
-  what makes properly powered sweeps affordable.
-- **LOTO north-star result** (pattern 3): 49 fits, 0 failures. Removing lymphoid class
-  C14 degrades F102 by Δ −0.1905 — rank 1 of 192, 2.5–5× seed IQR, genome-wide median
-  −0.0012 (MAD 0.0109); the share model predicts only −0.0443 of it, excess −0.146 at
-  p = 0.0011. Controls F44/F118/F49/F50: +0.030/−0.001/+0.004/+0.000. The runner-up Δ
-  (F129) had seed IQR 0.60 — the unstable-not-anchored trap, dodged by rule 2.
-- **Degeneracy gate in action**: the tissue-only (`endo_only`/`endo_matched`) arms
-  saturated at cos = 1.0000 in all 8 seeds (effective K 5–10 of 192) and were reported
-  UNDER-DETERMINED; the matched-null contrast (MAD 0.011) detects the effect at >17σ
-  where the share-model residual (MAD 0.075–0.22) cannot see it at all.
 
 ---
 
@@ -389,6 +366,3 @@ cross-dataset plan paid for it:
   assert they trained on identical feature support.
 - **A binary smoke check** that aborts on rc ≥ 128 before the allocation is spent — the
   SIGILL/weakest-node failure mode, caught in seconds rather than hours.
-
-Worked example and launch procedure: `docs/mosta_launch.md`, kept in `development/` of
-https://github.com/seqscope/cartoagent-lite-docs.

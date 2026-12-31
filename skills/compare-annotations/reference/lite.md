@@ -78,6 +78,9 @@ is not read again (the working folder keeps its tables).
 | `--rois FILE ..` | | ROI files (CartoScope GeoJSON, µm) |
 | `--box NAME=x0,y0,x1,y1` | | a box in µm as a region; repeatable; without `NAME=` it is called `box` |
 | `--hard` | weighted | count each molecule once, for its most probable label in each layer. The default shares each molecule among its up to three most probable labels of each layer by their probabilities, as the installed command does |
+| `--mask LAYER:K,K` | | count only the molecules whose most probable label in LAYER is one of K; repeatable; LAYER may be a layer that is not in the table |
+| `--mask-not LAYER:K,K` | | leave those molecules out; molecules without a label in LAYER are kept |
+| `--by COLUMN[:CUT,CUT]` | | split every region by a property of the molecule: `in_cell`, or a further column of the molecule file, with cut points for a measured value; adds the columns `region`, `by`, `part`; the parts add up to the region |
 | `--value` | `frac_of_a` | what the heatmap shows: `frac_of_a` (the share of each row), `frac_of_b` (the share of each column) or `log2oe` |
 | `--min-share` | 0.005 | a label below this share of the joint mass is not drawn; the table keeps it |
 | `--label-mode` | `K:name` | labels on the heatmap: `K:name`, `name` or `K` |
@@ -114,7 +117,8 @@ pairs) and `log2fc` the log2 fold change of the pair: log2 of observed over expe
 pseudocount to both, so it is close to `log2oe`). Which molecules are inside a region is then punkst's decision (a
 0.01 µm grid, the outline included, holes left out). In every other case the two columns are empty, and the
 molecules come from the molecule table, which is cut by the outer outline only: a region with a hole then also
-counts the molecules inside the hole, and the script names such regions in one warning line. The p-values rank the
+counts the molecules inside the hole (not with `--mask`, `--mask-not` or `--by`, which take them out), and the script
+names such regions in one warning line. The p-values rank the
 pairs: molecules are not independent observations, so they are far too small to be read as probabilities. Report
 `log2oe` or `log2fc` with the counts, and never a p-value alone. A table written before 2026-12-03 calls `log2fc`
 `log2or`; it is the same number.
@@ -140,8 +144,12 @@ python3 "$LITE/cartoagent_lite/composition.py" --dataset s3://<bucket>/<path>/ca
 ```
 
 Each layer gets its own bars. `coverage` is the share of the region's molecules that the layer labels: for a
-`-cell` layer it leaves out the molecules in no cell and in a cell without a cluster. Its options and files are on
-the commands page of the skill `compare-conditions` (`reference/lite.md`).
+`-cell` layer it leaves out the molecules in no cell and in a cell without a cluster. It takes `--mask`, `--mask-not`
+and `--by` as `crosstab.py` does, `--pool NAME` (all regions as one, each molecule once; `--count-overlaps` counts a
+molecule in several regions once per region), and `--exclude-labels LAYER:K,K` or `--within LAYER:K,K`, which add each
+label's share after leaving labels out, or among the named ones (`fraction_rel`), beside `fraction`, the share of all
+labelled molecules. Its options and files are on the commands page of the skill `compare-conditions`
+(`reference/lite.md`).
 
 ## Label groups
 

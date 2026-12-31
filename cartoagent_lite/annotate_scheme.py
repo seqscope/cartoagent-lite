@@ -1,7 +1,7 @@
 # Provenance: moved 2026-12-02 from cartoagent cartoagent/annotate/scheme.py (MIT) at 4659b1c, which ported
 #   cartloader's cartloader/scripts/annotate_factors_with_llm.py (prompt joint.v2) and
 #   generate_candidate_labels_with_llm.py (prompt candidates.v1) line by line (at 7ac3c1c, checked identical at
-#   a8ca14b), partly through miniagent/annotate.py. Transform: adapt (the one error is SchemeError; the check
+#   a8ca14b), partly through earlier analysis code (not distributed). Transform: adapt (the one error is SchemeError; the check
 #   against a local cartloader checkout stays in cartoagent). cartoagent now takes this code from here through
 #   cartoagent/lite.py. See PROVENANCE.tsv.
 """annotate_scheme — cartloader's scheme for naming every label of a model at once: the evidence per label, the prompt
@@ -60,7 +60,7 @@ PROMPT_SOURCE = {
     "candidate_prompt_version": CANDIDATE_PROMPT_VERSION,
     "cartloader_commit": "7ac3c1c",
     "checked_identical": {"cartloader_commit": "a8ca14b", "date": "2026-11-04"},
-    "ported_via": "miniagent/annotate.py (section 'cartloader port')",
+    "ported_via": "earlier analysis code (section 'cartloader port')",
 }
 EXT_KEY = "cartoagent"
 EXT_HEADING = "Additional evidence (cartoagent; not part of cartloader's scheme)"

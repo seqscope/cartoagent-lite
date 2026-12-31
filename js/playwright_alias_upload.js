@@ -18,7 +18,7 @@
 // the bookmark write); the old bookmark is untouched. A hidden row's drawer button is inert on restore, so each layer is shown, bound, and hidden again.
 async (page) => {
   const CFG = {
-    bookmark: 'https://test.cartoscope.app/dataset?bookmark=<bookmark-id>',
+    bookmark: 'https://main.cartoscope.app/dataset?bookmark=<bookmark-id>',
     aliasFile: '/path/to/workdir/t18-f192_alias_current_main.tsv',   // set to your own path; the alias table to upload
     layers: ['t18-f192-half-um', 't18-f192-single-mol'],
     backupDir: '/path/to/workdir',   // set to your own path
